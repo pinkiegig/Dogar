@@ -314,6 +314,55 @@ export const DogarAdminPanel: React.FC = () => {
   const unpaidOrdersCount = orders.filter(o => o.paymentStatus !== 'Paid').length;
   const paidOrdersCount = orders.filter(o => o.paymentStatus === 'Paid').length;
 
+  // Daily Business Summary aggregates for the current day
+  const todayPaidCount = todayOrders.filter(o => o.paymentStatus === 'Paid').length;
+  const todayUnpaidCount = todayOrders.length - todayPaidCount;
+  const todayAverageOrderValue = today.count > 0 ? Math.round(today.revenue / today.count) : 0;
+
+  const todayItemTotals = new Map<string, {
+    id: string;
+    name: string;
+    qty: number;
+    revenue: number;
+    unit: string;
+  }>();
+
+  todayOrders.forEach(order => {
+    (order.items || []).forEach(item => {
+      const cleanName = (item.productName || 'Item').split('(')[0].trim();
+      const key = item.productId || cleanName.toLowerCase();
+      const itemQty = Number(item.quantity) || 0;
+      const itemRev = Number(item.total) || ((Number(item.unitPrice) || 0) * itemQty);
+      const prod = products.find(p => p.id === item.productId);
+      const rawUnit = prod?.baseUnit || item.selectedUnit || 'KG';
+      const unit = rawUnit === '1 KG' ? 'KG' : rawUnit;
+      const existing = todayItemTotals.get(key);
+      if (existing) {
+        existing.qty += itemQty;
+        existing.revenue += itemRev;
+      } else {
+        todayItemTotals.set(key, {
+          id: key,
+          name: cleanName,
+          qty: itemQty,
+          revenue: Math.round(itemRev),
+          unit
+        });
+      }
+    });
+  });
+
+  const todayTopSellingItems = Array.from(todayItemTotals.values())
+    .sort((a, b) => (b.qty !== a.qty ? b.qty - a.qty : b.revenue - a.revenue))
+    .slice(0, 4);
+  const maxTodayItemQty = Math.max(1, ...todayTopSellingItems.map(i => i.qty));
+  const todayFormattedDate = now.toLocaleDateString('en-PK', {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric'
+  });
+
   // Build 7-day chart dataset for Sales vs Net Profit Trends Recharts view (deducting daily expenses)
   const last7DaysData = Array.from({ length: 7 }, (_, idx) => {
     const d = new Date();
@@ -1171,6 +1220,185 @@ export const DogarAdminPanel: React.FC = () => {
         <RegularCustomersView />
       ) : (
         <>
+      {/* DAILY BUSINESS SUMMARY CARD (Quick Actionable Current-Day Snapshot) */}
+      {(isOwner || (!isSalesSummaryOnly && (canViewProfitReports || canViewSalesCharts))) && (
+        <section
+          aria-label="Daily Business Summary"
+          className={`rounded-2xl sm:rounded-3xl border overflow-hidden transition-all ${
+            darkMode ? 'bg-[#121B15] border-[#223328] text-white' : 'bg-white border-slate-200 text-slate-900 shadow-xs'
+          }`}
+        >
+          {/* Card Header */}
+          <div className="px-4 py-3.5 sm:px-6 sm:py-4 border-b border-slate-200/80 dark:border-white/10 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                <h3 className="text-sm sm:text-base font-black tracking-tight">
+                  Daily Business Summary
+                </h3>
+                <span aria-hidden="true" className="text-slate-400">·</span>
+                <span className="text-xs font-semibold text-slate-500 dark:text-slate-400 tabular-nums">
+                  {todayFormattedDate}
+                </span>
+              </div>
+              <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
+                {today.count > 0
+                  ? `${todayPaidCount} Paid · ${todayUnpaidCount} Unpaid · ${todayItemTotals.size} unique items moved today`
+                  : 'Real-time snapshot of today’s order volume, revenue, and fastest-moving items.'}
+              </p>
+            </div>
+
+            {canViewOrdersBilling && (
+              <button
+                type="button"
+                onClick={() => {
+                  setOrderDatePreset('today');
+                  document.getElementById('recent-orders-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                }}
+                className={`inline-flex items-center justify-center gap-1.5 px-3.5 min-h-[38px] rounded-xl border font-bold text-xs transition-all cursor-pointer whitespace-nowrap self-start sm:self-auto shrink-0 ${
+                  darkMode
+                    ? 'border-[#25382B] bg-[#17231B] hover:border-[#22C55E]/50 hover:bg-[#1E2E24] text-slate-200'
+                    : 'border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-800'
+                }`}
+              >
+                <span>Today&apos;s Orders</span>
+                <ArrowRight size={13} className="text-[#22C55E]" />
+              </button>
+            )}
+          </div>
+
+          {/* Card Body — Hairline Divided Snapshot Grid */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 divide-y lg:divide-y-0 lg:divide-x divide-slate-200/80 dark:divide-white/10">
+            {/* Total Orders + Total Revenue */}
+            <div className="lg:col-span-5 grid grid-cols-1 min-[360px]:grid-cols-2 divide-y min-[360px]:divide-y-0 min-[360px]:divide-x divide-slate-200/80 dark:divide-white/10">
+              {/* Total Orders Today */}
+              <div className="p-4 sm:p-5 lg:p-6 flex flex-col justify-between min-w-0">
+                <div className="text-[11px] sm:text-xs font-bold text-slate-500 dark:text-slate-400">
+                  Total Orders Today
+                </div>
+                <div className="mt-2">
+                  <div className="text-2xl sm:text-3xl font-black tracking-tight text-slate-900 dark:text-white tabular-nums">
+                    {today.count}
+                  </div>
+                  <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 tabular-nums mt-1.5 truncate">
+                    {today.count > 0
+                      ? `Avg. ${formatPKR(todayAverageOrderValue)} / bill`
+                      : 'No bills placed today'}
+                  </div>
+                  {today.count > 0 && (
+                    <div className="text-[11px] font-semibold mt-1 tabular-nums flex items-center gap-1.5 flex-wrap">
+                      <span className="text-[#16A34A] dark:text-[#22C55E]">{todayPaidCount} Paid</span>
+                      <span className="text-slate-400">·</span>
+                      <span className={todayUnpaidCount > 0 ? 'text-amber-500 dark:text-amber-400' : 'text-slate-400'}>
+                        {todayUnpaidCount} Unpaid
+                      </span>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* Total Revenue Today */}
+              <div className="p-4 sm:p-5 lg:p-6 flex flex-col justify-between min-w-0">
+                <div className="text-[11px] sm:text-xs font-bold text-slate-500 dark:text-slate-400">
+                  Total Revenue Today
+                </div>
+                <div className="mt-2 min-w-0">
+                  <div className="text-xl sm:text-2xl xl:text-[26px] font-black tracking-tight text-[#16A34A] dark:text-[#22C55E] tabular-nums truncate">
+                    {formatPKR(today.revenue)}
+                  </div>
+                  {canViewProfitReports ? (
+                    <>
+                      <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 tabular-nums mt-1.5 truncate">
+                        Net:{' '}
+                        <span className={`font-bold ${today.profit < 0 ? 'text-rose-500 dark:text-rose-400' : 'text-slate-900 dark:text-white'}`}>
+                          {formatSignedPKR(today.profit)}
+                        </span>{' '}
+                        ({today.profitPercent >= 0 ? `+${today.profitPercent}%` : `${today.profitPercent}%`})
+                      </div>
+                      <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 tabular-nums mt-1 truncate">
+                        Exp:{' '}
+                        <span className="text-rose-500 dark:text-rose-400">
+                          {today.expenses > 0 ? `-${formatPKR(today.expenses)}` : 'Rs. 0'}
+                        </span>
+                      </div>
+                    </>
+                  ) : (
+                    <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 tabular-nums mt-1.5">
+                      {todayItemTotals.size} {todayItemTotals.size === 1 ? 'item' : 'items'} billed today
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            {/* Top-Selling Items for the Current Day */}
+            <div className="lg:col-span-7 p-4 sm:p-5 lg:p-6 min-w-0 flex flex-col justify-between">
+              <div className="flex items-center justify-between gap-2 mb-3">
+                <span className="text-[11px] sm:text-xs font-bold text-slate-500 dark:text-slate-400">
+                  Top-Selling Items Today
+                </span>
+                <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 tabular-nums">
+                  {todayTopSellingItems.length > 0
+                    ? `Showing top ${todayTopSellingItems.length} of ${todayItemTotals.size}`
+                    : 'No items billed today'}
+                </span>
+              </div>
+
+              {todayTopSellingItems.length === 0 ? (
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 py-2">
+                  <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                    Today&apos;s top vegetables and fruits will rank here automatically as soon as orders arrive.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('storefront')}
+                    className="inline-flex items-center justify-center gap-1.5 px-3.5 min-h-[40px] rounded-xl bg-[#22C55E] hover:bg-[#1fa950] text-[#06130A] font-black text-xs transition-all cursor-pointer whitespace-nowrap self-start sm:self-auto shrink-0"
+                  >
+                    <Store size={14} />
+                    <span>Create Today&apos;s First Bill</span>
+                  </button>
+                </div>
+              ) : (
+                <div className="space-y-2.5">
+                  {todayTopSellingItems.map((item, idx) => {
+                    const widthPct = Math.max(8, Math.round((item.qty / maxTodayItemQty) * 100));
+                    return (
+                      <div key={item.id} className="min-w-0">
+                        <div className="flex items-center justify-between gap-3 text-xs">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span className="font-mono text-[11px] font-bold text-slate-400 w-4 shrink-0 tabular-nums">
+                              {idx + 1}.
+                            </span>
+                            <span className="font-bold text-slate-900 dark:text-white truncate">
+                              {item.name}
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-2.5 shrink-0 tabular-nums">
+                            <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                              {item.qty} {item.unit}
+                            </span>
+                            <span className="font-black text-[#16A34A] dark:text-[#22C55E]">
+                              {formatPKR(item.revenue)}
+                            </span>
+                          </div>
+                        </div>
+                        <div className={`h-1.5 w-full rounded-full overflow-hidden mt-1 ${
+                          darkMode ? 'bg-[#1B2A20]' : 'bg-slate-100'
+                        }`}>
+                          <div
+                            className="h-full rounded-full bg-[#22C55E] transition-all"
+                            style={{ width: `${widthPct}%` }}
+                          />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
+        </section>
+      )}
+
       {/* FINANCIAL PROFIT CARDS (Admin OR Staff Explicitly Granted 'buying_costs') */}
       {canViewProfitReports ? (
         <div className="grid grid-cols-1 min-[360px]:grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-4">
@@ -1662,10 +1890,12 @@ export const DogarAdminPanel: React.FC = () => {
 
       {/* Orders List & Bills (Shown to Owner or Staff Granted 'orders_billing') */}
       {canViewOrdersBilling && (
-      <div className={`
-        rounded-2xl sm:rounded-3xl p-4 sm:p-5 lg:p-6 border transition-all
-        ${darkMode ? 'bg-[#121B15] border-[#223328]' : 'bg-white border-slate-200 shadow-xs'}
-      `}>
+      <div
+        id="recent-orders-section"
+        className={`
+          rounded-2xl sm:rounded-3xl p-4 sm:p-5 lg:p-6 border transition-all
+          ${darkMode ? 'bg-[#121B15] border-[#223328]' : 'bg-white border-slate-200 shadow-xs'}
+        `}>
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 mb-4">
           <div>
             <h3 className="text-sm sm:text-base font-bold">

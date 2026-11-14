@@ -1,0 +1,340 @@
+export type UnitType = 
+  | 'Gram'
+  | '250 Gram'
+  | '500 Gram'
+  | '1 KG'
+  | '2 KG'
+  | '5 KG'
+  | 'Piece'
+  | 'Dozen'
+  | 'Pack'
+  | 'Bundle'
+  | 'Custom';
+
+export type BaseUnitType = 'KG' | '250 Gram' | '500 Gram' | 'Piece' | 'Dozen' | 'Pack' | 'Bundle';
+
+export type ProductCategory = 
+  | 'Vegetables'
+  | 'Fruits'
+  | 'Fresh Meat'
+  | 'Spices'
+  | string;
+
+export interface PriceHistoryEntry {
+  date: string;
+  purchasePrice: number;
+  sellingPrice: number;
+  markupPercent: number;
+  updatedBy?: string;
+}
+
+export interface Product {
+  id: string;
+  name: string;
+  urduName?: string;
+  category: ProductCategory;
+  sku: string;
+  purchasePrice: number; // Cost per base unit (PKR)
+  sellingPrice: number; // Price per base unit (PKR) e.g. per 1 KG
+  previousSellingPrice?: number;
+  previousPurchasePrice?: number;
+  priceHistory?: PriceHistoryEntry[];
+  baseUnit: BaseUnitType;
+  currentStock: number; // in base units (e.g. 50 kg)
+  minStockAlert: number;
+  image: string;
+  description: string;
+  isActive: boolean;
+  updatedAt: string;
+  soldCount?: number; // Total units sold for sales-based ranking
+}
+
+export interface CartItem {
+  productId: string;
+  productName: string;
+  urduName?: string;
+  category: ProductCategory;
+  basePrice: number; // Price per base unit (e.g. 1 KG)
+  originalBasePrice?: number; // Slashed promotional price per base unit
+  selectedUnit: UnitType;
+  quantity: number; // multiplier (e.g. 2 x 500 Gram)
+  customWeight?: number; // in KG if custom
+  customPricePerUnit?: number; // custom override price if authorized
+  itemDiscount?: number; // Discount per line item (PKR)
+  unitPrice: number; // calculated price for selected unit
+  originalUnitPrice?: number; // slashed original price for selected unit
+  subtotal: number;
+  originalSubtotal?: number; // slashed original subtotal
+  image: string;
+}
+
+export type OrderStatus = 
+  | 'New Order'
+  | 'Confirmed'
+  | 'Preparing'
+  | 'Ready for Delivery'
+  | 'Out for Delivery'
+  | 'Delivered'
+  | 'Cancelled'
+  | 'Returned';
+
+export type PaymentStatus = 
+  | 'Unpaid'
+  | 'Paid'
+  | 'Partially Paid'
+  | 'Pending Collection';
+
+export type PaymentMethod = 
+  | 'Cash'
+  | 'JazzCash'
+  | 'EasyPaisa'
+  | 'Bank Transfer'
+  | 'Other';
+
+export type DeliveryPartner = 
+  | 'Yango'
+  | 'inDrive'
+  | 'Other Riders'
+  | 'Dogar Sabzi Own Rider';
+
+export interface StatusHistoryEntry {
+  status: OrderStatus;
+  timestamp: string;
+  changedBy: string;
+  notes?: string;
+}
+
+export interface PaymentTransaction {
+  id: string;
+  date: string;
+  amount: number;
+  paymentMethod: PaymentMethod;
+  reference?: string;
+  notes?: string;
+  recordedBy: string;
+}
+
+export interface LedgerEntry {
+  id: string;
+  date: string;
+  type: 'Order' | 'Payment' | 'Purchase' | 'Adjustment';
+  referenceId: string;
+  description: string;
+  debit: number; // increase receivable/payable
+  credit: number; // decrease receivable/payable
+  balanceAfter: number;
+}
+
+export interface Customer {
+  id: string;
+  name: string;
+  phone: string;
+  whatsapp: string;
+  address: string;
+  area: string; // Lahore area (e.g., Gulberg, DHA, Johar Town)
+  notes?: string;
+  totalOrders: number;
+  totalSpent: number;
+  outstandingBalance: number;
+  ledger?: LedgerEntry[];
+  createdAt: string;
+}
+
+export interface OrderItem {
+  productId: string;
+  productName: string;
+  urduName?: string;
+  selectedUnit: UnitType;
+  quantity: number;
+  customWeight?: number;
+  unitPrice: number;
+  purchasePrice: number; // cost at time of sale for profit calculation
+  itemDiscount?: number;
+  total: number;
+}
+
+export interface Order {
+  id: string; // FQ-2026-XXXX
+  customerId: string;
+  customerName: string;
+  customerPhone: string;
+  customerWhatsapp: string;
+  deliveryAddress: string;
+  deliveryArea: string;
+  items: OrderItem[];
+  subtotal: number; // Vegetable total
+  discount: number;
+  vegetableTotal: number; // Subtotal - Discount (paid to Dogar Sabzi)
+  deliveryCharges: number; // Delivery fee (paid separately to rider)
+  grandTotal: number; // vegetableTotal + deliveryCharges
+  orderStatus: OrderStatus;
+  statusHistory?: StatusHistoryEntry[];
+  paymentStatus: PaymentStatus;
+  paymentMethod: PaymentMethod;
+  paymentReference?: string;
+  paidAmount: number;
+  payments?: PaymentTransaction[];
+  deliveryPartner: DeliveryPartner;
+  riderName?: string;
+  riderPhone?: string;
+  deliverySlot: string; // e.g., "Regular (5:00 AM - 11:00 AM)"
+  orderDate: string; // ISO string
+  notes?: string;
+  createdAt: string;
+}
+
+export type InventoryMovementType = 
+  | 'Sale'
+  | 'Purchase'
+  | 'Damaged'
+  | 'Wastage'
+  | 'Adjustment'
+  | 'Initial Stock'
+  | 'Stock In'
+  | 'Stock Out'
+  | 'Order Cancellation Restored';
+
+export interface InventoryMovement {
+  id: string;
+  productId: string;
+  productName: string;
+  type: InventoryMovementType;
+  quantity: number; // positive for addition, negative for deduction
+  unit: string;
+  referenceId?: string; // Order ID or Purchase ID
+  date: string;
+  notes?: string;
+}
+
+export interface Supplier {
+  id: string;
+  name: string;
+  phone: string;
+  mandiLocation: string; // e.g. Badami Bagh Sabzi Mandi
+  notes?: string;
+  totalPurchasedAmount: number;
+  totalPaidAmount: number;
+  outstandingPayable: number;
+  ledger?: LedgerEntry[];
+}
+
+export interface PurchaseItem {
+  productId: string;
+  productName: string;
+  quantity: number; // in base unit
+  unitRate: number; // PKR
+  total: number;
+}
+
+export interface Purchase {
+  id: string;
+  supplierId: string;
+  supplierName: string;
+  purchaseDate: string;
+  items: PurchaseItem[];
+  totalAmount: number;
+  paidAmount: number;
+  paymentStatus: 'Paid' | 'Unpaid' | 'Partial';
+  paymentMethod: PaymentMethod;
+  notes?: string;
+}
+
+export type ExpenseCategory = 
+  | 'Vegetable Purchasing'
+  | 'Delivery Expenses'
+  | 'Packaging'
+  | 'Fuel'
+  | 'Labour'
+  | 'Electricity'
+  | 'Rent'
+  | 'Marketing'
+  | 'Other Expenses';
+
+export interface Expense {
+  id: string;
+  date: string;
+  category: ExpenseCategory;
+  description: string;
+  amount: number;
+  paymentMethod: PaymentMethod;
+  reference?: string;
+  receiptNumber?: string;
+  recordedBy?: string;
+  createdAt?: string;
+}
+
+export type UserRole = 'Admin' | 'Manager' | 'Staff' | 'Customer';
+
+export type StaffWorkModule =
+  | 'sales_summary'
+  | 'orders_billing'
+  | 'catalogue_rates'
+  | 'buying_costs'
+  | 'sales_charts'
+  | 'delivery_dispatch'
+  | 'expenses';
+
+export interface AppUser {
+  id: string;
+  name: string;
+  role: UserRole;
+  phone: string;
+  email: string;
+  password?: string;
+  isActive?: boolean;
+  assignedWork?: string;
+  allowedModules?: StaffWorkModule[];
+  createdBy?: string;
+  createdAt?: string;
+}
+
+export interface SystemSettings {
+  businessName: string;
+  tagline: string;
+  phone: string;
+  whatsapp: string;
+  jazzCashNumber: string;
+  easyPaisaNumber: string;
+  address: string;
+  city: string;
+  currency: string;
+  defaultDeliveryFee: number;
+  standardDeliverySlot: string;
+  invoiceFooterMessage: string;
+}
+
+export interface AuthorizedStaffDevice {
+  id: string; // unique device identifier
+  deviceName: string; // e.g. "Counter Tablet 1"
+  browserInfo: string; // e.g. "Chrome on Android"
+  authorizedAt: string;
+  lastUsedAt: string;
+  authorizedBy: string; // e.g. "Alam Sher (Owner)"
+  status: 'pending' | 'active' | 'blocked' | 'revoked';
+  requestedAt?: string;
+  requestedByUserId?: string;
+  requestedByName?: string;
+  requestedByPhone?: string;
+  blockedAt?: string;
+  notes?: string;
+}
+
+export type ActivityLogCategory = 'auth' | 'order' | 'price' | 'device' | 'staff' | 'expense';
+
+export interface ActivityLogEntry {
+  id: string;
+  category: ActivityLogCategory;
+  action: string;
+  details: string;
+  actorName: string;
+  actorRole: UserRole | 'System';
+  actorPhone?: string;
+  deviceId?: string;
+  deviceName?: string;
+  targetId?: string;
+  targetLabel?: string;
+  previousValue?: string;
+  newValue?: string;
+  timestamp: string;
+}
+

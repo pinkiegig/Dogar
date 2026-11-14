@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#16834A" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Dogar Sabzi" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+    <title>Dogar Sabzi - E-Commerce & POS | Multan Chungi Sabzi Mandi, Lahore</title>
+    <meta name="description" content="Dogar Sabzi - Online vegetable catalogue and POS management system. Daily fresh mandi rates from Multan Chungi Sabzi Mandi, Lahore with doorstep delivery and downloadable invoices." />
+    <meta property="og:title" content="Dogar Sabzi - E-Commerce & POS | Multan Chungi Sabzi Mandi, Lahore" />
+    <meta property="og:description" content="Dogar Sabzi - Online vegetable catalogue and POS management system. Daily fresh mandi rates from Multan Chungi Sabzi Mandi, Lahore with doorstep delivery and downloadable invoices." />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+    <script>
+      (function () {
+        try {
+          var desc = Object.getOwnPropertyDescriptor(window, 'fetch');
+          if (desc && desc.get && !desc.set && desc.configurable) {
+            Object.defineProperty(window, 'fetch', {
+              get: desc.get,
+              set: function () {},
+              configurable: true,
+              enumerable: desc.enumerable
+            });
+          }
+        } catch (e) {}
+
+        window.addEventListener('error', function (event) {
+          var src = (event && event.filename) || '';
+          var stack = (event && event.error && event.error.stack) || '';
+          if (src.indexOf('chrome-extension://') === 0 || stack.indexOf('chrome-extension://') !== -1) {
+            event.preventDefault();
+            event.stopImmediatePropagation();
+          }
+        }, true);
+
+        window.addEventListener('unhandledrejection', function (event) {
+          var stack = (event && event.reason && event.reason.stack) || '';
+          if (String(stack).indexOf('chrome-extension://') !== -1) {
+            event.preventDefault();
+            event.stopImmediatePropagation();
+          }
+        }, true);
+      })();
+    </script>
+  </head>
+  <body class="bg-[#F4F7F5] text-[#202923] antialiased selection:bg-[#16834A]/20 selection:text-[#16834A]">
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

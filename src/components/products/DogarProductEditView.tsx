@@ -1,0 +1,1160 @@
+import React, { useState, useEffect } from 'react';
+import { 
+  Plus, 
+  Search, 
+  Edit3, 
+  Trash2, 
+  Save, 
+  Check, 
+  X, 
+  Upload, 
+  AlertTriangle, 
+  Eye, 
+  EyeOff, 
+  Sparkles, 
+  RefreshCw,
+  Store,
+  Tag,
+  FolderPlus,
+  TrendingUp,
+  Flame,
+  Share2
+} from 'lucide-react';
+import { DailyRateListModal } from './DailyRateListModal';
+import { useStore } from '../../context/StoreContext';
+import { Product, ProductCategory, BaseUnitType } from '../../types';
+import { 
+  getProductImageUrl, 
+  handleImageFallback, 
+  compressImageFile, 
+  PRESET_IMAGE_OPTIONS 
+} from '../../utils/imageUtils';
+import { 
+  sortProductsBySales, 
+  getProductSalesCount, 
+  formatSalesLabel 
+} from '../../utils/productUtils';
+
+export const DogarProductEditView: React.FC = () => {
+  const { 
+    products, 
+    orders,
+    addProduct, 
+    updateProduct, 
+    deleteProduct, 
+    quickUpdateDailyPrices, 
+    showToast, 
+    darkMode, 
+    setActiveTab,
+    categories,
+    addCategory,
+    removeCategory,
+    currentUser
+  } = useStore();
+
+  const isOwner = currentUser?.role === 'Admin' || currentUser?.role === 'Manager';
+  const canSeeBuyingCosts = isOwner || (currentUser?.role === 'Staff' && (currentUser?.allowedModules?.includes('buying_costs') ?? false));
+
+  const [search, setSearch] = useState('');
+  const [selectedCategory, setSelectedCategory] = useState<string>('Vegetables');
+  
+  // Category management modal & input
+  const [isCategoryModalOpen, setIsCategoryModalOpen] = useState(false);
+  const [newCategoryName, setNewCategoryName] = useState('');
+  
+  // Local state for fast inline price editing (Both Buying and Selling on front card)
+  const [draftRates, setDraftRates] = useState<{
+    [id: string]: {
+      purchasePrice: number;
+      sellingPrice: number;
+      isActive: boolean;
+      baseUnit: BaseUnitType;
+    };
+  }>({});
+
+  // Track if a specific item has unsaved changes
+  const [savedItems, setSavedItems] = useState<{ [id: string]: boolean }>({});
+
+  // Keep draftRates synchronized with authoritative products from database
+  useEffect(() => {
+    setDraftRates(prev => {
+      const drafts: typeof draftRates = { ...prev };
+      products.forEach(p => {
+        // Update product rates from database
+        drafts[p.id] = {
+          purchasePrice: p.purchasePrice !== undefined && p.purchasePrice > 0 ? p.purchasePrice : Math.round(p.sellingPrice * 0.75),
+          sellingPrice: p.sellingPrice,
+          isActive: p.isActive !== false,
+          baseUnit: p.baseUnit || 'KG'
+        };
+      });
+      return drafts;
+    });
+  }, [products]);
+
+  // Immediate auto-commit on blur or Enter key to ensure ZERO data loss
+  const handleAutoCommit = (productId: string) => {
+    const draft = draftRates[productId];
+    if (!draft) return;
+    const prod = products.find(p => p.id === productId);
+    if (!prod) return;
+
+    if (
+      draft.sellingPrice !== prod.sellingPrice ||
+      draft.purchasePrice !== prod.purchasePrice ||
+      draft.baseUnit !== prod.baseUnit ||
+      draft.isActive !== prod.isActive
+    ) {
+      updateProduct(productId, {
+        purchasePrice: Number(draft.purchasePrice) || 0,
+        sellingPrice: Number(draft.sellingPrice) || 0,
+        previousSellingPrice: 0,
+        baseUnit: draft.baseUnit,
+        isActive: draft.isActive
+      });
+      setSavedItems(prev => ({ ...prev, [productId]: true }));
+      setTimeout(() => {
+        setSavedItems(prev => ({ ...prev, [productId]: false }));
+      }, 1500);
+    }
+  };
+
+  // Modal states
+  const [isEditModalOpen, setIsEditModalOpen] = useState(false);
+  const [editingProduct, setEditingProduct] = useState<Product | null>(null);
+  const [productToDelete, setProductToDelete] = useState<Product | null>(null);
+  const [isSavingAll, setIsSavingAll] = useState(false);
+  const [isRateListModalOpen, setIsRateListModalOpen] = useState(false);
+
+  // Form states for full add/edit modal
+  const [formName, setFormName] = useState('');
+  const [formUrduName, setFormUrduName] = useState('');
+  const [formCategory, setFormCategory] = useState<ProductCategory>('Vegetables');
+  const [formBaseUnit, setFormBaseUnit] = useState<BaseUnitType>('KG');
+  const [formSellingPrice, setFormSellingPrice] = useState<number>(100);
+  const [formPurchasePrice, setFormPurchasePrice] = useState<number>(80);
+  const [formImage, setFormImage] = useState<string>(PRESET_IMAGE_OPTIONS[0].path);
+  const [formIsActive, setFormIsActive] = useState<boolean>(true);
+  const [customImageUrl, setCustomImageUrl] = useState<string>('');
+  const [isUploadingImage, setIsUploadingImage] = useState<boolean>(false);
+
+  // Open Create Modal
+  const handleOpenCreateModal = () => {
+    setEditingProduct(null);
+    setFormName('');
+    setFormUrduName('');
+    setFormCategory('Vegetables');
+    setFormBaseUnit('KG');
+    setFormSellingPrice(100);
+    setFormPurchasePrice(80);
+    setFormImage(PRESET_IMAGE_OPTIONS[0].path);
+    setFormIsActive(true);
+    setCustomImageUrl('');
+    setIsEditModalOpen(true);
+  };
+
+  // Open Edit Modal
+  const handleOpenEditModal = (p: Product) => {
+    setEditingProduct(p);
+    setFormName(p.name);
+    setFormUrduName(p.urduName || '');
+    setFormCategory(p.category);
+    setFormBaseUnit(p.baseUnit);
+    setFormSellingPrice(p.sellingPrice);
+    setFormPurchasePrice(p.purchasePrice || Math.round(p.sellingPrice * 0.8));
+    setFormImage(p.image || PRESET_IMAGE_OPTIONS[0].path);
+    setFormIsActive(p.isActive !== false);
+    setCustomImageUrl('');
+    setIsEditModalOpen(true);
+  };
+
+  // Handle Image File Upload with Auto-compression
+  const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    if (!file.type.startsWith('image/')) {
+      showToast('Please select a valid image file', 'error');
+      return;
+    }
+
+    try {
+      setIsUploadingImage(true);
+      const compressed = await compressImageFile(file, 640, 0.85);
+      setFormImage(compressed);
+      showToast('Image uploaded successfully!');
+    } catch (err) {
+      console.error(err);
+      showToast('Error uploading image', 'error');
+    } finally {
+      setIsUploadingImage(false);
+    }
+  };
+
+  // Handle Form Submit (Add or Edit)
+  const handleFormSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+
+    if (!formName.trim()) {
+      showToast('Vegetable name is required', 'error');
+      return;
+    }
+
+    const finalImage = customImageUrl.trim() || formImage || PRESET_IMAGE_OPTIONS[0].path;
+
+    // Standardize name to Roman English + Urdu if urdu is provided
+    let standardizedName = formName.trim();
+    if (formUrduName.trim() && !standardizedName.includes('(')) {
+      standardizedName = `${standardizedName} (${formUrduName.trim()})`;
+    }
+
+    if (editingProduct) {
+      updateProduct(editingProduct.id, {
+        name: standardizedName,
+        urduName: formUrduName.trim(),
+        category: formCategory,
+        baseUnit: formBaseUnit,
+        sellingPrice: Number(formSellingPrice) || 0,
+        previousSellingPrice: 0,
+        purchasePrice: Number(formPurchasePrice) || 0,
+        image: finalImage,
+        isActive: formIsActive
+      });
+      showToast(`${standardizedName} updated successfully!`);
+    } else {
+      const newSku = `DS-${formCategory.substring(0, 3).toUpperCase()}-${Math.floor(100 + Math.random() * 900)}`;
+      addProduct({
+        name: standardizedName,
+        urduName: formUrduName.trim(),
+        category: formCategory,
+        sku: newSku,
+        baseUnit: formBaseUnit,
+        sellingPrice: Number(formSellingPrice) || 0,
+        previousSellingPrice: 0,
+        purchasePrice: Number(formPurchasePrice) || 0,
+        currentStock: 50,
+        minStockAlert: 10,
+        image: finalImage,
+        description: `${standardizedName} fresh mandi quality from Dogar Sabzi`,
+        isActive: formIsActive
+      });
+      showToast(`Vegetable "${standardizedName}" added successfully!`);
+    }
+
+    setIsEditModalOpen(false);
+  };
+
+  // Save single product inline rate (Both Buying and Selling rates)
+  const handleSaveSingleRate = (productId: string) => {
+    const draft = draftRates[productId];
+    if (!draft) return;
+
+    updateProduct(productId, {
+      purchasePrice: Number(draft.purchasePrice),
+      sellingPrice: Number(draft.sellingPrice),
+      previousSellingPrice: 0,
+      isActive: draft.isActive,
+      baseUnit: draft.baseUnit
+    });
+
+    setSavedItems(prev => ({ ...prev, [productId]: true }));
+    setTimeout(() => {
+      setSavedItems(prev => ({ ...prev, [productId]: false }));
+    }, 2000);
+
+    showToast('Buying and selling rates saved successfully!');
+  };
+
+  // Save all changed rates at once
+  const handleSaveAllRates = () => {
+    setIsSavingAll(true);
+    try {
+      const updates = Object.entries(draftRates).map(([id, d]) => ({
+        id,
+        sellingPrice: Number(d.sellingPrice),
+        purchasePrice: Number(d.purchasePrice),
+        previousSellingPrice: 0,
+        isActive: d.isActive,
+        baseUnit: d.baseUnit
+      }));
+      quickUpdateDailyPrices(updates);
+      showToast('All buying and selling rates saved successfully!');
+    } catch {
+      showToast('Error saving rates', 'error');
+    } finally {
+      setIsSavingAll(false);
+    }
+  };
+
+  // Delete product handler
+  const handleConfirmDelete = () => {
+    if (productToDelete) {
+      deleteProduct(productToDelete.id);
+      setProductToDelete(null);
+    }
+  };
+
+  // Order categories with Vegetables first, remaining categories next
+  const predefinedPriority = ['Vegetables', 'Fruits', 'Fresh Meat'];
+  const baseCats = categories && categories.length > 0 ? categories : ['Vegetables', 'Fruits', 'Fresh Meat', 'Spices'];
+  const orderedCategories = [
+    ...predefinedPriority.filter(p => baseCats.some(c => c.toLowerCase() === p.toLowerCase())),
+    ...baseCats.filter(c => !predefinedPriority.some(p => p.toLowerCase() === c.toLowerCase()))
+  ];
+
+  // Filter products by category and search, strictly ordered by total sales descending (highest-selling on top)
+  const salesSortedProducts = sortProductsBySales(products, orders);
+
+  const filteredProducts = salesSortedProducts.filter(p => {
+    const matchesCategory =
+      selectedCategory === 'All'
+        ? true
+        : (selectedCategory.toLowerCase() === 'vegetables' || selectedCategory.toLowerCase() === 'vegetable')
+          ? (p.category.toLowerCase() === 'vegetables' || p.category.toLowerCase() === 'vegetable')
+          : p.category.toLowerCase() === selectedCategory.toLowerCase();
+    const matchesSearch = !search.trim() || 
+      p.name.toLowerCase().includes(search.toLowerCase()) ||
+      (p.urduName && p.urduName.includes(search)) ||
+      p.category.toLowerCase().includes(search.toLowerCase());
+    return matchesCategory && matchesSearch;
+  });
+
+  const totalActive = products.filter(p => p.isActive !== false).length;
+  const totalInactive = products.length - totalActive;
+
+  return (
+    <div className="w-full max-w-6xl mx-auto p-3 sm:p-6 lg:p-8 space-y-4 pb-6 md:pb-10 overflow-x-hidden box-border">
+      {/* 1. Compact Responsive Header */}
+      <div className={`
+        rounded-2xl sm:rounded-3xl p-4 sm:p-5 border transition-all space-y-3
+        ${darkMode ? 'bg-[#121E16] border-[#1F3325] text-white shadow-lg' : 'bg-white border-slate-200 text-slate-900 shadow-xs'}
+      `}>
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="min-w-0">
+            <div className="inline-flex items-center gap-1.5 text-[#16834A] dark:text-[#22C55E] text-[11px] font-bold">
+              <span className="w-1.5 h-1.5 rounded-full bg-[#22C55E] animate-pulse shrink-0" />
+              <span className="truncate">Dogar Sabzi · Multan Chungi Sabzi Mandi</span>
+            </div>
+            <h2 className="text-lg sm:text-xl font-black tracking-tight mt-0.5">
+              Products &amp; Daily Rates
+            </h2>
+          </div>
+
+          {/* Action Buttons Row (Touch-Friendly Mobile Buttons, Inline on Tablet+) */}
+          <div className="grid grid-cols-2 sm:flex sm:items-center gap-2 w-full sm:w-auto">
+            <button
+              onClick={handleOpenCreateModal}
+              className="min-h-[42px] py-2 px-3.5 rounded-xl bg-[#22C55E] hover:bg-[#1fa950] text-slate-950 font-black text-xs shadow-xs transition-all flex items-center justify-center gap-1.5 cursor-pointer active:scale-[0.98]"
+            >
+              <Plus size={15} />
+              <span>Add Product</span>
+            </button>
+
+            <button
+              onClick={handleSaveAllRates}
+              disabled={isSavingAll}
+              className="min-h-[42px] py-2 px-3.5 rounded-xl bg-[#16834A] hover:bg-[#136e3e] text-white font-bold text-xs shadow-xs transition-all flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 active:scale-[0.98]"
+            >
+              {isSavingAll ? <RefreshCw size={14} className="animate-spin" /> : <Save size={14} />}
+              <span>Save All Rates</span>
+            </button>
+
+            <button
+              onClick={() => setIsRateListModalOpen(true)}
+              className={`
+                min-h-[40px] sm:min-h-[42px] px-3 rounded-xl border text-xs font-bold transition-all cursor-pointer shrink-0 flex items-center justify-center gap-1.5
+                ${darkMode ? 'border-[#22C55E]/30 bg-[#16231A] text-[#22C55E] hover:bg-[#1C2C21]' : 'border-emerald-200 bg-emerald-50 text-[#16834A] hover:bg-emerald-100'}
+              `}
+              title="Share Today's Rate List on WhatsApp or Save Image"
+            >
+              <Share2 size={14} />
+              <span>Rate List</span>
+            </button>
+
+            <button
+              onClick={() => setActiveTab('storefront')}
+              className={`
+                min-h-[40px] sm:min-h-[42px] px-3 rounded-xl border text-xs font-semibold transition-all cursor-pointer shrink-0 flex items-center justify-center gap-1.5
+                ${darkMode ? 'border-[#223528] bg-[#16231A] text-slate-300 hover:bg-[#1C2C21]' : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'}
+              `}
+              title="View Catalogue"
+            >
+              <Store size={15} />
+              <span>Catalogue</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Compact Counters Strip */}
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-[11px] pt-2 text-slate-400 border-t border-slate-200/60 dark:border-[#1F3325]/70 font-medium tabular-nums">
+          <span>Total: <strong className="text-[#22C55E] font-bold">{products.length}</strong></span>
+          <span>In Stock: <strong className="text-emerald-500 dark:text-emerald-400 font-bold">{totalActive}</strong></span>
+          <span>Out: <strong className="text-amber-500 dark:text-amber-400 font-bold">{totalInactive}</strong></span>
+          <span className="flex items-center gap-1 text-[#16834A] dark:text-[#22C55E]">
+            <Sparkles size={11} />
+            <span>Auto-saves on blur</span>
+          </span>
+        </div>
+      </div>
+
+      {/* 2. Search & Category Filters */}
+      <div className="space-y-2.5">
+        <div className="flex flex-col sm:flex-row sm:items-center gap-2.5">
+          {/* Search Input */}
+          <div className="relative flex-1">
+            <Search size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
+            <input
+              type="text"
+              placeholder="Search vegetable (Aloo, Tamatar, Pyaz)..."
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              className={`
+                w-full pl-10 pr-10 py-2.5 min-h-[42px] rounded-xl text-base sm:text-xs focus:outline-none transition-all
+                ${darkMode 
+                  ? 'bg-[#131F17] border border-[#223528] text-white focus:border-[#22C55E] placeholder-slate-500' 
+                  : 'bg-white border border-slate-200 text-slate-900 focus:border-[#16834A] placeholder-slate-400 shadow-2xs'}
+              `}
+            />
+            {search && (
+              <button
+                onClick={() => setSearch('')}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 w-7 h-7 flex items-center justify-center rounded-full text-slate-400 hover:text-white cursor-pointer"
+                aria-label="Clear search"
+              >
+                <X size={14} />
+              </button>
+            )}
+          </div>
+
+          <button
+            onClick={() => setIsCategoryModalOpen(true)}
+            className={`
+              min-h-[42px] px-3.5 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors shrink-0
+              ${darkMode ? 'bg-[#131F17] border-[#223528] text-[#22C55E] hover:bg-[#1A2B20]' : 'bg-white border-slate-200 text-[#16834A] hover:bg-slate-50'}
+            `}
+            title="Add or remove categories"
+          >
+            <FolderPlus size={14} />
+            <span>Manage Categories</span>
+          </button>
+        </div>
+
+        {/* Category Pills (Touch Scrollable, Hidden Scrollbar) — Vegetables first (default), All at the end */}
+        <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none">
+          {orderedCategories.map(cat => (
+            <button
+              key={cat}
+              onClick={() => setSelectedCategory(cat)}
+              className={`
+                px-3.5 min-h-[38px] rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 transition-all cursor-pointer
+                ${selectedCategory === cat
+                  ? 'bg-[#22C55E] text-slate-950 font-bold shadow-xs'
+                  : darkMode ? 'bg-[#131F17] text-slate-300 border border-[#223528]' : 'bg-white text-slate-600 border border-slate-200'}
+              `}
+            >
+              {cat}
+            </button>
+          ))}
+          <button
+            onClick={() => setSelectedCategory('All')}
+            className={`
+              px-3.5 min-h-[38px] rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 transition-all cursor-pointer
+              ${selectedCategory === 'All'
+                ? 'bg-[#22C55E] text-slate-950 font-bold shadow-xs'
+                : darkMode ? 'bg-[#131F17] text-slate-300 border border-[#223528]' : 'bg-white text-slate-600 border border-slate-200'}
+            `}
+          >
+            All ({products.length})
+          </button>
+          <button
+            onClick={() => setIsCategoryModalOpen(true)}
+            className="px-3 min-h-[38px] rounded-xl text-xs font-bold text-[#22C55E] border border-dashed border-[#22C55E]/40 hover:bg-[#22C55E]/10 whitespace-nowrap transition-all cursor-pointer flex items-center gap-1 shrink-0"
+            title="Add or remove category"
+          >
+            <Plus size={13} />
+            <span>Add Category</span>
+          </button>
+        </div>
+      </div>
+
+      {/* 3. Responsive Products Grid (1 col Mobile, 2 col Tablet, 3 col Desktop) */}
+      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3 sm:gap-4">
+        {filteredProducts.length === 0 ? (
+          <div className={`md:col-span-2 xl:col-span-3 p-8 rounded-2xl text-center text-xs border ${
+            darkMode ? 'bg-[#121E16] border-[#1F3325] text-slate-400' : 'bg-white border-slate-200 text-slate-500'
+          }`}>
+            No vegetable matched your search.
+          </div>
+        ) : (
+          filteredProducts.map((prod) => {
+            const draft = draftRates[prod.id] || {
+              purchasePrice: prod.purchasePrice !== undefined ? prod.purchasePrice : Math.round(prod.sellingPrice * 0.75),
+              sellingPrice: prod.sellingPrice,
+              isActive: prod.isActive !== false,
+              baseUnit: prod.baseUnit || 'KG'
+            };
+
+            const isSaved = savedItems[prod.id];
+            const profit = draft.sellingPrice - draft.purchasePrice;
+            const profitPercent = draft.purchasePrice > 0 ? Math.round((profit / draft.purchasePrice) * 100) : 0;
+
+            return (
+              <div 
+                key={prod.id} 
+                className={`
+                  p-3.5 rounded-2xl border transition-all flex flex-col justify-between gap-3
+                  ${draft.isActive ? '' : 'opacity-65 bg-red-500/5'}
+                  ${darkMode ? 'bg-[#131F17] border-[#1F3325]' : 'bg-white border-slate-200 shadow-2xs'}
+                `}
+              >
+                {/* Card Top: Image + Titles + Live Price Badge */}
+                <div className="flex items-start gap-3">
+                  <div className="w-13 h-13 rounded-xl overflow-hidden bg-black/10 shrink-0 border border-white/10 flex items-center justify-center">
+                    <img
+                      src={getProductImageUrl(prod.image)}
+                      alt={prod.name}
+                      onError={handleImageFallback}
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full object-cover"
+                    />
+                  </div>
+
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-start justify-between gap-2">
+                      <h4 className="font-bold text-sm leading-snug line-clamp-2">
+                        {prod.name}
+                      </h4>
+
+                      {/* Live Selling Price */}
+                      <div className="shrink-0 text-right tabular-nums">
+                        <span className="text-sm font-black text-[#16834A] dark:text-[#22C55E]">
+                          Rs. {draft.sellingPrice}
+                        </span>
+                        <span className="text-[10px] text-slate-400 block leading-none">/{draft.baseUnit}</span>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2 mt-1.5 flex-wrap">
+                      <div className="flex items-center gap-1.5 min-w-0 text-[11px] text-slate-400">
+                        <span className="font-semibold text-slate-500 dark:text-slate-300 truncate">
+                          {prod.category}
+                        </span>
+                        <span>·</span>
+                        <span className="inline-flex items-center gap-0.5 font-bold text-amber-500 dark:text-amber-400 shrink-0 tabular-nums">
+                          <Flame size={11} className="text-amber-500 shrink-0" />
+                          <span>{formatSalesLabel(getProductSalesCount(prod, orders), draft.baseUnit)}</span>
+                        </span>
+                      </div>
+
+                      {/* In-Stock Toggle */}
+                      <button
+                        onClick={() => {
+                          const newStatus = !draft.isActive;
+                          setDraftRates(prev => ({
+                            ...prev,
+                            [prod.id]: { ...(prev[prod.id] || draft), isActive: newStatus }
+                          }));
+                          updateProduct(prod.id, { isActive: newStatus });
+                          showToast(`${prod.name} is now ${newStatus ? 'In Stock' : 'Out of Stock'}`);
+                        }}
+                        className={`
+                          px-2.5 min-h-[30px] rounded-lg text-[11px] font-bold transition-all cursor-pointer shrink-0 flex items-center gap-1
+                          ${draft.isActive 
+                            ? 'bg-emerald-500/10 text-[#16834A] dark:text-[#22C55E] border border-emerald-500/20' 
+                            : 'bg-red-500/10 text-red-400 border border-red-500/20'}
+                        `}
+                      >
+                        {draft.isActive ? <Eye size={11} /> : <EyeOff size={11} />}
+                        <span>{draft.isActive ? 'In Stock' : 'Out'}</span>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Card Middle: Direct Front Rate Editors (Buying Cost Shown Only If Permitted) */}
+                <div className={`p-2.5 rounded-xl border grid ${canSeeBuyingCosts ? 'grid-cols-2' : 'grid-cols-1'} gap-2.5 text-xs ${
+                  darkMode ? 'bg-[#101813] border-[#1D2C22]' : 'bg-slate-50 border-slate-100'
+                }`}>
+                  {/* 1. Buying Price (Confidential unless Admin grants permission) */}
+                  {canSeeBuyingCosts && (
+                    <div>
+                      <div className="flex items-center justify-between mb-1">
+                        <label className="text-[11px] font-bold text-amber-500 dark:text-amber-400">
+                          Buying Price
+                        </label>
+                        <span className="text-[10px] opacity-60">Cost</span>
+                      </div>
+                      <div className="flex items-center gap-1">
+                        <span className="text-[11px] font-bold opacity-60">Rs.</span>
+                        <input
+                          type="number"
+                          inputMode="numeric"
+                          min="0"
+                          value={draft.purchasePrice ?? ''}
+                          onChange={(e) => {
+                            const val = Math.max(0, Number(e.target.value));
+                            setDraftRates(prev => ({
+                              ...prev,
+                              [prod.id]: {
+                                ...(prev[prod.id] || draft),
+                                purchasePrice: val
+                              }
+                            }));
+                          }}
+                          onBlur={() => handleAutoCommit(prod.id)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              e.currentTarget.blur();
+                            }
+                          }}
+                          className={`
+                            w-full px-2.5 py-2 min-h-[40px] rounded-xl border font-mono font-bold text-base sm:text-xs tabular-nums focus:outline-none focus:border-amber-500 ${
+                            darkMode ? 'bg-[#16231A] border-[#25392B] text-amber-300' : 'bg-white border-slate-300 text-amber-800'
+                          }`}
+                          placeholder="Cost Rate"
+                          title="Mandi Buying Cost"
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  {/* 2. Selling Price */}
+                  <div>
+                    <div className="flex items-center justify-between mb-1">
+                      <label className="text-[11px] font-bold text-[#16834A] dark:text-[#22C55E]">
+                        Selling Price
+                      </label>
+                      <span className="text-[10px] font-bold text-[#22C55E] tabular-nums">
+                        Rs. {draft.sellingPrice}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-1">
+                      <span className="text-[11px] font-bold opacity-60">Rs.</span>
+                      <input
+                        type="number"
+                        inputMode="numeric"
+                        min="0"
+                        value={draft.sellingPrice ?? ''}
+                        onChange={(e) => {
+                          const val = Math.max(0, Number(e.target.value));
+                          setDraftRates(prev => ({
+                            ...prev,
+                            [prod.id]: {
+                              ...(prev[prod.id] || draft),
+                              sellingPrice: val
+                            }
+                          }));
+                        }}
+                        onBlur={() => handleAutoCommit(prod.id)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.currentTarget.blur();
+                          }
+                        }}
+                        className={`
+                          w-full px-2.5 py-2 min-h-[40px] rounded-xl border font-mono font-bold text-base sm:text-xs tabular-nums focus:outline-none focus:border-[#22C55E] ${
+                          darkMode ? 'bg-[#16231A] border-[#25392B] text-emerald-300 font-extrabold' : 'bg-white border-slate-300 text-emerald-800 font-extrabold'
+                        }`}
+                        placeholder="Selling Rate"
+                        title="Retail Selling Price"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                {/* Card Sub-Row: Live Profit Margin (Confidential unless Admin grants permission) */}
+                {canSeeBuyingCosts && (
+                  <div className="flex items-center justify-between px-0.5 text-[11px] text-slate-400 tabular-nums">
+                    {draft.purchasePrice > 0 ? (
+                      <span>
+                        Profit: <strong className={profit >= 0 ? 'text-[#22C55E] font-bold' : 'text-red-400 font-bold'}>
+                          Rs. {profit}
+                        </strong>
+                        <span className="opacity-85 ml-1 font-bold text-[#22C55E]">({profitPercent}%)</span>
+                      </span>
+                    ) : (
+                      <span className="opacity-60">Enter buying price</span>
+                    )}
+                  </div>
+                )}
+
+                {/* Card Bottom: Unit Selector & Quick Action Buttons */}
+                <div className="flex items-center justify-between gap-2 pt-1 flex-wrap">
+                  {/* Unit Selector */}
+                  <div className="flex items-center gap-1.5 text-xs">
+                    <span className="opacity-60 text-[11px]">Unit:</span>
+                    <select
+                      value={draft.baseUnit}
+                      onChange={(e) => {
+                        const newUnit = e.target.value as any;
+                        setDraftRates(prev => ({
+                          ...prev,
+                          [prod.id]: { ...prev[prod.id], baseUnit: newUnit }
+                        }));
+                        updateProduct(prod.id, { baseUnit: newUnit });
+                      }}
+                      className={`
+                        px-2.5 min-h-[38px] rounded-xl border text-xs font-semibold focus:outline-none cursor-pointer
+                        ${darkMode ? 'bg-[#101813] border-[#223326] text-slate-200' : 'bg-white border-slate-300 text-slate-800'}
+                      `}
+                    >
+                      <option value="KG">KG</option>
+                      <option value="250 Gram">250 Gram</option>
+                      <option value="500 Gram">500 Gram</option>
+                      <option value="Piece">Piece</option>
+                      <option value="Dozen">Dozen</option>
+                      <option value="Pack">Pack</option>
+                      <option value="Bundle">Bundle</option>
+                    </select>
+                  </div>
+
+                  {/* Buttons: Quick Save, Edit Details, Delete */}
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      onClick={() => handleSaveSingleRate(prod.id)}
+                      className={`
+                        px-3 min-h-[38px] rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1
+                        ${isSaved 
+                          ? 'bg-emerald-600 text-white' 
+                          : 'bg-[#22C55E]/15 text-[#16834A] dark:text-[#22C55E] hover:bg-[#22C55E] hover:text-slate-950'}
+                      `}
+                      title="Save Rates"
+                    >
+                      {isSaved ? <Check size={13} /> : <Save size={13} />}
+                      <span>{isSaved ? 'Saved!' : 'Save'}</span>
+                    </button>
+
+                    <button
+                      onClick={() => handleOpenEditModal(prod)}
+                      className="w-[38px] h-[38px] rounded-xl bg-blue-500/15 text-blue-400 hover:bg-blue-600 hover:text-white transition-colors cursor-pointer flex items-center justify-center"
+                      title="Edit Product Details"
+                    >
+                      <Edit3 size={15} />
+                    </button>
+
+                    {isOwner && (
+                      <button
+                        onClick={() => setProductToDelete(prod)}
+                        className="w-[38px] h-[38px] rounded-xl bg-red-500/15 text-red-400 hover:bg-red-600 hover:text-white transition-colors cursor-pointer flex items-center justify-center"
+                        title="Delete Product"
+                      >
+                        <Trash2 size={15} />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+            );
+          })
+        )}
+      </div>
+
+      {/* 4. MOBILE-FRIENDLY ADD / EDIT MODAL (BOTTOM SHEET / DRAWER) */}
+      {isEditModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4">
+          <div 
+            className="fixed inset-0 bg-black/75 backdrop-blur-xs"
+            onClick={() => setIsEditModalOpen(false)}
+          />
+
+          <div className={`
+            relative w-full max-w-lg rounded-t-3xl sm:rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[92vh] sm:max-h-[88vh] z-10 transition-colors
+            ${darkMode ? 'bg-[#101813] text-[#E7EFEA] border border-[#223328]' : 'bg-white text-slate-900 border border-slate-200'}
+          `}>
+            {/* Drawer Pull Handle (Mobile) */}
+            <div className="w-12 h-1.5 rounded-full bg-slate-600/40 mx-auto mt-2.5 sm:hidden" />
+
+            {/* Modal Header */}
+            <div className={`
+              px-4 sm:px-6 py-3.5 border-b flex items-center justify-between shrink-0
+              ${darkMode ? 'border-[#1F2E24] bg-[#142018]' : 'border-slate-100 bg-slate-50'}
+            `}>
+              <div className="flex items-center gap-2">
+                <div className="w-7 h-7 rounded-lg bg-[#22C55E]/10 text-[#22C55E] flex items-center justify-center">
+                  {editingProduct ? <Edit3 size={15} /> : <Plus size={15} />}
+                </div>
+                <h3 className="font-bold text-sm sm:text-base">
+                  {editingProduct ? 'Edit Vegetable' : 'Add New Vegetable'}
+                </h3>
+              </div>
+
+              <button
+                onClick={() => setIsEditModalOpen(false)}
+                className="w-8 h-8 rounded-full flex items-center justify-center text-slate-400 hover:text-white cursor-pointer"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            {/* Modal Form */}
+            <form onSubmit={handleFormSubmit} className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-3.5 text-xs">
+              {/* 1. Name & Urdu Script */}
+              <div className="space-y-2">
+                <div>
+                  <label className="block font-bold mb-1 opacity-90 text-[11px]">
+                    Vegetable Name (Roman e.g. Aloo, Tamatar) *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={formName}
+                    onChange={(e) => setFormName(e.target.value)}
+                    placeholder="e.g. Aloo"
+                    className={`w-full px-3 py-2.5 min-h-[42px] rounded-xl border text-base sm:text-xs focus:outline-none focus:border-[#22C55E] ${
+                      darkMode ? 'bg-[#142018] border-[#223327]' : 'bg-slate-50 border-slate-300'
+                    }`}
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-bold mb-1 opacity-90 text-[11px]">
+                    Urdu Script (e.g. آلو)
+                  </label>
+                  <input
+                    type="text"
+                    value={formUrduName}
+                    onChange={(e) => setFormUrduName(e.target.value)}
+                    placeholder="e.g. آلو"
+                    className={`w-full px-3 py-2.5 min-h-[42px] rounded-xl border text-base sm:text-xs focus:outline-none focus:border-[#22C55E] text-right font-medium ${
+                      darkMode ? 'bg-[#142018] border-[#223327]' : 'bg-slate-50 border-slate-300'
+                    }`}
+                  />
+                </div>
+              </div>
+
+              {/* 2. Category & Base Unit */}
+              <div className="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label className="block font-bold mb-1 opacity-90 text-[11px]">
+                    Category
+                  </label>
+                  <select
+                    value={formCategory}
+                    onChange={(e) => setFormCategory(e.target.value as ProductCategory)}
+                    className={`w-full px-2.5 py-2.5 min-h-[42px] rounded-xl border text-base sm:text-xs focus:outline-none focus:border-[#22C55E] ${
+                      darkMode ? 'bg-[#142018] border-[#223327]' : 'bg-slate-50 border-slate-300'
+                    }`}
+                  >
+                    {categories.map(c => (
+                      <option key={c} value={c}>{c}</option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block font-bold mb-1 opacity-90 text-[11px]">
+                    Base Unit
+                  </label>
+                  <select
+                    value={formBaseUnit}
+                    onChange={(e) => setFormBaseUnit(e.target.value as any)}
+                    className={`w-full px-2.5 py-2.5 min-h-[42px] rounded-xl border text-base sm:text-xs focus:outline-none focus:border-[#22C55E] ${
+                      darkMode ? 'bg-[#142018] border-[#223327]' : 'bg-slate-50 border-slate-300'
+                    }`}
+                  >
+                    <option value="KG">KG</option>
+                    <option value="250 Gram">250 Gram</option>
+                    <option value="500 Gram">500 Gram</option>
+                    <option value="Piece">Piece</option>
+                    <option value="Dozen">Dozen</option>
+                    <option value="Pack">Pack</option>
+                    <option value="Bundle">Bundle</option>
+                  </select>
+                </div>
+              </div>
+
+              {/* 3. Pricing: Selling, Mandi Cost (Only If Permitted) */}
+              <div className="p-3 rounded-2xl bg-emerald-500/5 border border-emerald-500/20 space-y-2">
+                <div className={`grid ${canSeeBuyingCosts ? 'grid-cols-2' : 'grid-cols-1'} gap-2.5`}>
+                  <div>
+                    <label className="block font-bold mb-1 text-[#22C55E] text-[11px]">
+                      Selling Price (Rs.) *
+                    </label>
+                    <input
+                      type="number"
+                      inputMode="numeric"
+                      min="0"
+                      required
+                      value={formSellingPrice}
+                      onChange={(e) => setFormSellingPrice(Number(e.target.value))}
+                      className={`w-full px-3 py-2 min-h-[42px] rounded-xl border font-mono font-bold text-base sm:text-xs tabular-nums focus:outline-none focus:border-[#22C55E] ${
+                        darkMode ? 'bg-[#142018] border-[#223327]' : 'bg-white border-slate-300'
+                      }`}
+                    />
+                  </div>
+
+                  {canSeeBuyingCosts && (
+                    <div>
+                      <label className="block font-bold mb-1 opacity-80 text-[11px]">
+                        Buying Cost (Mandi Rs.)
+                      </label>
+                      <input
+                        type="number"
+                        inputMode="numeric"
+                        min="0"
+                        value={formPurchasePrice}
+                        onChange={(e) => setFormPurchasePrice(Number(e.target.value))}
+                        className={`w-full px-3 py-2 min-h-[42px] rounded-xl border font-mono font-bold text-base sm:text-xs tabular-nums focus:outline-none focus:border-[#22C55E] ${
+                          darkMode ? 'bg-[#142018] border-[#223327]' : 'bg-white border-slate-300'
+                        }`}
+                      />
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* 4. Product Image Selection */}
+              <div>
+                <label className="block font-bold mb-1 opacity-90 text-[11px]">
+                  Vegetable Image
+                </label>
+                
+                <div className="flex items-center gap-3 mb-2.5">
+                  <div className="w-14 h-14 rounded-xl overflow-hidden bg-black/20 border border-white/10 shrink-0 flex items-center justify-center">
+                    <img
+                      src={getProductImageUrl(formImage)}
+                      alt="Preview"
+                      onError={handleImageFallback}
+                      className="w-full h-full object-cover"
+                    />
+                  </div>
+
+                  <div className="flex-1">
+                    <label className={`
+                      inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-[11px] font-semibold cursor-pointer transition-all
+                      ${darkMode ? 'bg-[#18261D] border-[#273B2C] hover:bg-[#203327]' : 'bg-slate-100 border-slate-200 hover:bg-slate-200'}
+                    `}>
+                      <Upload size={13} />
+                      <span>{isUploadingImage ? 'Uploading...' : 'Upload Image'}</span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        onChange={handleImageUpload}
+                        disabled={isUploadingImage}
+                        className="hidden"
+                      />
+                    </label>
+                  </div>
+                </div>
+
+                {/* Preset Choices */}
+                <div className="grid grid-cols-2 gap-1.5">
+                  {PRESET_IMAGE_OPTIONS.map((opt) => (
+                    <button
+                      type="button"
+                      key={opt.path}
+                      onClick={() => {
+                        setFormImage(opt.path);
+                        setCustomImageUrl('');
+                      }}
+                      className={`
+                        p-1.5 rounded-xl border flex items-center gap-2 text-left cursor-pointer transition-all
+                        ${formImage === opt.path
+                          ? 'border-[#22C55E] bg-[#22C55E]/10 font-bold'
+                          : darkMode ? 'border-[#223327] bg-[#142018]' : 'border-slate-200 bg-slate-50'}
+                      `}
+                    >
+                      <img
+                        src={opt.path}
+                        alt={opt.label}
+                        className="w-7 h-7 rounded-lg object-cover"
+                      />
+                      <span className="text-[10px] truncate">{opt.label}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* 5. In Stock Active Status Toggle */}
+              <div className={`p-2.5 rounded-2xl border flex items-center justify-between ${
+                darkMode ? 'bg-[#142018] border-[#223327]' : 'bg-slate-50 border-slate-200'
+              }`}>
+                <div>
+                  <div className="font-bold text-xs">Available on Catalogue (In Stock)</div>
+                  <div className="text-[10px] opacity-70">
+                    Turn off when out of stock
+                  </div>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={formIsActive}
+                  onChange={(e) => setFormIsActive(e.target.checked)}
+                  className="w-5 h-5 accent-[#22C55E] cursor-pointer"
+                />
+              </div>
+
+              {/* Bottom Sticky Action Buttons */}
+              <div className="pt-2 pb-safe flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setIsEditModalOpen(false)}
+                  className="px-4 min-h-[44px] rounded-xl text-xs font-semibold text-slate-400 hover:text-white cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="flex-1 min-h-[44px] py-3 px-4 rounded-xl bg-[#22C55E] hover:bg-[#1fa950] text-slate-950 font-black text-xs shadow-md transition-all cursor-pointer text-center"
+                >
+                  {editingProduct ? 'Save Changes' : 'Add Vegetable'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* 5. DELETE CONFIRMATION MODAL */}
+      {productToDelete && (
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4">
+          <div 
+            className="fixed inset-0 bg-black/75 backdrop-blur-xs"
+            onClick={() => setProductToDelete(null)}
+          />
+          <div className={`
+            relative w-full sm:max-w-xs rounded-t-3xl sm:rounded-2xl p-5 pb-safe shadow-2xl z-10 space-y-3.5 text-center transition-colors
+            ${darkMode ? 'bg-[#101813] text-white border border-[#223328]' : 'bg-white text-slate-900 border border-slate-200'}
+          `}>
+            <div className="w-12 h-1.5 rounded-full bg-slate-600/40 mx-auto mb-1 sm:hidden" />
+            <div className="w-11 h-11 rounded-full bg-red-500/10 text-red-500 mx-auto flex items-center justify-center">
+              <AlertTriangle size={22} />
+            </div>
+
+            <h3 className="font-bold text-base sm:text-sm">
+              Delete Product?
+            </h3>
+
+            <p className="text-xs text-slate-400">
+              Are you sure you want to delete <strong className="text-slate-900 dark:text-white">{productToDelete.name}</strong>?
+            </p>
+
+            <div className="grid grid-cols-2 gap-2.5 pt-2 pb-2 sm:pb-0">
+              <button
+                onClick={() => setProductToDelete(null)}
+                className="min-h-[44px] py-2 px-3 rounded-xl text-xs font-semibold text-slate-400 border border-slate-300 dark:border-slate-700 hover:text-white cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={handleConfirmDelete}
+                className="min-h-[44px] py-2 px-3 rounded-xl bg-red-600 hover:bg-red-700 text-white font-bold text-xs shadow-md cursor-pointer"
+              >
+                Delete
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 6. CATEGORY MANAGEMENT MODAL */}
+      {isCategoryModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4">
+          <div 
+            className="fixed inset-0 bg-black/75 backdrop-blur-xs"
+            onClick={() => setIsCategoryModalOpen(false)}
+          />
+          <div className={`
+            relative w-full sm:max-w-sm rounded-t-3xl sm:rounded-2xl p-5 pb-safe shadow-2xl z-10 space-y-4 transition-colors max-h-[90vh] flex flex-col
+            ${darkMode ? 'bg-[#101813] text-white border border-[#223328]' : 'bg-white text-slate-900 border border-slate-200'}
+          `}>
+            <div className="w-12 h-1.5 rounded-full bg-slate-600/40 mx-auto -mt-1 sm:hidden shrink-0" />
+            <div className="flex items-center justify-between shrink-0">
+              <div className="flex items-center gap-2">
+                <div className="w-9 h-9 rounded-xl bg-emerald-500/15 text-[#22C55E] flex items-center justify-center">
+                  <FolderPlus size={18} />
+                </div>
+                <div>
+                  <h3 className="font-bold text-sm">Manage Categories</h3>
+                  <p className="text-[11px] text-slate-400">Add or remove product categories</p>
+                </div>
+              </div>
+              <button
+                onClick={() => setIsCategoryModalOpen(false)}
+                className="w-9 h-9 rounded-full flex items-center justify-center text-slate-400 hover:text-white cursor-pointer"
+                aria-label="Close modal"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            {/* Add New Category Form */}
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (addCategory(newCategoryName)) {
+                  setNewCategoryName('');
+                }
+              }}
+              className="flex items-center gap-2 shrink-0"
+            >
+              <input
+                type="text"
+                placeholder="New Category (e.g. Fresh Meat)..."
+                value={newCategoryName}
+                onChange={(e) => setNewCategoryName(e.target.value)}
+                className={`flex-1 px-3 py-2 min-h-[42px] rounded-xl border text-base sm:text-xs focus:outline-none focus:border-[#22C55E] ${
+                  darkMode ? 'bg-[#142018] border-[#223327] text-white placeholder-slate-500' : 'bg-slate-50 border-slate-300'
+                }`}
+              />
+              <button
+                type="submit"
+                className="px-4 min-h-[42px] rounded-xl bg-[#22C55E] hover:bg-[#1fa950] text-slate-950 font-bold text-xs shrink-0 cursor-pointer shadow-xs"
+              >
+                Add
+              </button>
+            </form>
+
+            {/* Existing Categories List */}
+            <div className="space-y-2 max-h-60 overflow-y-auto pr-1 flex-1">
+              <label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">
+                Existing Categories ({categories.length})
+              </label>
+              {categories.map((cat) => {
+                const count = products.filter(p => p.category === cat).length;
+                return (
+                  <div 
+                    key={cat}
+                    className={`flex items-center justify-between p-2.5 rounded-xl border text-xs ${
+                      darkMode ? 'bg-[#152119] border-[#203024]' : 'bg-slate-50 border-slate-200'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="font-semibold truncate">{cat}</span>
+                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-white/10 text-slate-400 shrink-0 tabular-nums">
+                        {count} items
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => removeCategory(cat)}
+                      className="text-red-400 hover:text-red-300 w-9 h-9 flex items-center justify-center rounded-xl hover:bg-red-500/10 cursor-pointer transition-colors"
+                      title={`Remove ${cat}`}
+                    >
+                      <Trash2 size={15} />
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="pt-2 pb-2 sm:pb-0 border-t border-slate-100 dark:border-white/5 flex justify-end shrink-0">
+              <button
+                type="button"
+                onClick={() => setIsCategoryModalOpen(false)}
+                className="w-full sm:w-auto px-5 min-h-[42px] rounded-xl bg-white/10 hover:bg-white/20 text-xs font-bold cursor-pointer"
+              >
+                Done
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 6. TODAY'S RATE LIST SHARE MODAL */}
+      <DailyRateListModal
+        isOpen={isRateListModalOpen}
+        onClose={() => setIsRateListModalOpen(false)}
+      />
+    </div>
+  );
+};

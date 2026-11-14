@@ -1,0 +1,229 @@
+{
+  "entities": {
+    "Product": {
+      "title": "Product",
+      "description": "Vegetable or food product in FreshQoot catalog",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "urduName": { "type": "string" },
+        "category": { "type": "string" },
+        "sku": { "type": "string" },
+        "purchasePrice": { "type": "number" },
+        "sellingPrice": { "type": "number" },
+        "baseUnit": { "type": "string" },
+        "currentStock": { "type": "number" },
+        "minStockAlert": { "type": "number" },
+        "image": { "type": "string" },
+        "description": { "type": "string" },
+        "isActive": { "type": "boolean" },
+        "updatedAt": { "type": "string" }
+      },
+      "required": ["name", "category", "sku", "purchasePrice", "sellingPrice", "baseUnit", "currentStock"]
+    },
+    "Customer": {
+      "title": "Customer",
+      "description": "Lahore customer directory and ledger account",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "phone": { "type": "string" },
+        "whatsapp": { "type": "string" },
+        "address": { "type": "string" },
+        "area": { "type": "string" },
+        "totalOrders": { "type": "number" },
+        "totalSpent": { "type": "number" },
+        "outstandingBalance": { "type": "number" },
+        "createdAt": { "type": "string" }
+      },
+      "required": ["name", "phone", "address", "area"]
+    },
+    "Order": {
+      "title": "Order",
+      "description": "FreshQoot customer delivery order and billing record",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "customerId": { "type": "string" },
+        "customerName": { "type": "string" },
+        "customerPhone": { "type": "string" },
+        "deliveryAddress": { "type": "string" },
+        "deliveryArea": { "type": "string" },
+        "vegetableTotal": { "type": "number" },
+        "deliveryCharges": { "type": "number" },
+        "grandTotal": { "type": "number" },
+        "paidAmount": { "type": "number" },
+        "discount": { "type": "number" },
+        "paymentStatus": { "type": "string" },
+        "orderStatus": { "type": "string" },
+        "orderDate": { "type": "string" }
+      },
+      "required": ["customerId", "customerName", "vegetableTotal", "grandTotal", "orderDate"]
+    },
+    "InventoryMovement": {
+      "title": "InventoryMovement",
+      "description": "Log of stock adjustments, harvests, sales, and wastage",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "productId": { "type": "string" },
+        "productName": { "type": "string" },
+        "type": { "type": "string" },
+        "quantity": { "type": "number" },
+        "unit": { "type": "string" },
+        "date": { "type": "string" }
+      },
+      "required": ["productId", "productName", "type", "quantity", "unit", "date"]
+    },
+    "Supplier": {
+      "title": "Supplier",
+      "description": "Mandi wholesale supplier and commission agent",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "phone": { "type": "string" },
+        "mandiLocation": { "type": "string" },
+        "totalPurchasedAmount": { "type": "number" },
+        "totalPaidAmount": { "type": "number" },
+        "outstandingPayable": { "type": "number" }
+      },
+      "required": ["name", "phone", "mandiLocation"]
+    },
+    "Expense": {
+      "title": "Expense",
+      "description": "Operating overhead expense entry",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "date": { "type": "string" },
+        "category": { "type": "string" },
+        "description": { "type": "string" },
+        "amount": { "type": "number" },
+        "paymentMethod": { "type": "string" },
+        "reference": { "type": "string" },
+        "recordedBy": { "type": "string" },
+        "createdAt": { "type": "string" }
+      },
+      "required": ["date", "category", "description", "amount"]
+    },
+    "SystemSettings": {
+      "title": "SystemSettings",
+      "description": "Store configuration and preferences",
+      "type": "object",
+      "properties": {
+        "businessName": { "type": "string" },
+        "tagline": { "type": "string" },
+        "phone": { "type": "string" },
+        "whatsapp": { "type": "string" },
+        "city": { "type": "string" },
+        "defaultDeliveryFee": { "type": "number" }
+      },
+      "required": ["businessName", "phone"]
+    },
+    "AppUser": {
+      "title": "AppUser",
+      "description": "Store owner, admin-created staff accounts, and registered customers",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "role": { "type": "string" },
+        "phone": { "type": "string" },
+        "email": { "type": "string" },
+        "isActive": { "type": "boolean" },
+        "assignedWork": { "type": "string" },
+        "allowedModules": { "type": "array", "items": { "type": "string" } },
+        "createdBy": { "type": "string" },
+        "createdAt": { "type": "string" }
+      },
+      "required": ["id", "name", "role", "phone"]
+    },
+    "AuthorizedDevice": {
+      "title": "AuthorizedDevice",
+      "description": "Staff hardware device approval and block status record",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "deviceName": { "type": "string" },
+        "browserInfo": { "type": "string" },
+        "authorizedAt": { "type": "string" },
+        "lastUsedAt": { "type": "string" },
+        "authorizedBy": { "type": "string" },
+        "status": { "type": "string" },
+        "requestedAt": { "type": "string" },
+        "requestedByUserId": { "type": "string" },
+        "requestedByName": { "type": "string" },
+        "requestedByPhone": { "type": "string" },
+        "blockedAt": { "type": "string" }
+      },
+      "required": ["id", "deviceName", "status"]
+    },
+    "ActivityLog": {
+      "title": "ActivityLog",
+      "description": "Real-time audit log of staff logins, order processing, price changes, and device approvals",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "category": { "type": "string" },
+        "action": { "type": "string" },
+        "details": { "type": "string" },
+        "actorName": { "type": "string" },
+        "actorRole": { "type": "string" },
+        "actorPhone": { "type": "string" },
+        "deviceId": { "type": "string" },
+        "deviceName": { "type": "string" },
+        "targetId": { "type": "string" },
+        "targetLabel": { "type": "string" },
+        "previousValue": { "type": "string" },
+        "newValue": { "type": "string" },
+        "timestamp": { "type": "string" }
+      },
+      "required": ["id", "category", "action", "details", "actorName", "actorRole", "timestamp"]
+    }
+  },
+  "firestore": {
+    "/products/{productId}": {
+      "schema": { "$ref": "#/entities/Product" },
+      "description": "Vegetable and retail products catalog"
+    },
+    "/customers/{customerId}": {
+      "schema": { "$ref": "#/entities/Customer" },
+      "description": "Customer profiles and credit accounts"
+    },
+    "/orders/{orderId}": {
+      "schema": { "$ref": "#/entities/Order" },
+      "description": "Daily vegetable orders and invoices"
+    },
+    "/inventory/{movementId}": {
+      "schema": { "$ref": "#/entities/InventoryMovement" },
+      "description": "Warehouse inventory transaction movements"
+    },
+    "/suppliers/{supplierId}": {
+      "schema": { "$ref": "#/entities/Supplier" },
+      "description": "Mandi vendors and commission agents"
+    },
+    "/expenses/{expenseId}": {
+      "schema": { "$ref": "#/entities/Expense" },
+      "description": "Operational expenses log"
+    },
+    "/settings/{settingsId}": {
+      "schema": { "$ref": "#/entities/SystemSettings" },
+      "description": "Store business settings"
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/AppUser" },
+      "description": "Admin, Staff, and Customer accounts"
+    },
+    "/authorized_devices/{deviceId}": {
+      "schema": { "$ref": "#/entities/AuthorizedDevice" },
+      "description": "Staff terminal approval and block registry"
+    },
+    "/activity_logs/{logId}": {
+      "schema": { "$ref": "#/entities/ActivityLog" },
+      "description": "Real-time store audit and activity logs"
+    }
+  }
+}

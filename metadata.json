@@ -1,0 +1,8 @@
+{
+  "name": "FreshQoot Premium POS & Business Management System",
+  "description": "Commercial-grade Point of Sale (POS), inventory, purchase, customer, order, delivery, and financial management system for FreshQoot vegetable & produce delivery in Lahore, Pakistan.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

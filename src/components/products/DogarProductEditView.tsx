@@ -138,7 +138,6 @@ export const DogarProductEditView: React.FC = () => {
 
   // Form states for full add/edit modal
   const [formName, setFormName] = useState('');
-  const [formUrduName, setFormUrduName] = useState('');
   const [formCategory, setFormCategory] = useState<ProductCategory>('Vegetables');
   const [formBaseUnit, setFormBaseUnit] = useState<BaseUnitType>('KG');
   const [formSellingPrice, setFormSellingPrice] = useState<number>(100);
@@ -152,7 +151,6 @@ export const DogarProductEditView: React.FC = () => {
   const handleOpenCreateModal = () => {
     setEditingProduct(null);
     setFormName('');
-    setFormUrduName('');
     setFormCategory('Vegetables');
     setFormBaseUnit('KG');
     setFormSellingPrice(100);
@@ -167,7 +165,6 @@ export const DogarProductEditView: React.FC = () => {
   const handleOpenEditModal = (p: Product) => {
     setEditingProduct(p);
     setFormName(p.name);
-    setFormUrduName(p.urduName || '');
     setFormCategory(p.category);
     setFormBaseUnit(p.baseUnit);
     setFormSellingPrice(p.sellingPrice);
@@ -211,17 +208,12 @@ export const DogarProductEditView: React.FC = () => {
     }
 
     const finalImage = customImageUrl.trim() || formImage || PRESET_IMAGE_OPTIONS[0].path;
-
-    // Standardize name to Roman English + Urdu if urdu is provided
-    let standardizedName = formName.trim();
-    if (formUrduName.trim() && !standardizedName.includes('(')) {
-      standardizedName = `${standardizedName} (${formUrduName.trim()})`;
-    }
+    const standardizedName = formName.trim();
 
     if (editingProduct) {
       updateProduct(editingProduct.id, {
         name: standardizedName,
-        urduName: formUrduName.trim(),
+        urduName: editingProduct.urduName || '',
         category: formCategory,
         baseUnit: formBaseUnit,
         sellingPrice: Number(formSellingPrice) || 0,
@@ -235,7 +227,7 @@ export const DogarProductEditView: React.FC = () => {
       const newSku = `DS-${formCategory.substring(0, 3).toUpperCase()}-${Math.floor(100 + Math.random() * 900)}`;
       addProduct({
         name: standardizedName,
-        urduName: formUrduName.trim(),
+        urduName: '',
         category: formCategory,
         sku: newSku,
         baseUnit: formBaseUnit,
@@ -1146,38 +1138,21 @@ export const DogarProductEditView: React.FC = () => {
 
             {/* Modal Form */}
             <form onSubmit={handleFormSubmit} className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-3.5 text-xs">
-              {/* 1. Name & Urdu Script */}
-              <div className="space-y-2">
-                <div>
-                  <label className="block font-bold mb-1 opacity-90 text-[11px]">
-                    Vegetable Name (Roman e.g. Aloo, Tamatar) *
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={formName}
-                    onChange={(e) => setFormName(e.target.value)}
-                    placeholder="e.g. Aloo"
-                    className={`w-full px-3 py-2.5 min-h-[42px] rounded-xl border text-base sm:text-xs focus:outline-none focus:border-[#22C55E] ${
-                      darkMode ? 'bg-[#142018] border-[#223327]' : 'bg-slate-50 border-slate-300'
-                    }`}
-                  />
-                </div>
-
-                <div>
-                  <label className="block font-bold mb-1 opacity-90 text-[11px]">
-                    Urdu Script (e.g. آلو)
-                  </label>
-                  <input
-                    type="text"
-                    value={formUrduName}
-                    onChange={(e) => setFormUrduName(e.target.value)}
-                    placeholder="e.g. آلو"
-                    className={`w-full px-3 py-2.5 min-h-[42px] rounded-xl border text-base sm:text-xs focus:outline-none focus:border-[#22C55E] text-right font-medium ${
-                      darkMode ? 'bg-[#142018] border-[#223327]' : 'bg-slate-50 border-slate-300'
-                    }`}
-                  />
-                </div>
+              {/* 1. Vegetable Name */}
+              <div>
+                <label className="block font-bold mb-1 opacity-90 text-[11px]">
+                  Vegetable Name (e.g. Aloo, Tamatar) *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={formName}
+                  onChange={(e) => setFormName(e.target.value)}
+                  placeholder="e.g. Aloo"
+                  className={`w-full px-3 py-2.5 min-h-[42px] rounded-xl border text-base sm:text-xs focus:outline-none focus:border-[#22C55E] ${
+                    darkMode ? 'bg-[#142018] border-[#223327]' : 'bg-slate-50 border-slate-300'
+                  }`}
+                />
               </div>
 
               {/* 2. Category & Base Unit */}
@@ -1267,7 +1242,7 @@ export const DogarProductEditView: React.FC = () => {
                   Vegetable Image
                 </label>
                 
-                <div className="flex items-center gap-3 mb-2.5">
+                <div className="flex items-center gap-3">
                   <div className="w-14 h-14 rounded-xl overflow-hidden bg-black/20 border border-white/10 shrink-0 flex items-center justify-center">
                     <img
                       src={getProductImageUrl(formImage)}
@@ -1293,33 +1268,6 @@ export const DogarProductEditView: React.FC = () => {
                       />
                     </label>
                   </div>
-                </div>
-
-                {/* Preset Choices */}
-                <div className="grid grid-cols-2 gap-1.5">
-                  {PRESET_IMAGE_OPTIONS.map((opt) => (
-                    <button
-                      type="button"
-                      key={opt.path}
-                      onClick={() => {
-                        setFormImage(opt.path);
-                        setCustomImageUrl('');
-                      }}
-                      className={`
-                        p-1.5 rounded-xl border flex items-center gap-2 text-left cursor-pointer transition-all
-                        ${formImage === opt.path
-                          ? 'border-[#22C55E] bg-[#22C55E]/10 font-bold'
-                          : darkMode ? 'border-[#223327] bg-[#142018]' : 'border-slate-200 bg-slate-50'}
-                      `}
-                    >
-                      <img
-                        src={opt.path}
-                        alt={opt.label}
-                        className="w-7 h-7 rounded-lg object-cover"
-                      />
-                      <span className="text-[10px] truncate">{opt.label}</span>
-                    </button>
-                  ))}
                 </div>
               </div>
 

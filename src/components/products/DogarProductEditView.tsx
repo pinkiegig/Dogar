@@ -18,7 +18,9 @@ import {
   FolderPlus,
   TrendingUp,
   Flame,
-  Share2
+  Share2,
+  Percent,
+  RotateCcw
 } from 'lucide-react';
 import { DailyRateListModal } from './DailyRateListModal';
 import { useStore } from '../../context/StoreContext';
@@ -125,6 +127,14 @@ export const DogarProductEditView: React.FC = () => {
   const [productToDelete, setProductToDelete] = useState<Product | null>(null);
   const [isSavingAll, setIsSavingAll] = useState(false);
   const [isRateListModalOpen, setIsRateListModalOpen] = useState(false);
+
+  // Bulk Percentage Pricing Adjuster states
+  const [bulkScope, setBulkScope] = useState<'all' | 'category'>('all');
+  const [bulkBaseMode, setBulkBaseMode] = useState<'selling' | 'buying'>('selling');
+  const [bulkRounding, setBulkRounding] = useState<'1' | '5'>('1');
+  const [customPercentInput, setCustomPercentInput] = useState<string>('');
+  const [appliedBulkPercent, setAppliedBulkPercent] = useState<number | null>(null);
+  const [isBulkPanelOpen, setIsBulkPanelOpen] = useState<boolean>(true);
 
   // Form states for full add/edit modal
   const [formName, setFormName] = useState('');
@@ -278,12 +288,91 @@ export const DogarProductEditView: React.FC = () => {
         baseUnit: d.baseUnit
       }));
       quickUpdateDailyPrices(updates);
-      showToast('All buying and selling rates saved successfully!');
+      setAppliedBulkPercent(null);
     } catch {
       showToast('Error saving rates', 'error');
     } finally {
       setIsSavingAll(false);
     }
+  };
+
+  const matchesSelectedCategory = (prodCategory: string) => {
+    if (selectedCategory === 'All') return true;
+    const sel = selectedCategory.toLowerCase();
+    const cat = prodCategory.toLowerCase();
+    if (sel === 'vegetables' || sel === 'vegetable') {
+      return cat === 'vegetables' || cat === 'vegetable';
+    }
+    return cat === sel;
+  };
+
+  // Apply 1-click percentage adjustment to draft prices (calculates cleanly from saved DB prices)
+  const handleApplyBulkPercentage = (pct: number) => {
+    if (Number.isNaN(pct)) {
+      showToast('Please enter a valid percentage', 'error');
+      return;
+    }
+
+    const effectiveBase = canSeeBuyingCosts ? bulkBaseMode : 'selling';
+    let affectedCount = 0;
+
+    setDraftRates(prev => {
+      const next = { ...prev };
+      products.forEach(prod => {
+        const shouldAdjust = bulkScope === 'all' || matchesSelectedCategory(prod.category);
+        const existingDraft = prev[prod.id] || {
+          purchasePrice: prod.purchasePrice !== undefined && prod.purchasePrice > 0 ? prod.purchasePrice : Math.round(prod.sellingPrice * 0.75),
+          sellingPrice: prod.sellingPrice,
+          isActive: prod.isActive !== false,
+          baseUnit: prod.baseUnit || 'KG'
+        };
+
+        if (!shouldAdjust) {
+          next[prod.id] = existingDraft;
+          return;
+        }
+
+        const basePrice =
+          effectiveBase === 'buying'
+            ? (prod.purchasePrice > 0 ? prod.purchasePrice : existingDraft.purchasePrice)
+            : prod.sellingPrice;
+
+        const rawNewPrice = Math.max(0, basePrice * (1 + pct / 100));
+        const finalPrice =
+          bulkRounding === '5'
+            ? Math.max(0, Math.round(rawNewPrice / 5) * 5)
+            : Math.max(0, Math.round(rawNewPrice));
+
+        next[prod.id] = {
+          ...existingDraft,
+          sellingPrice: finalPrice
+        };
+        affectedCount += 1;
+      });
+      return next;
+    });
+
+    setAppliedBulkPercent(pct);
+    const scopeLabel = bulkScope === 'all' ? 'all products' : selectedCategory;
+    const sign = pct > 0 ? `+${pct}%` : `${pct}%`;
+    showToast(`Preview ready: ${sign} applied to ${affectedCount} items (${scopeLabel}). Click Save All to confirm!`);
+  };
+
+  // Reset all unsaved draft changes back to authoritative saved prices
+  const handleResetDraftRates = () => {
+    const resetMap: typeof draftRates = {};
+    products.forEach(p => {
+      resetMap[p.id] = {
+        purchasePrice: p.purchasePrice !== undefined && p.purchasePrice > 0 ? p.purchasePrice : Math.round(p.sellingPrice * 0.75),
+        sellingPrice: p.sellingPrice,
+        isActive: p.isActive !== false,
+        baseUnit: p.baseUnit || 'KG'
+      };
+    });
+    setDraftRates(resetMap);
+    setAppliedBulkPercent(null);
+    setCustomPercentInput('');
+    showToast('Draft prices reset to saved rates');
   };
 
   // Delete product handler
@@ -322,6 +411,13 @@ export const DogarProductEditView: React.FC = () => {
   const totalActive = products.filter(p => p.isActive !== false).length;
   const totalInactive = products.length - totalActive;
 
+  const stagedChanges = products.filter(p => {
+    const d = draftRates[p.id];
+    if (!d) return false;
+    return Number(d.sellingPrice) !== Number(p.sellingPrice) || Number(d.purchasePrice) !== Number(p.purchasePrice);
+  });
+  const stagedPreviewSample = stagedChanges[0];
+
   return (
     <div className="w-full max-w-6xl mx-auto p-3 sm:p-6 lg:p-8 space-y-4 pb-6 md:pb-10 overflow-x-hidden box-border">
       {/* 1. Compact Responsive Header */}
@@ -353,10 +449,14 @@ export const DogarProductEditView: React.FC = () => {
             <button
               onClick={handleSaveAllRates}
               disabled={isSavingAll}
-              className="min-h-[42px] py-2 px-3.5 rounded-xl bg-[#16834A] hover:bg-[#136e3e] text-white font-bold text-xs shadow-xs transition-all flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 active:scale-[0.98]"
+              className={`min-h-[42px] py-2 px-3.5 rounded-xl font-bold text-xs shadow-xs transition-all flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 active:scale-[0.98] ${
+                stagedChanges.length > 0
+                  ? 'bg-[#22C55E] hover:bg-[#1fa950] text-slate-950 font-black ring-2 ring-[#22C55E]/40'
+                  : 'bg-[#16834A] hover:bg-[#136e3e] text-white'
+              }`}
             >
               {isSavingAll ? <RefreshCw size={14} className="animate-spin" /> : <Save size={14} />}
-              <span>Save All Rates</span>
+              <span>{stagedChanges.length > 0 ? `Save All (${stagedChanges.length})` : 'Save All Rates'}</span>
             </button>
 
             <button
@@ -477,6 +577,253 @@ export const DogarProductEditView: React.FC = () => {
         </div>
       </div>
 
+      {/* 2B. Bulk Percentage Rate Adjuster Section */}
+      <div className={`rounded-2xl sm:rounded-3xl border transition-all overflow-hidden ${
+        darkMode ? 'bg-[#121E16] border-[#1F3325] text-white' : 'bg-white border-slate-200 text-slate-900 shadow-xs'
+      }`}>
+        <div className="px-4 py-3 sm:px-5 sm:py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 border-b border-slate-200/60 dark:border-[#1F3325]/80">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-8 h-8 rounded-xl bg-[#22C55E]/15 text-[#16834A] dark:text-[#22C55E] flex items-center justify-center shrink-0">
+              <Percent size={16} />
+            </div>
+            <div className="min-w-0">
+              <h3 className="text-xs sm:text-sm font-black tracking-tight flex items-center gap-2 flex-wrap">
+                <span>Bulk Percentage Price Adjuster</span>
+                {appliedBulkPercent !== null && (
+                  <span className="px-2 py-0.5 rounded-md text-[10px] font-black bg-amber-500/15 text-amber-500 dark:text-amber-400 border border-amber-500/30 tabular-nums">
+                    Preview: {appliedBulkPercent > 0 ? `+${appliedBulkPercent}%` : `${appliedBulkPercent}%`}
+                  </span>
+                )}
+              </h3>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                1-click increase or decrease prices across {bulkScope === 'all' ? `all ${products.length} products` : `${selectedCategory} category`}, then Save All.
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setIsBulkPanelOpen(prev => !prev)}
+            className={`self-start sm:self-auto px-3 py-1.5 rounded-xl border text-[11px] font-bold cursor-pointer transition-colors shrink-0 ${
+              darkMode
+                ? 'border-[#223528] bg-[#16231A] text-slate-300 hover:bg-[#1C2C21]'
+                : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
+            }`}
+          >
+            {isBulkPanelOpen ? 'Hide % Panel' : 'Open % Panel'}
+          </button>
+        </div>
+
+        {isBulkPanelOpen && (
+          <div className="p-4 sm:p-5 space-y-3.5">
+            {/* Scope, Calculation Base & Rounding Controls */}
+            <div className="flex flex-wrap items-center gap-2 text-[11px]">
+              {/* Scope */}
+              <div className={`inline-flex items-center p-0.5 rounded-xl border ${
+                darkMode ? 'bg-[#0E1711] border-[#1F3325]' : 'bg-slate-100 border-slate-200'
+              }`}>
+                <button
+                  type="button"
+                  onClick={() => setBulkScope('all')}
+                  className={`px-2.5 py-1.5 rounded-lg font-bold cursor-pointer transition-all ${
+                    bulkScope === 'all'
+                      ? 'bg-[#22C55E] text-slate-950 font-black'
+                      : 'text-slate-500 dark:text-slate-400'
+                  }`}
+                >
+                  All Products ({products.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setBulkScope('category')}
+                  className={`px-2.5 py-1.5 rounded-lg font-bold cursor-pointer transition-all ${
+                    bulkScope === 'category'
+                      ? 'bg-[#22C55E] text-slate-950 font-black'
+                      : 'text-slate-500 dark:text-slate-400'
+                  }`}
+                >
+                  Only {selectedCategory}
+                </button>
+              </div>
+
+              {/* Base Mode (Only shown when Buying Costs are visible) */}
+              {canSeeBuyingCosts && (
+                <div className={`inline-flex items-center p-0.5 rounded-xl border ${
+                  darkMode ? 'bg-[#0E1711] border-[#1F3325]' : 'bg-slate-100 border-slate-200'
+                }`}>
+                  <button
+                    type="button"
+                    onClick={() => setBulkBaseMode('selling')}
+                    className={`px-2.5 py-1.5 rounded-lg font-bold cursor-pointer transition-all ${
+                      bulkBaseMode === 'selling'
+                        ? 'bg-[#22C55E] text-slate-950 font-black'
+                        : 'text-slate-500 dark:text-slate-400'
+                    }`}
+                  >
+                    + On Selling Price
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setBulkBaseMode('buying')}
+                    className={`px-2.5 py-1.5 rounded-lg font-bold cursor-pointer transition-all ${
+                      bulkBaseMode === 'buying'
+                        ? 'bg-[#22C55E] text-slate-950 font-black'
+                        : 'text-slate-500 dark:text-slate-400'
+                    }`}
+                  >
+                    + On Buying Cost
+                  </button>
+                </div>
+              )}
+
+              {/* Rounding */}
+              <div className={`inline-flex items-center p-0.5 rounded-xl border ${
+                darkMode ? 'bg-[#0E1711] border-[#1F3325]' : 'bg-slate-100 border-slate-200'
+              }`}>
+                <button
+                  type="button"
+                  onClick={() => setBulkRounding('1')}
+                  className={`px-2.5 py-1.5 rounded-lg font-bold cursor-pointer transition-all ${
+                    bulkRounding === '1'
+                      ? 'bg-[#22C55E] text-slate-950 font-black'
+                      : 'text-slate-500 dark:text-slate-400'
+                  }`}
+                >
+                  Exact Rs. 1
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setBulkRounding('5')}
+                  className={`px-2.5 py-1.5 rounded-lg font-bold cursor-pointer transition-all ${
+                    bulkRounding === '5'
+                      ? 'bg-[#22C55E] text-slate-950 font-black'
+                      : 'text-slate-500 dark:text-slate-400'
+                  }`}
+                >
+                  Round Rs. 5
+                </button>
+              </div>
+            </div>
+
+            {/* 1-Click Preset Percentage Buttons + Custom % Input */}
+            <div className="flex flex-col lg:flex-row lg:items-center gap-2.5">
+              <div className="grid grid-cols-4 sm:flex sm:flex-wrap items-center gap-1.5 flex-1">
+                {[-10, -5, 10, 15, 20, 25, 30, 40, 50].map(pct => {
+                  const isActivePct = appliedBulkPercent === pct;
+                  const isNegative = pct < 0;
+                  return (
+                    <button
+                      key={pct}
+                      type="button"
+                      onClick={() => handleApplyBulkPercentage(pct)}
+                      className={`px-3 min-h-[38px] rounded-xl border text-xs font-black tabular-nums transition-all cursor-pointer active:scale-[0.97] ${
+                        isActivePct
+                          ? 'bg-[#22C55E] border-[#22C55E] text-slate-950 shadow-xs'
+                          : isNegative
+                            ? darkMode
+                              ? 'bg-rose-500/10 border-rose-500/25 text-rose-400 hover:bg-rose-500/20'
+                              : 'bg-rose-50 border-rose-200 text-rose-600 hover:bg-rose-100'
+                            : darkMode
+                              ? 'bg-[#16231A] border-[#24392B] text-[#22C55E] hover:bg-[#1E3024] hover:border-[#22C55E]/50'
+                              : 'bg-emerald-50 border-emerald-200 text-[#16834A] hover:bg-emerald-100'
+                      }`}
+                    >
+                      {pct > 0 ? `+${pct}%` : `${pct}%`}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Custom % Input */}
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const parsed = parseFloat(customPercentInput);
+                  if (Number.isNaN(parsed)) {
+                    showToast('Enter a valid percentage number (e.g. 22 or -5)', 'error');
+                    return;
+                  }
+                  handleApplyBulkPercentage(parsed);
+                }}
+                className="flex items-center gap-1.5 shrink-0"
+              >
+                <div className="relative">
+                  <input
+                    type="number"
+                    step="0.5"
+                    placeholder="Custom %"
+                    value={customPercentInput}
+                    onChange={(e) => setCustomPercentInput(e.target.value)}
+                    className={`w-28 pl-3 pr-7 min-h-[38px] rounded-xl border font-mono font-bold text-base sm:text-xs tabular-nums focus:outline-none focus:border-[#22C55E] ${
+                      darkMode ? 'bg-[#0E1711] border-[#223528] text-white placeholder-slate-500' : 'bg-slate-50 border-slate-300 text-slate-900'
+                    }`}
+                  />
+                  <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-400">%</span>
+                </div>
+                <button
+                  type="submit"
+                  className={`px-3.5 min-h-[38px] rounded-xl border text-xs font-bold cursor-pointer transition-colors ${
+                    darkMode
+                      ? 'bg-[#1A2B20] border-[#284030] text-white hover:bg-[#223829]'
+                      : 'bg-slate-900 border-slate-900 text-white hover:bg-slate-800'
+                  }`}
+                >
+                  Apply
+                </button>
+              </form>
+            </div>
+
+            {/* Staged Unsaved Changes Preview & Auto-Save Bar */}
+            {stagedChanges.length > 0 && (
+              <div className={`p-3 rounded-2xl border flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+                darkMode
+                  ? 'bg-[#15281C] border-[#22C55E]/40'
+                  : 'bg-emerald-50/90 border-emerald-300'
+              }`}>
+                <div className="min-w-0 space-y-0.5">
+                  <div className="text-xs font-black text-[#16834A] dark:text-[#22C55E] tabular-nums">
+                    {stagedChanges.length} product{stagedChanges.length === 1 ? '' : 's'} ready to save
+                    {appliedBulkPercent !== null && ` (${appliedBulkPercent > 0 ? `+${appliedBulkPercent}%` : `${appliedBulkPercent}%`})`}
+                  </div>
+                  {stagedPreviewSample && draftRates[stagedPreviewSample.id] && (
+                    <div className="text-[11px] text-slate-600 dark:text-slate-300 truncate tabular-nums">
+                      Example: <strong>{stagedPreviewSample.name}</strong> Rs. {stagedPreviewSample.sellingPrice} →{' '}
+                      <strong className="text-[#16834A] dark:text-[#22C55E]">
+                        Rs. {draftRates[stagedPreviewSample.id].sellingPrice}
+                      </strong>
+                    </div>
+                  )}
+                </div>
+
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={handleResetDraftRates}
+                    className={`px-3 min-h-[38px] rounded-xl border text-xs font-bold cursor-pointer inline-flex items-center gap-1.5 transition-colors ${
+                      darkMode
+                        ? 'border-[#253B2D] bg-[#0F1B13] text-slate-300 hover:text-white'
+                        : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-100'
+                    }`}
+                  >
+                    <RotateCcw size={13} />
+                    <span>Reset</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleSaveAllRates}
+                    disabled={isSavingAll}
+                    className="px-4 min-h-[38px] rounded-xl bg-[#22C55E] hover:bg-[#1fa950] text-slate-950 font-black text-xs shadow-sm cursor-pointer inline-flex items-center gap-1.5 transition-all active:scale-[0.98] disabled:opacity-50"
+                  >
+                    {isSavingAll ? <RefreshCw size={14} className="animate-spin" /> : <Save size={14} />}
+                    <span>Save All ({stagedChanges.length})</span>
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+
       {/* 3. Responsive Products Grid (1 col Mobile, 2 col Tablet, 3 col Desktop) */}
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3 sm:gap-4">
         {filteredProducts.length === 0 ? (
@@ -495,6 +842,10 @@ export const DogarProductEditView: React.FC = () => {
             };
 
             const isSaved = savedItems[prod.id];
+            const isPriceModified = Number(draft.sellingPrice) !== Number(prod.sellingPrice);
+            const diffPercent = prod.sellingPrice > 0
+              ? Math.round(((draft.sellingPrice - prod.sellingPrice) / prod.sellingPrice) * 100)
+              : 0;
             const profit = draft.sellingPrice - draft.purchasePrice;
             const profitPercent = draft.purchasePrice > 0 ? Math.round((profit / draft.purchasePrice) * 100) : 0;
 
@@ -504,7 +855,9 @@ export const DogarProductEditView: React.FC = () => {
                 className={`
                   p-3.5 rounded-2xl border transition-all flex flex-col justify-between gap-3
                   ${draft.isActive ? '' : 'opacity-65 bg-red-500/5'}
-                  ${darkMode ? 'bg-[#131F17] border-[#1F3325]' : 'bg-white border-slate-200 shadow-2xs'}
+                  ${isPriceModified
+                    ? 'border-[#22C55E]/70 ring-1 ring-[#22C55E]/30 ' + (darkMode ? 'bg-[#142319]' : 'bg-emerald-50/40 shadow-xs')
+                    : darkMode ? 'bg-[#131F17] border-[#1F3325]' : 'bg-white border-slate-200 shadow-2xs'}
                 `}
               >
                 {/* Card Top: Image + Titles + Live Price Badge */}
@@ -531,6 +884,11 @@ export const DogarProductEditView: React.FC = () => {
                           Rs. {draft.sellingPrice}
                         </span>
                         <span className="text-[10px] text-slate-400 block leading-none">/{draft.baseUnit}</span>
+                        {isPriceModified && (
+                          <span className="text-[10px] font-bold text-amber-500 dark:text-amber-400 block mt-0.5 leading-none">
+                            Was Rs. {prod.sellingPrice} ({diffPercent > 0 ? `+${diffPercent}%` : `${diffPercent}%`})
+                          </span>
+                        )}
                       </div>
                     </div>
 

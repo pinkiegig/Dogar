@@ -37,7 +37,8 @@ import {
   Share2,
   Download,
   BookUser,
-  Filter
+  Filter,
+  Percent
 } from 'lucide-react';
 import {
   ResponsiveContainer,
@@ -57,6 +58,7 @@ import { ExpenseModuleView } from './ExpenseModuleView';
 import { DailyRateListModal } from '../products/DailyRateListModal';
 import { RegularCustomersView } from '../customers/RegularCustomersView';
 import { AdminAnalyticsView } from './AdminAnalyticsView';
+import { AdminBulkPricingModule } from './AdminBulkPricingModule';
 
 const MODULE_OPTIONS: {
   id: StaffWorkModule;
@@ -129,7 +131,7 @@ export const DogarAdminPanel: React.FC = () => {
     showToast
   } = useStore();
 
-  const [adminView, setAdminView] = useState<'overview' | 'analytics' | 'expenses' | 'activity' | 'customers'>('overview');
+  const [adminView, setAdminView] = useState<'overview' | 'analytics' | 'pricing' | 'expenses' | 'activity' | 'customers'>('overview');
   const [autoOpenExpenseModal, setAutoOpenExpenseModal] = useState(false);
   const [logFilter, setLogFilter] = useState<'all' | 'auth' | 'order' | 'price' | 'expense' | 'security'>('all');
   const [logSearch, setLogSearch] = useState('');
@@ -524,16 +526,18 @@ export const DogarAdminPanel: React.FC = () => {
 
   const formatPKR = (num: number) => `Rs. ${num.toLocaleString('en-PK')}`;
 
-  const activeAdminView: 'overview' | 'analytics' | 'expenses' | 'activity' | 'customers' =
+  const activeAdminView: 'overview' | 'analytics' | 'pricing' | 'expenses' | 'activity' | 'customers' =
     adminView === 'analytics' && isOwner && !isStaff
       ? 'analytics'
-      : adminView === 'activity' && isOwner && !isStaff
-        ? 'activity'
-        : adminView === 'expenses' && canViewExpenses
-          ? 'expenses'
-          : adminView === 'customers' && canViewOrdersBilling && !isSalesSummaryOnly
-            ? 'customers'
-            : 'overview';
+      : adminView === 'pricing' && isOwner && !isStaff
+        ? 'pricing'
+        : adminView === 'activity' && isOwner && !isStaff
+          ? 'activity'
+          : adminView === 'expenses' && canViewExpenses
+            ? 'expenses'
+            : adminView === 'customers' && canViewOrdersBilling && !isSalesSummaryOnly
+              ? 'customers'
+              : 'overview';
 
   // Filtered Orders & CSV Export for Recent Orders & Bills
   const filteredOrders = orders.filter(order => {
@@ -854,6 +858,21 @@ export const DogarAdminPanel: React.FC = () => {
               >
                 {activeAdminView === 'analytics' ? <LayoutDashboard size={14} className="shrink-0" /> : <BarChart3 size={14} className="text-[#22C55E] shrink-0" />}
                 <span className="truncate">{activeAdminView === 'analytics' ? 'Overview' : 'Analytics'}</span>
+              </button>
+
+              <button
+                onClick={() => setAdminView(prev => (prev === 'pricing' ? 'overview' : 'pricing'))}
+                className={`inline-flex items-center justify-center gap-1.5 px-3 min-h-[40px] rounded-xl border font-bold text-xs transition-all cursor-pointer whitespace-nowrap min-w-0 ${
+                  activeAdminView === 'pricing'
+                    ? 'border-[#22C55E] bg-[#22C55E] text-[#06130A] font-black'
+                    : darkMode
+                      ? 'border-[#25382B] bg-[#17231B] hover:bg-[#1E2E24] text-slate-200'
+                      : 'border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-800'
+                }`}
+                title="Apply bulk percentage increase (+20%, +25%, +30%, +40%, +50%) to all products with preview & save"
+              >
+                {activeAdminView === 'pricing' ? <LayoutDashboard size={14} className="shrink-0" /> : <Percent size={14} className="text-[#22C55E] shrink-0" />}
+                <span className="truncate">{activeAdminView === 'pricing' ? 'Overview' : '% Bulk Pricing'}</span>
               </button>
               <button
                 onClick={() => setIsDeviceModalOpen(true)}
@@ -1232,6 +1251,10 @@ export const DogarAdminPanel: React.FC = () => {
         <AdminAnalyticsView
           onBackToOverview={() => setAdminView('overview')}
           onOpenExpenses={() => setAdminView('expenses')}
+        />
+      ) : activeAdminView === 'pricing' && isOwner && !isStaff ? (
+        <AdminBulkPricingModule
+          onBackToOverview={() => setAdminView('overview')}
         />
       ) : activeAdminView === 'expenses' && canViewExpenses ? (
         <ExpenseModuleView

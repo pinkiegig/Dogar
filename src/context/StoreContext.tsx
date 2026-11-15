@@ -2442,16 +2442,19 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       } catch {}
     }
 
-    // Save batch to Firestore
+    // Save batch(es) to Firestore (chunked under 500 ops limit per batch)
     try {
-      const batch = writeBatch(db);
-      changedProducts.forEach(p => {
-        batch.set(doc(db, 'products', p.id), cleanForFirestore(p));
-      });
-      generatedPriceLogs.forEach(l => {
-        batch.set(doc(db, 'activity_logs', l.id), cleanForFirestore(l));
-      });
-      if (changedProducts.length > 0 || generatedPriceLogs.length > 0) {
+      const ops: Array<{ col: string; id: string; data: Record<string, unknown> }> = [
+        ...changedProducts.map(p => ({ col: 'products', id: p.id, data: cleanForFirestore(p) })),
+        ...generatedPriceLogs.map(l => ({ col: 'activity_logs', id: l.id, data: cleanForFirestore(l) }))
+      ];
+      const CHUNK_SIZE = 400;
+      for (let i = 0; i < ops.length; i += CHUNK_SIZE) {
+        const chunk = ops.slice(i, i + CHUNK_SIZE);
+        const batch = writeBatch(db);
+        chunk.forEach(op => {
+          batch.set(doc(db, op.col, op.id), op.data);
+        });
         batch.commit().catch(e => console.warn('Firestore quick prices update batch error:', e));
       }
     } catch (e) {
@@ -2459,7 +2462,11 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }
 
     syncToLocalAndServer({ products: nextProducts });
-    showToast("Today's Mandi vegetable rates updated!");
+    showToast(
+      changedProducts.length > 0
+        ? `Updated & saved rates for ${changedProducts.length} product${changedProducts.length === 1 ? '' : 's'}!`
+        : "Today's Mandi vegetable rates are up to date!"
+    );
   };
 
   const applyMarkupToCategory = (category: string | 'All', markupPercent: number) => {

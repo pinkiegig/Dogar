@@ -206,11 +206,38 @@ async function startServer() {
 
   if (isDev) {
     app.use(express.static(publicPath, { setHeaders: staticMimeHeaders }));
+    process.env.DISABLE_HMR = process.env.DISABLE_HMR || 'true';
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: {
+        middlewareMode: true,
+        hmr: false,
+        ws: false,
+        watch: null,
+      },
       appType: 'spa',
     });
+
+    if (process.env.DISABLE_HMR === 'true') {
+      app.get('/@vite/client', async (req, res, next) => {
+        try {
+          const result = await vite.transformRequest('/@vite/client');
+          if (result?.code) {
+            const patched = result.code.replace(
+              'transport.connect(createHMRHandler(handleMessage));',
+              '/* HMR WebSocket disabled */'
+            );
+            res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+            res.setHeader('Cache-Control', 'no-cache');
+            return res.send(patched);
+          }
+        } catch {
+          // Fall back to default Vite middleware
+        }
+        return next();
+      });
+    }
+
     app.use(vite.middlewares);
   } else {
     app.use(express.static(distPath, { setHeaders: staticMimeHeaders }));

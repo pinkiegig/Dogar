@@ -44,7 +44,11 @@
 
         window.addEventListener('unhandledrejection', function (event) {
           var stack = (event && event.reason && event.reason.stack) || '';
-          if (String(stack).indexOf('chrome-extension://') !== -1) {
+          var msg = (event && event.reason && event.reason.message) || String(event && event.reason || '');
+          if (
+            String(stack).indexOf('chrome-extension://') !== -1 ||
+            String(msg).indexOf('Could not establish connection. Receiving end does not exist') !== -1
+          ) {
             event.preventDefault();
             event.stopImmediatePropagation();
           }

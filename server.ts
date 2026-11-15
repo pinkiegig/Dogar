@@ -171,21 +171,41 @@ const publicImagesPath = path.join(__dirname, 'public', 'images');
 const srcImagesPath = path.join(__dirname, 'src', 'assets', 'images');
 const publicPath = path.join(__dirname, 'public');
 
+const staticMimeHeaders = (res: express.Response, filePath: string) => {
+  const lower = filePath.toLowerCase();
+  if (lower.endsWith('.js') || lower.endsWith('.mjs')) {
+    res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+  } else if (lower.endsWith('.css')) {
+    res.setHeader('Content-Type', 'text/css; charset=utf-8');
+  } else if (lower.endsWith('.webmanifest')) {
+    res.setHeader('Content-Type', 'application/manifest+json; charset=utf-8');
+  } else if (lower.endsWith('.svg')) {
+    res.setHeader('Content-Type', 'image/svg+xml');
+  } else if (lower.endsWith('.wasm')) {
+    res.setHeader('Content-Type', 'application/wasm');
+  }
+
+  if (lower.endsWith('index.html') || lower.endsWith('sw.js')) {
+    res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+  }
+};
+
 app.use('/images', express.static(publicImagesPath));
 app.use('/images', express.static(srcImagesPath));
 app.use('/assets/images', express.static(publicImagesPath));
 app.use('/assets/images', express.static(srcImagesPath));
 app.use('/src/assets/images', express.static(publicImagesPath));
 app.use('/src/assets/images', express.static(srcImagesPath));
-app.use(express.static(publicPath));
 
 // Start dev or production server
 async function startServer() {
   const distPath = path.join(__dirname, 'dist');
-  const hasDist = fs.existsSync(path.join(distPath, 'index.html'));
-  const isDev = process.env.NODE_ENV === 'development' || (!hasDist && process.env.NODE_ENV !== 'production');
+  const distIndexPath = path.join(distPath, 'index.html');
+  const hasDist = fs.existsSync(distIndexPath);
+  const isDev = process.env.NODE_ENV === 'development' || !hasDist;
 
   if (isDev) {
+    app.use(express.static(publicPath, { setHeaders: staticMimeHeaders }));
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: { middlewareMode: true },
@@ -193,9 +213,16 @@ async function startServer() {
     });
     app.use(vite.middlewares);
   } else {
-    app.use(express.static(distPath));
+    app.use(express.static(distPath, { setHeaders: staticMimeHeaders }));
+    app.use(express.static(publicPath, { setHeaders: staticMimeHeaders }));
+
+    // Never return index.html for missing JS/CSS/asset module requests
     app.get('*', (req, res) => {
-      res.sendFile(path.join(distPath, 'index.html'));
+      if (/\.(js|mjs|cjs|jsx|ts|tsx|css|map|wasm|json|webmanifest|png|jpe?g|webp|gif|svg|ico|woff2?)$/i.test(req.path)) {
+        return res.status(404).type('application/javascript').send('// Asset not found');
+      }
+      res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+      return res.sendFile(distIndexPath);
     });
   }
 

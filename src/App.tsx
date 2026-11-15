@@ -43,23 +43,24 @@ const MainLayout: React.FC = () => {
   ));
 
   return (
-    <div className={`w-full max-w-full overflow-x-hidden min-h-screen flex flex-col antialiased transition-colors box-border ${darkMode ? 'dark bg-[#0B120E] text-[#E9F1EC]' : 'bg-[#F4F7F5] text-[#202923]'}`}>
+    <div className={`w-full max-w-full overflow-x-hidden min-h-screen flex flex-col antialiased transition-colors box-border ${darkMode ? 'dark bg-[#09100C] text-[#E9F1EC]' : 'bg-[#F4F7F5] text-[#202923]'}`}>
       {/* Top Header Bar */}
       <header className={`
-        sticky top-0 z-40 px-3 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-2.5 sm:gap-6 border-b backdrop-blur-md transition-all w-full max-w-full box-border
-        ${darkMode ? 'bg-[#101813]/95 border-[#213227]' : 'bg-white/95 border-slate-200 shadow-2xs'}
+        sticky top-0 z-40 h-14 sm:h-16 border-b backdrop-blur-md transition-all w-full max-w-full box-border
+        ${darkMode ? 'bg-[#0E1712]/95 border-[#1E2F24]' : 'bg-white/95 border-slate-200 shadow-2xs'}
       `}>
+        <div className="w-full max-w-7xl mx-auto h-full px-3 sm:px-5 lg:px-7 flex items-center justify-between gap-2 sm:gap-4 box-border">
         {/* Brand Info */}
         <button
           type="button"
           onClick={() => setActiveTab('storefront')}
           className="flex items-center gap-2.5 min-w-0 shrink cursor-pointer text-left focus-visible:outline-2 focus-visible:outline-[#22C55E] rounded-xl"
         >
-          <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-linear-to-br from-[#16834A] to-[#25A55F] flex items-center justify-center text-white font-black text-sm sm:text-base shadow-xs shrink-0">
+          <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-linear-to-br from-[#16834A] to-[#22C55E] flex items-center justify-center text-white font-black text-sm sm:text-base shadow-xs shrink-0">
             DS
           </div>
           <div className="flex flex-col min-w-0">
-            <h1 className="text-sm sm:text-lg font-black tracking-tight text-[#16834A] dark:text-[#22C55E] truncate whitespace-nowrap">
+            <h1 className="text-sm sm:text-base lg:text-lg font-black tracking-tight text-[#16834A] dark:text-[#22C55E] truncate whitespace-nowrap">
               Dogar Sabzi
             </h1>
             <span className="hidden sm:block text-[11px] text-slate-500 dark:text-slate-400 font-medium truncate">
@@ -70,14 +71,14 @@ const MainLayout: React.FC = () => {
 
         {/* Desktop / Tablet Navigation Switcher */}
         <nav className={`hidden md:flex p-1 rounded-2xl border items-center gap-1 shrink-0 ${
-          darkMode ? 'bg-[#152119] border-[#223326]' : 'bg-slate-100 border-slate-200'
+          darkMode ? 'bg-[#0A110D] border-[#1F3126]' : 'bg-slate-100 border-slate-200'
         }`}>
           <button
             onClick={() => setActiveTab('storefront')}
             className={`
               px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 whitespace-nowrap shrink-0
               ${activeTab === 'storefront'
-                ? 'bg-[#16834A] text-white shadow-xs'
+                ? 'bg-[#22C55E] text-[#051209] font-black shadow-xs'
                 : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'}
             `}
           >
@@ -96,7 +97,7 @@ const MainLayout: React.FC = () => {
               className={`
                 px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 whitespace-nowrap shrink-0
                 ${activeTab === 'products'
-                  ? 'bg-[#16834A] text-white shadow-xs'
+                  ? 'bg-[#22C55E] text-[#051209] font-black shadow-xs'
                   : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'}
               `}
             >
@@ -110,7 +111,7 @@ const MainLayout: React.FC = () => {
             className={`
               px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 whitespace-nowrap shrink-0
               ${activeTab === 'admin'
-                ? 'bg-[#16834A] text-white shadow-xs'
+                ? 'bg-[#22C55E] text-[#051209] font-black shadow-xs'
                 : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'}
             `}
           >
@@ -128,19 +129,19 @@ const MainLayout: React.FC = () => {
                 onClick={() => setAuthDropdownOpen(!authDropdownOpen)}
                 className={`min-h-[40px] flex items-center gap-2 px-2.5 sm:px-3 py-1.5 rounded-xl border transition-all cursor-pointer ${
                   darkMode 
-                    ? 'bg-[#142218] border-[#223828] hover:bg-[#1A2D20] text-emerald-300' 
+                    ? 'bg-[#132018] border-[#23382B] hover:bg-[#192B20] text-emerald-300' 
                     : 'bg-white border-slate-200 hover:bg-slate-50 text-slate-800'
                 }`}
                 title="Account Menu"
               >
-                <div className="w-6 h-6 rounded-full bg-emerald-600 text-white font-bold text-xs flex items-center justify-center shrink-0">
+                <div className="w-6 h-6 rounded-full bg-[#22C55E] text-[#051209] font-black text-xs flex items-center justify-center shrink-0">
                   {currentUser.name ? currentUser.name.charAt(0).toUpperCase() : 'U'}
                 </div>
-                <div className="text-left">
-                  <div className="text-[11px] sm:text-xs font-bold leading-tight max-w-[85px] sm:max-w-[110px] truncate text-slate-800 dark:text-slate-200">
+                <div className="text-left min-w-0">
+                  <div className="text-[11px] sm:text-xs font-bold leading-tight max-w-[80px] sm:max-w-[100px] truncate text-slate-800 dark:text-slate-100">
                     {currentUser.name.split(' ')[0]}
                   </div>
-                  <div className="text-[9px] font-semibold text-emerald-600 dark:text-emerald-400 uppercase tracking-wider leading-none">
+                  <div className="text-[9px] font-bold text-[#16834A] dark:text-[#22C55E] uppercase tracking-wider leading-none">
                     {currentUser.role}
                   </div>
                 </div>
@@ -199,6 +200,7 @@ const MainLayout: React.FC = () => {
               <span className="sm:hidden">Log In</span>
             </button>
           )}
+        </div>
         </div>
       </header>
 

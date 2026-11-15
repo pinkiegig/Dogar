@@ -802,214 +802,254 @@ export const DogarAdminPanel: React.FC = () => {
 
   return (
     <div className="w-full max-w-7xl mx-auto overflow-x-hidden p-3 sm:p-5 lg:p-7 space-y-4 sm:space-y-5 box-border">
-      {/* Top Banner — Unified Neutral Surface & Single Primary Accent */}
+      {/* Top Banner — Two-Row Executive Command Bar (Fits Cleanly Within Frame on All Viewports) */}
       <div className={`
-        rounded-2xl sm:rounded-3xl p-4 sm:p-5 lg:p-6 border flex flex-col xl:flex-row xl:items-center justify-between gap-4 transition-all
-        ${darkMode ? 'bg-[#121B15] border-[#223328] text-white shadow-sm' : 'bg-white border-slate-200 text-slate-900 shadow-xs'}
+        rounded-2xl sm:rounded-3xl p-4 sm:p-5 lg:p-6 border flex flex-col gap-4 transition-all
+        ${darkMode
+          ? 'bg-linear-to-b from-[#132018] to-[#0E1712] border-[#22372A] text-white shadow-md shadow-black/20'
+          : 'bg-white border-slate-200/90 text-slate-900 shadow-xs'}
       `}>
-        <div className="min-w-0 space-y-1">
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] font-bold text-[#16A34A] dark:text-[#22C55E]">
-            <span className="truncate">
+        {/* Row 1: Brand Title + Quick Store Actions */}
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3.5">
+          <div className="min-w-0 flex-1 space-y-1">
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] font-bold text-[#16A34A] dark:text-[#22C55E]">
+              <span className="truncate">
+                {isOwner
+                  ? 'Multan Chungi Sabzi Mandi, Lahore · Admin Panel'
+                  : 'Dogar Sabzi · Staff Portal'}
+              </span>
+              {isStaff && (
+                <>
+                  <span aria-hidden="true" className="text-slate-500">·</span>
+                  <span className="inline-flex items-center gap-1 text-slate-500 dark:text-slate-300 font-semibold truncate max-w-full">
+                    <CheckCircle2 size={12} className="text-[#22C55E] shrink-0" />
+                    <span className="truncate">{currentDevice.device?.deviceName || 'Approved Device'}</span>
+                  </span>
+                </>
+              )}
+            </div>
+
+            <h2 className="text-lg sm:text-xl lg:text-2xl font-black tracking-tight leading-tight">
               {isOwner
-                ? 'Multan Chungi Sabzi Mandi, Lahore · Admin Panel'
-                : 'Dogar Sabzi · Staff Portal'}
-            </span>
-            {isStaff && (
-              <>
-                <span aria-hidden="true" className="text-slate-500">·</span>
-                <span className="inline-flex items-center gap-1 text-slate-500 dark:text-slate-300 font-semibold truncate max-w-full">
-                  <CheckCircle2 size={12} className="text-[#22C55E] shrink-0" />
-                  <span className="truncate">{currentDevice.device?.deviceName || 'Approved Device'}</span>
-                </span>
-              </>
-            )}
+                ? 'Dogar Sabzi — Sales & Earnings'
+                : isSalesSummaryOnly
+                  ? 'Sales Summary (1-Day · Weekly · Monthly · Yearly)'
+                  : `Assigned Work: ${currentUser?.assignedWork || 'Orders & Counter Billing'}`}
+            </h2>
+
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              {isOwner
+                ? 'Real-time overview of sales, expenses, net profit, staff access, and customer billing.'
+                : isSalesSummaryOnly
+                  ? `Signed in as ${currentUser?.name}. View-only 1-day, weekly, monthly, and yearly sales totals.`
+                  : `Signed in as ${currentUser?.name}. Active modules are controlled by Store Admin.`}
+            </p>
           </div>
 
-          <h2 className="text-lg sm:text-xl lg:text-2xl font-black tracking-tight leading-tight">
-            {isOwner
-              ? 'Dogar Sabzi — Sales & Earnings'
-              : isSalesSummaryOnly
-                ? 'Sales Summary (1-Day · Weekly · Monthly · Yearly)'
-                : `Assigned Work: ${currentUser?.assignedWork || 'Orders & Counter Billing'}`}
-          </h2>
-
-          <p className="text-xs text-slate-500 dark:text-slate-400">
-            {isOwner
-              ? 'Real-time overview of sales, expenses, net profit, staff access, and customer billing.'
-              : isSalesSummaryOnly
-                ? `Signed in as ${currentUser?.name}. View-only 1-day, weekly, monthly, and yearly sales totals.`
-                : `Signed in as ${currentUser?.name}. Active modules are controlled by Store Admin.`}
-          </p>
-        </div>
-
-        <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 w-full xl:w-auto xl:justify-end shrink-0">
-          {isOwner && !isStaff && (
-            <>
+          {/* Compact Utility Actions */}
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {(isOwner || canChangePricing || canViewOrdersBilling) && !isSalesSummaryOnly && (
               <button
-                onClick={() => setAdminView(prev => (prev === 'analytics' ? 'overview' : 'analytics'))}
-                className={`inline-flex items-center justify-center gap-1.5 px-3 min-h-[40px] rounded-xl border font-bold text-xs transition-all cursor-pointer whitespace-nowrap min-w-0 ${
-                  activeAdminView === 'analytics'
-                    ? 'border-[#22C55E] bg-[#22C55E] text-[#06130A] font-black'
-                    : darkMode
-                      ? 'border-[#25382B] bg-[#17231B] hover:bg-[#1E2E24] text-slate-200'
-                      : 'border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-800'
-                }`}
-                title="Admin-only full business analytics, profit margins & customer insights"
-              >
-                {activeAdminView === 'analytics' ? <LayoutDashboard size={14} className="shrink-0" /> : <BarChart3 size={14} className="text-[#22C55E] shrink-0" />}
-                <span className="truncate">{activeAdminView === 'analytics' ? 'Overview' : 'Analytics'}</span>
-              </button>
-
-              <button
-                onClick={() => setAdminView(prev => (prev === 'pricing' ? 'overview' : 'pricing'))}
-                className={`inline-flex items-center justify-center gap-1.5 px-3 min-h-[40px] rounded-xl border font-bold text-xs transition-all cursor-pointer whitespace-nowrap min-w-0 ${
-                  activeAdminView === 'pricing'
-                    ? 'border-[#22C55E] bg-[#22C55E] text-[#06130A] font-black'
-                    : darkMode
-                      ? 'border-[#25382B] bg-[#17231B] hover:bg-[#1E2E24] text-slate-200'
-                      : 'border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-800'
-                }`}
-                title="Apply bulk percentage increase (+20%, +25%, +30%, +40%, +50%) to all products with preview & save"
-              >
-                {activeAdminView === 'pricing' ? <LayoutDashboard size={14} className="shrink-0" /> : <Percent size={14} className="text-[#22C55E] shrink-0" />}
-                <span className="truncate">{activeAdminView === 'pricing' ? 'Overview' : '% Bulk Pricing'}</span>
-              </button>
-              <button
-                onClick={() => setIsDeviceModalOpen(true)}
-                className={`inline-flex items-center justify-center gap-1.5 px-3 min-h-[40px] rounded-xl border font-bold text-xs transition-all cursor-pointer whitespace-nowrap min-w-0 ${
-                  pendingDevices.length > 0
-                    ? 'border-amber-500/50 bg-amber-500/15 hover:bg-amber-500/25 text-amber-500 dark:text-amber-300'
-                    : darkMode
-                      ? 'border-[#25382B] bg-[#17231B] hover:bg-[#1E2E24] text-slate-200'
-                      : 'border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-800'
-                }`}
-                title="Approve, view, block, or remove staff devices"
-              >
-                <Smartphone size={14} className={pendingDevices.length > 0 ? 'text-amber-400 shrink-0' : 'text-[#22C55E] shrink-0'} />
-                <span className="truncate">
-                  Devices ({approvedDevices.length}{pendingDevices.length > 0 ? ` · ${pendingDevices.length}` : ''})
-                </span>
-              </button>
-
-              <button
-                onClick={() => setIsStaffModalOpen(true)}
-                className={`inline-flex items-center justify-center gap-1.5 px-3 min-h-[40px] rounded-xl border font-bold text-xs transition-all cursor-pointer whitespace-nowrap min-w-0 ${
+                onClick={() => setIsRateListModalOpen(true)}
+                className={`inline-flex items-center justify-center gap-1.5 px-3 min-h-[38px] rounded-xl border font-bold text-xs transition-all cursor-pointer whitespace-nowrap ${
                   darkMode
-                    ? 'border-[#25382B] bg-[#17231B] hover:bg-[#1E2E24] text-slate-200'
-                    : 'border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-800'
+                    ? 'border-[#253B2D] bg-[#15241B] hover:bg-[#1B2F23] text-emerald-300'
+                    : 'border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-[#16834A]'
                 }`}
-                title="Create staff accounts & edit permissions"
+                title="Generate & share Today's Morning Rate List"
               >
-                <Users size={14} className="text-[#22C55E] shrink-0" />
-                <span className="truncate">Staff ({registeredStaffAccounts.length})</span>
+                <Share2 size={14} className="shrink-0 text-[#22C55E]" />
+                <span>Rate List</span>
               </button>
+            )}
 
+            {canChangePricing && (
               <button
-                onClick={() => setAdminView(prev => (prev === 'activity' ? 'overview' : 'activity'))}
-                className={`inline-flex items-center justify-center gap-1.5 px-3 min-h-[40px] rounded-xl border font-bold text-xs transition-all cursor-pointer whitespace-nowrap min-w-0 ${
-                  activeAdminView === 'activity'
-                    ? 'border-[#22C55E] bg-[#22C55E] text-[#06130A] font-black'
-                    : darkMode
-                      ? 'border-[#25382B] bg-[#17231B] hover:bg-[#1E2E24] text-slate-200'
-                      : 'border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-800'
+                onClick={() => setActiveTab('products')}
+                className={`inline-flex items-center justify-center gap-1.5 px-3.5 min-h-[38px] rounded-xl border font-bold text-xs transition-all cursor-pointer whitespace-nowrap ${
+                  darkMode
+                    ? 'border-[#22C55E]/40 bg-[#22C55E]/12 hover:bg-[#22C55E]/22 text-[#22C55E]'
+                    : 'border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-[#15803D]'
                 }`}
-                title="Track staff logins, order processing, and price changes in real time"
               >
-                {activeAdminView === 'activity' ? <LayoutDashboard size={14} className="shrink-0" /> : <Activity size={14} className="text-[#22C55E] shrink-0" />}
-                <span className="truncate">{activeAdminView === 'activity' ? 'Overview' : `Activity (${activityLogs.length})`}</span>
+                <Edit3 size={14} className="shrink-0" />
+                <span>{isOwner ? 'Edit Rates' : 'Edit Pricing'}</span>
               </button>
-            </>
-          )}
+            )}
 
-          {canViewExpenses && (
-            <button
-              onClick={() => setAdminView(prev => (prev === 'expenses' ? 'overview' : 'expenses'))}
-              className={`inline-flex items-center justify-center gap-1.5 px-3 min-h-[40px] rounded-xl border font-bold text-xs transition-all cursor-pointer whitespace-nowrap min-w-0 ${
-                activeAdminView === 'expenses'
-                  ? 'border-[#22C55E] bg-[#22C55E] text-[#06130A] font-black'
-                  : darkMode
-                    ? 'border-[#25382B] bg-[#17231B] hover:bg-[#1E2E24] text-slate-200'
+            {!isSalesSummaryOnly && (
+              <button
+                onClick={() => setActiveTab('storefront')}
+                className={`inline-flex items-center justify-center gap-1.5 px-3.5 min-h-[38px] rounded-xl border font-bold text-xs transition-all cursor-pointer whitespace-nowrap ${
+                  darkMode
+                    ? 'border-[#24372B] bg-[#142019] hover:bg-[#1B2B22] text-slate-200'
                     : 'border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-800'
-              }`}
-              title="Record and categorize business expenses"
-            >
-              {activeAdminView === 'expenses' ? <LayoutDashboard size={14} className="shrink-0" /> : <Wallet size={14} className="text-rose-400 shrink-0" />}
-              <span className="truncate">
-                {activeAdminView === 'expenses' ? 'Overview' : `Expenses (${expenses.length})`}
-              </span>
-            </button>
-          )}
+                }`}
+              >
+                <Store size={14} className="text-[#22C55E] shrink-0" />
+                <span>Catalogue</span>
+              </button>
+            )}
 
-          {canViewOrdersBilling && !isSalesSummaryOnly && (
             <button
-              onClick={() => setAdminView(prev => (prev === 'customers' ? 'overview' : 'customers'))}
-              className={`inline-flex items-center justify-center gap-1.5 px-3 min-h-[40px] rounded-xl border font-bold text-xs transition-all cursor-pointer whitespace-nowrap min-w-0 ${
-                activeAdminView === 'customers'
-                  ? 'border-[#22C55E] bg-[#22C55E] text-[#06130A] font-black'
-                  : darkMode
-                    ? 'border-[#25382B] bg-[#17231B] hover:bg-[#1E2E24] text-slate-200'
-                    : 'border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-800'
-              }`}
-              title="Manage regular hotel & wholesale customers for 1-tap auto-fill"
+              onClick={() => {
+                logout();
+                setActiveTab('storefront');
+              }}
+              className="inline-flex items-center justify-center gap-1.5 px-3.5 min-h-[38px] rounded-xl border border-rose-500/30 bg-rose-500/10 hover:bg-rose-500/20 text-rose-500 dark:text-rose-400 font-bold text-xs transition-all cursor-pointer whitespace-nowrap"
+              title="Lock Portal"
             >
-              {activeAdminView === 'customers' ? <LayoutDashboard size={14} className="shrink-0" /> : <BookUser size={14} className="text-[#22C55E] shrink-0" />}
-              <span className="truncate">
-                {activeAdminView === 'customers' ? 'Overview' : `Customers (${customers.length})`}
-              </span>
+              <Lock size={14} className="shrink-0" />
+              <span>{isOwner ? 'Lock Admin' : 'Sign Out'}</span>
             </button>
-          )}
-
-          {(isOwner || canChangePricing || canViewOrdersBilling) && !isSalesSummaryOnly && (
-            <button
-              onClick={() => setIsRateListModalOpen(true)}
-              className={`inline-flex items-center justify-center gap-1.5 px-3 min-h-[40px] rounded-xl border font-bold text-xs transition-all cursor-pointer whitespace-nowrap min-w-0 ${
-                darkMode
-                  ? 'border-[#25382B] bg-[#17231B] hover:bg-[#1E2E24] text-[#22C55E]'
-                  : 'border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-[#16834A]'
-              }`}
-              title="Generate & share Today's Morning Rate List"
-            >
-              <Share2 size={14} className="shrink-0" />
-              <span>Rate List</span>
-            </button>
-          )}
-
-          {canChangePricing && (
-            <button
-              onClick={() => setActiveTab('products')}
-              className="inline-flex items-center justify-center gap-1.5 px-3.5 min-h-[40px] rounded-xl bg-[#22C55E] hover:bg-[#1fa950] text-[#06130A] font-black text-xs shadow-xs transition-all cursor-pointer whitespace-nowrap min-w-0"
-            >
-              <Edit3 size={14} className="shrink-0" />
-              <span>{isOwner ? 'Edit Rates' : 'Edit Pricing'}</span>
-            </button>
-          )}
-
-          {!isSalesSummaryOnly && (
-            <button
-              onClick={() => setActiveTab('storefront')}
-              className={`inline-flex items-center justify-center gap-1.5 px-3.5 min-h-[40px] rounded-xl border font-bold text-xs transition-all cursor-pointer whitespace-nowrap min-w-0 ${
-                darkMode
-                  ? 'border-[#25382B] bg-[#17231B] hover:bg-[#1E2E24] text-slate-200'
-                  : 'border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-800'
-              }`}
-            >
-              <Store size={14} className="text-[#22C55E] shrink-0" />
-              <span>Catalogue</span>
-            </button>
-          )}
-
-          <button
-            onClick={() => {
-              logout();
-              setActiveTab('storefront');
-            }}
-            className={`${isSalesSummaryOnly ? 'col-span-2 sm:col-span-1 ' : ''}inline-flex items-center justify-center gap-1.5 px-3.5 min-h-[40px] rounded-xl border border-rose-500/25 bg-rose-500/10 hover:bg-rose-500/20 text-rose-500 dark:text-rose-400 font-bold text-xs transition-all cursor-pointer whitespace-nowrap min-w-0`}
-            title="Lock Portal"
-          >
-            <Lock size={14} className="shrink-0" />
-            <span>{isOwner ? 'Lock Admin' : 'Sign Out'}</span>
-          </button>
+          </div>
         </div>
+
+        {/* Row 2: Dedicated Admin Workspace Navigation & Management Bar */}
+        {(isOwner || canViewExpenses || (canViewOrdersBilling && !isSalesSummaryOnly)) && (
+          <div className={`p-2 rounded-2xl border flex flex-col lg:flex-row lg:items-center justify-between gap-2 ${
+            darkMode
+              ? 'bg-[#0A110D] border-[#1D2F24]'
+              : 'bg-slate-100/80 border-slate-200/90'
+          }`}>
+            {/* Primary View Tabs */}
+            <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-1.5">
+              <button
+                onClick={() => setAdminView('overview')}
+                className={`inline-flex items-center justify-center gap-1.5 px-3 min-h-[38px] rounded-xl font-bold text-xs transition-all cursor-pointer whitespace-nowrap min-w-0 ${
+                  activeAdminView === 'overview'
+                    ? 'bg-[#22C55E] text-[#051209] font-black shadow-xs'
+                    : darkMode
+                      ? 'text-slate-300 hover:bg-[#15221A] hover:text-white'
+                      : 'text-slate-600 hover:bg-white hover:text-slate-900'
+                }`}
+              >
+                <LayoutDashboard size={14} className={activeAdminView === 'overview' ? 'shrink-0' : 'text-[#22C55E] shrink-0'} />
+                <span className="truncate">Overview</span>
+              </button>
+
+              {isOwner && !isStaff && (
+                <>
+                  <button
+                    onClick={() => setAdminView('analytics')}
+                    className={`inline-flex items-center justify-center gap-1.5 px-3 min-h-[38px] rounded-xl font-bold text-xs transition-all cursor-pointer whitespace-nowrap min-w-0 ${
+                      activeAdminView === 'analytics'
+                        ? 'bg-[#22C55E] text-[#051209] font-black shadow-xs'
+                        : darkMode
+                          ? 'text-slate-300 hover:bg-[#15221A] hover:text-white'
+                          : 'text-slate-600 hover:bg-white hover:text-slate-900'
+                    }`}
+                    title="Admin-only full business analytics, profit margins & customer insights"
+                  >
+                    <BarChart3 size={14} className={activeAdminView === 'analytics' ? 'shrink-0' : 'text-sky-400 shrink-0'} />
+                    <span className="truncate">Analytics</span>
+                  </button>
+
+                  <button
+                    onClick={() => setAdminView('pricing')}
+                    className={`inline-flex items-center justify-center gap-1.5 px-3 min-h-[38px] rounded-xl font-bold text-xs transition-all cursor-pointer whitespace-nowrap min-w-0 ${
+                      activeAdminView === 'pricing'
+                        ? 'bg-[#22C55E] text-[#051209] font-black shadow-xs'
+                        : darkMode
+                          ? 'text-slate-300 hover:bg-[#15221A] hover:text-white'
+                          : 'text-slate-600 hover:bg-white hover:text-slate-900'
+                    }`}
+                    title="Apply bulk percentage increase (+20%, +25%, +30%, +40%, +50%) to all products with preview & save"
+                  >
+                    <Percent size={14} className={activeAdminView === 'pricing' ? 'shrink-0' : 'text-amber-400 shrink-0'} />
+                    <span className="truncate">% Bulk Pricing</span>
+                  </button>
+                </>
+              )}
+
+              {canViewExpenses && (
+                <button
+                  onClick={() => setAdminView('expenses')}
+                  className={`inline-flex items-center justify-center gap-1.5 px-3 min-h-[38px] rounded-xl font-bold text-xs transition-all cursor-pointer whitespace-nowrap min-w-0 ${
+                    activeAdminView === 'expenses'
+                      ? 'bg-[#22C55E] text-[#051209] font-black shadow-xs'
+                      : darkMode
+                        ? 'text-slate-300 hover:bg-[#15221A] hover:text-white'
+                        : 'text-slate-600 hover:bg-white hover:text-slate-900'
+                  }`}
+                  title="Record and categorize business expenses"
+                >
+                  <Wallet size={14} className={activeAdminView === 'expenses' ? 'shrink-0' : 'text-rose-400 shrink-0'} />
+                  <span className="truncate tabular-nums">Expenses ({expenses.length})</span>
+                </button>
+              )}
+
+              {canViewOrdersBilling && !isSalesSummaryOnly && (
+                <button
+                  onClick={() => setAdminView('customers')}
+                  className={`inline-flex items-center justify-center gap-1.5 px-3 min-h-[38px] rounded-xl font-bold text-xs transition-all cursor-pointer whitespace-nowrap min-w-0 ${
+                    activeAdminView === 'customers'
+                      ? 'bg-[#22C55E] text-[#051209] font-black shadow-xs'
+                      : darkMode
+                        ? 'text-slate-300 hover:bg-[#15221A] hover:text-white'
+                        : 'text-slate-600 hover:bg-white hover:text-slate-900'
+                  }`}
+                  title="Manage regular hotel & wholesale customers for 1-tap auto-fill"
+                >
+                  <BookUser size={14} className={activeAdminView === 'customers' ? 'shrink-0' : 'text-violet-400 shrink-0'} />
+                  <span className="truncate tabular-nums">Customers ({customers.length})</span>
+                </button>
+              )}
+
+              {isOwner && !isStaff && (
+                <button
+                  onClick={() => setAdminView('activity')}
+                  className={`inline-flex items-center justify-center gap-1.5 px-3 min-h-[38px] rounded-xl font-bold text-xs transition-all cursor-pointer whitespace-nowrap min-w-0 ${
+                    activeAdminView === 'activity'
+                      ? 'bg-[#22C55E] text-[#051209] font-black shadow-xs'
+                      : darkMode
+                        ? 'text-slate-300 hover:bg-[#15221A] hover:text-white'
+                        : 'text-slate-600 hover:bg-white hover:text-slate-900'
+                  }`}
+                  title="Track staff logins, order processing, and price changes in real time"
+                >
+                  <Activity size={14} className={activeAdminView === 'activity' ? 'shrink-0' : 'text-teal-400 shrink-0'} />
+                  <span className="truncate tabular-nums">Activity ({activityLogs.length})</span>
+                </button>
+              )}
+            </div>
+
+            {/* Secondary Admin Access Modals (Devices & Staff) */}
+            {isOwner && !isStaff && (
+              <div className="grid grid-cols-2 sm:flex items-center gap-1.5 pt-2 lg:pt-0 border-t lg:border-t-0 lg:pl-2 lg:border-l border-slate-200/70 dark:border-[#1E3125] shrink-0">
+                <button
+                  onClick={() => setIsDeviceModalOpen(true)}
+                  className={`inline-flex items-center justify-center gap-1.5 px-3 min-h-[38px] rounded-xl border font-bold text-xs transition-all cursor-pointer whitespace-nowrap min-w-0 ${
+                    pendingDevices.length > 0
+                      ? 'border-amber-500/50 bg-amber-500/15 hover:bg-amber-500/25 text-amber-500 dark:text-amber-300'
+                      : darkMode
+                        ? 'border-[#213428] bg-[#121D16] hover:bg-[#18281E] text-slate-200'
+                        : 'border-slate-200 bg-white hover:bg-slate-50 text-slate-700'
+                  }`}
+                  title="Approve, view, block, or remove staff devices"
+                >
+                  <Smartphone size={14} className={pendingDevices.length > 0 ? 'text-amber-400 shrink-0' : 'text-cyan-400 shrink-0'} />
+                  <span className="truncate tabular-nums">
+                    Devices ({approvedDevices.length}{pendingDevices.length > 0 ? ` · ${pendingDevices.length}` : ''})
+                  </span>
+                </button>
+
+                <button
+                  onClick={() => setIsStaffModalOpen(true)}
+                  className={`inline-flex items-center justify-center gap-1.5 px-3 min-h-[38px] rounded-xl border font-bold text-xs transition-all cursor-pointer whitespace-nowrap min-w-0 ${
+                    darkMode
+                      ? 'border-[#213428] bg-[#121D16] hover:bg-[#18281E] text-slate-200'
+                      : 'border-slate-200 bg-white hover:bg-slate-50 text-slate-700'
+                  }`}
+                  title="Create staff accounts & edit permissions"
+                >
+                  <Users size={14} className="text-[#22C55E] shrink-0" />
+                  <span className="truncate tabular-nums">Staff ({registeredStaffAccounts.length})</span>
+                </button>
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Pending Device Approval Alert (Admin Only) */}

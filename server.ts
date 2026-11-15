@@ -223,10 +223,15 @@ async function startServer() {
         try {
           const result = await vite.transformRequest('/@vite/client');
           if (result?.code) {
-            const patched = result.code.replace(
-              'transport.connect(createHMRHandler(handleMessage));',
-              '/* HMR WebSocket disabled */'
-            );
+            const patched = result.code
+              .replace(
+                'transport.connect(createHMRHandler(handleMessage));',
+                '/* HMR WebSocket disabled */'
+              )
+              .replace(
+                'else throw new SendBeforeConnectError("send was called before connect");',
+                'else return;'
+              );
             res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
             res.setHeader('Cache-Control', 'no-cache');
             return res.send(patched);
@@ -236,7 +241,30 @@ async function startServer() {
         }
         return next();
       });
+
+      app.get('/@vite-plugin-pwa/pwa-entry-point-loaded', (_req, res) => {
+        res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+        res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+        return res.send('export default function registerDevSW() {}\n');
+      });
     }
+
+    app.get(['/dev-sw.js', '/sw.js'], (_req, res) => {
+      res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+      res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+      return res.send(
+        `self.addEventListener('install', () => self.skipWaiting());\n` +
+        `self.addEventListener('activate', (event) => {\n` +
+        `  event.waitUntil((\n` +
+        `    async () => {\n` +
+        `      const keys = await caches.keys();\n` +
+        `      await Promise.all(keys.map((k) => caches.delete(k)));\n` +
+        `      await self.registration.unregister();\n` +
+        `    }\n` +
+        `  )());\n` +
+        `});\n`
+      );
+    });
 
     app.use(vite.middlewares);
   } else {

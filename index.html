@@ -61,6 +61,8 @@
           if (
             String(stack).indexOf('chrome-extension://') !== -1 ||
             String(stack).indexOf('@vite/client') !== -1 ||
+            String(msg).indexOf('SendBeforeConnectError') !== -1 ||
+            String(msg).indexOf('send was called before connect') !== -1 ||
             String(msg).indexOf('WebSocket closed without opened') !== -1 ||
             String(msg).indexOf('Could not establish connection. Receiving end does not exist') !== -1
           ) {

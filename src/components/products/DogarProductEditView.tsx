@@ -298,8 +298,9 @@ export const DogarProductEditView: React.FC = () => {
     return cat === sel;
   };
 
-  // Apply 1-click percentage adjustment to draft prices (calculates cleanly from saved DB prices)
+  // Apply 1-click percentage adjustment to draft prices (Admin/Owner only)
   const handleApplyBulkPercentage = (pct: number) => {
+    if (!isOwner) return;
     if (Number.isNaN(pct)) {
       showToast('Please enter a valid percentage', 'error');
       return;
@@ -569,7 +570,8 @@ export const DogarProductEditView: React.FC = () => {
         </div>
       </div>
 
-      {/* 2B. Bulk Percentage Rate Adjuster Section */}
+      {/* 2B. Bulk Percentage Rate Adjuster Section (Admin / Owner Only — Hidden from Staff) */}
+      {isOwner && (
       <div className={`rounded-2xl sm:rounded-3xl border transition-all overflow-hidden ${
         darkMode ? 'bg-[#121E16] border-[#1F3325] text-white' : 'bg-white border-slate-200 text-slate-900 shadow-xs'
       }`}>
@@ -815,6 +817,7 @@ export const DogarProductEditView: React.FC = () => {
           </div>
         )}
       </div>
+      )}
 
       {/* 3. Responsive Products Grid (1 col Mobile, 2 col Tablet, 3 col Desktop) */}
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3 sm:gap-4">

@@ -70,7 +70,7 @@ export const ExpenseModuleView: React.FC<ExpenseModuleViewProps> = ({
   autoOpenModal,
   onAutoOpenHandled
 }) => {
-  const { expenses, addExpense, updateExpense, deleteExpense, darkMode } = useStore();
+  const { expenses, addExpense, updateExpense, deleteExpense, darkMode, currentUser } = useStore();
 
   const [search, setSearch] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<'All' | ExpenseCategory>('All');
@@ -249,6 +249,15 @@ export const ExpenseModuleView: React.FC<ExpenseModuleViewProps> = ({
       </div>
     );
   };
+
+  const canAccessExpenses =
+    currentUser?.role === 'Admin' ||
+    currentUser?.role === 'Manager' ||
+    (currentUser?.role === 'Staff' && (currentUser?.allowedModules?.includes('expenses') ?? false));
+
+  if (!canAccessExpenses) {
+    return null;
+  }
 
   return (
     <div className="space-y-4 sm:space-y-5 min-w-0">

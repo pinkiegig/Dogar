@@ -267,6 +267,7 @@ export type UserRole = 'Admin' | 'Manager' | 'Staff' | 'Customer';
 
 export type StaffWorkModule =
   | 'sales_summary'
+  | 'daily_business_summary'
   | 'orders_billing'
   | 'catalogue_rates'
   | 'buying_costs'

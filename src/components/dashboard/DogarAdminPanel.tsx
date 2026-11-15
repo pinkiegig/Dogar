@@ -71,6 +71,11 @@ const MODULE_OPTIONS: {
     desc: 'See ONLY 1-day, weekly, monthly & yearly sales (hides profit, expenses, charts & bills)'
   },
   {
+    id: 'daily_business_summary',
+    label: 'Daily Business Summary',
+    desc: 'View Today’s Total Orders, Total Revenue & Top-Selling Items card (hidden unless checked)'
+  },
+  {
     id: 'orders_billing',
     label: 'Orders & Counter Billing',
     desc: 'View orders, toggle Paid/Unpaid, open bills'
@@ -93,7 +98,7 @@ const MODULE_OPTIONS: {
   {
     id: 'expenses',
     label: 'Business Expenses',
-    desc: 'Record & categorize operating costs & overheads'
+    desc: 'View & record operating expenses (hidden from staff unless checked)'
   },
   {
     id: 'delivery_dispatch',
@@ -179,18 +184,20 @@ export const DogarAdminPanel: React.FC = () => {
     ? (currentUser?.allowedModules && currentUser.allowedModules.length > 0
         ? currentUser.allowedModules
         : ['orders_billing'])
-    : ['sales_summary', 'orders_billing', 'catalogue_rates', 'buying_costs', 'sales_charts', 'delivery_dispatch', 'expenses'];
+    : ['sales_summary', 'daily_business_summary', 'orders_billing', 'catalogue_rates', 'buying_costs', 'sales_charts', 'delivery_dispatch', 'expenses'];
 
-  const canChangePricing = isOwner || staffAllowedModules.includes('catalogue_rates') || staffAllowedModules.includes('buying_costs');
-  const canViewSalesCharts = isOwner || staffAllowedModules.includes('sales_charts');
-  const canViewProfitReports = isOwner || staffAllowedModules.includes('buying_costs');
-  const canViewSalesSummary = isOwner || staffAllowedModules.includes('sales_summary');
-  const canViewOrdersBilling = isOwner || staffAllowedModules.includes('orders_billing');
-  const canViewExpenses = isOwner || staffAllowedModules.includes('expenses');
-  const canUpdateDelivery = isOwner || staffAllowedModules.includes('delivery_dispatch');
+  const canChangePricing = isOwner || (isStaff && (staffAllowedModules.includes('catalogue_rates') || staffAllowedModules.includes('buying_costs')));
+  const canViewSalesCharts = isOwner || (isStaff && staffAllowedModules.includes('sales_charts'));
+  const canViewProfitReports = isOwner || (isStaff && staffAllowedModules.includes('buying_costs'));
+  const canViewSalesSummary = isOwner || (isStaff && staffAllowedModules.includes('sales_summary'));
+  const canViewDailySummary = isOwner || (isStaff && staffAllowedModules.includes('daily_business_summary'));
+  const canViewOrdersBilling = isOwner || (isStaff && staffAllowedModules.includes('orders_billing'));
+  const canViewExpenses = isOwner || (isStaff && staffAllowedModules.includes('expenses'));
+  const canUpdateDelivery = isOwner || (isStaff && staffAllowedModules.includes('delivery_dispatch'));
   const isSalesSummaryOnly =
     isStaff &&
     canViewSalesSummary &&
+    !canViewDailySummary &&
     !canViewProfitReports &&
     !canViewExpenses &&
     !canViewSalesCharts &&
@@ -1305,8 +1312,8 @@ export const DogarAdminPanel: React.FC = () => {
         <RegularCustomersView />
       ) : (
         <>
-      {/* DAILY BUSINESS SUMMARY CARD (Quick Actionable Current-Day Snapshot) */}
-      {(isOwner || (!isSalesSummaryOnly && (canViewProfitReports || canViewSalesCharts))) && (
+      {/* DAILY BUSINESS SUMMARY CARD (Admin OR Staff Explicitly Granted 'daily_business_summary') */}
+      {canViewDailySummary && (
         <section
           aria-label="Daily Business Summary"
           className={`rounded-2xl sm:rounded-3xl border overflow-hidden transition-all ${
@@ -1531,7 +1538,12 @@ export const DogarAdminPanel: React.FC = () => {
                   </span>
                 </div>
                 <div className="text-[10px] sm:text-[11px] font-semibold mt-1 text-slate-500 dark:text-slate-400 tabular-nums truncate">
-                  Exp: <span className="text-rose-500 dark:text-rose-400">{metrics.expenses > 0 ? `-${formatPKR(metrics.expenses)}` : 'Rs. 0'}</span> · Ord: <span className="font-bold text-slate-900 dark:text-slate-200">{metrics.count}</span>
+                  {canViewExpenses && (
+                    <>
+                      Exp: <span className="text-rose-500 dark:text-rose-400">{metrics.expenses > 0 ? `-${formatPKR(metrics.expenses)}` : 'Rs. 0'}</span> ·{' '}
+                    </>
+                  )}
+                  Ord: <span className="font-bold text-slate-900 dark:text-slate-200">{metrics.count}</span>
                 </div>
               </div>
             </div>
@@ -1735,10 +1747,14 @@ export const DogarAdminPanel: React.FC = () => {
                 </span>
                 {canViewProfitReports && (
                   <>
-                    <span className="text-slate-500">·</span>
-                    <span className="font-bold text-rose-500 dark:text-rose-400">
-                      7D Exp: {sevenDayExpenses > 0 ? `-Rs. ${sevenDayExpenses.toLocaleString()}` : 'Rs. 0'}
-                    </span>
+                    {canViewExpenses && (
+                      <>
+                        <span className="text-slate-500">·</span>
+                        <span className="font-bold text-rose-500 dark:text-rose-400">
+                          7D Exp: {sevenDayExpenses > 0 ? `-Rs. ${sevenDayExpenses.toLocaleString()}` : 'Rs. 0'}
+                        </span>
+                      </>
+                    )}
                     <span className="text-slate-500">·</span>
                     <span className={`font-bold ${sevenDayProfit < 0 ? 'text-rose-500 dark:text-rose-400' : 'text-amber-600 dark:text-amber-400'}`}>
                       7D Net: {formatSignedPKR(sevenDayProfit)} ({sevenDayMargin}%)

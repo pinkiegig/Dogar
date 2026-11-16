@@ -273,7 +273,8 @@ export type StaffWorkModule =
   | 'buying_costs'
   | 'sales_charts'
   | 'delivery_dispatch'
-  | 'expenses';
+  | 'expenses'
+  | 'demand_list';
 
 export interface AppUser {
   id: string;
@@ -337,5 +338,36 @@ export interface ActivityLogEntry {
   previousValue?: string;
   newValue?: string;
   timestamp: string;
+}
+
+export type DemandUnitType = 'kg' | 'pcs' | 'bundle' | 'dozen' | 'pack';
+
+export interface DemandListItem {
+  id: string;
+  productId?: string;
+  name: string;
+  urduName?: string;
+  category: string;
+  image?: string;
+  unitType: DemandUnitType;
+  packs: number[];
+  totalQty: number;
+  note?: string;
+  isCustom?: boolean;
+  serialOrder?: number;
+}
+
+export interface SavedDemandList {
+  id: string;
+  title: string;
+  dateKey: string;
+  items: DemandListItem[];
+  totalItems: number;
+  totalPacks: number;
+  totalKg: number;
+  totalPcs: number;
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
 }
 

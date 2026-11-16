@@ -24,7 +24,9 @@ import {
   AuthorizedStaffDevice,
   StaffWorkModule,
   ActivityLogCategory,
-  ActivityLogEntry
+  ActivityLogEntry,
+  DemandListItem,
+  SavedDemandList
 } from '../types';
 import { 
   INITIAL_PRODUCTS, 
@@ -225,6 +227,15 @@ interface StoreContextType {
 
   // Real-time Admin Activity Log
   activityLogs: ActivityLogEntry[];
+
+  // Daily Mandi Demand List
+  activeDemandItems: DemandListItem[];
+  savedDemandLists: SavedDemandList[];
+  setDemandListItems: (items: DemandListItem[]) => void;
+  clearDemandList: () => void;
+  saveDemandListSnapshot: (title: string, items: DemandListItem[]) => Promise<SavedDemandList | null>;
+  deleteSavedDemandList: (listId: string) => Promise<boolean>;
+  loadSavedDemandList: (list: SavedDemandList) => void;
 }
 
 const StoreContext = createContext<StoreContextType | undefined>(undefined);
@@ -470,6 +481,28 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   });
   const activityLogsRef = useRef(activityLogs);
   activityLogsRef.current = activityLogs;
+
+  // Daily Mandi Demand List State (synced with Firestore settings/current_demand_list & demand_lists)
+  const [activeDemandItems, setActiveDemandItems] = useState<DemandListItem[]>(() => {
+    try {
+      const saved = localStorage.getItem('dogar_active_demand_list');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch {}
+    return [];
+  });
+  const [savedDemandLists, setSavedDemandLists] = useState<SavedDemandList[]>(() => {
+    try {
+      const saved = localStorage.getItem('dogar_saved_demand_lists');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch {}
+    return [];
+  });
 
   useEffect(() => {
     try {
@@ -1203,6 +1236,32 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           } catch {}
         }, (err) => console.warn('Firestore activity_logs listener:', err));
         unsubs.push(unsubActivityLogs);
+
+        // Real-time Active Mandi Demand List
+        const unsubActiveDemand = onSnapshot(doc(db, 'settings', 'current_demand_list'), (snapshot) => {
+          if (snapshot.exists()) {
+            const data = snapshot.data();
+            if (Array.isArray(data?.items)) {
+              setActiveDemandItems(data.items as DemandListItem[]);
+              try {
+                localStorage.setItem('dogar_active_demand_list', JSON.stringify(data.items));
+              } catch {}
+            }
+          }
+        }, (err) => console.warn('Firestore active demand list listener:', err));
+        unsubs.push(unsubActiveDemand);
+
+        // Real-time Saved Mandi Demand Lists
+        const unsubSavedDemand = onSnapshot(collection(db, 'demand_lists'), (snapshot) => {
+          const list: SavedDemandList[] = [];
+          snapshot.forEach(d => list.push(d.data() as SavedDemandList));
+          list.sort((a, b) => new Date(b.updatedAt || b.createdAt).getTime() - new Date(a.updatedAt || a.createdAt).getTime());
+          setSavedDemandLists(list);
+          try {
+            localStorage.setItem('dogar_saved_demand_lists', JSON.stringify(list));
+          } catch {}
+        }, (err) => console.warn('Firestore saved demand lists listener:', err));
+        unsubs.push(unsubSavedDemand);
 
       } catch (err) {
         console.warn('Firestore real-time connection error:', err);
@@ -3589,6 +3648,105 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }
   };
 
+  const setDemandListItems = (items: DemandListItem[]) => {
+    const normalized = items.map((item, idx) => {
+      const cleanPacks = (item.packs || []).filter(n => typeof n === 'number' && Number.isFinite(n) && n > 0);
+      const total = Number(cleanPacks.reduce((s, n) => s + n, 0).toFixed(3));
+      return {
+        ...item,
+        packs: cleanPacks,
+        totalQty: total,
+        serialOrder: idx + 1
+      };
+    });
+    setActiveDemandItems(normalized);
+    try {
+      localStorage.setItem('dogar_active_demand_list', JSON.stringify(normalized));
+    } catch {}
+    persistDocToFirestore('settings', 'current_demand_list', {
+      items: normalized,
+      updatedAt: new Date().toISOString(),
+      updatedBy: currentUserRef.current?.name || 'Admin'
+    });
+  };
+
+  const clearDemandList = () => {
+    setActiveDemandItems([]);
+    try {
+      localStorage.setItem('dogar_active_demand_list', JSON.stringify([]));
+    } catch {}
+    persistDocToFirestore('settings', 'current_demand_list', {
+      items: [],
+      updatedAt: new Date().toISOString(),
+      updatedBy: currentUserRef.current?.name || 'Admin'
+    });
+    showToast('Demand list cleared.', 'info');
+  };
+
+  const saveDemandListSnapshot = async (
+    title: string,
+    items: DemandListItem[]
+  ): Promise<SavedDemandList | null> => {
+    if (!items || items.length === 0) {
+      showToast('Add at least one vegetable before saving a list.', 'error');
+      return null;
+    }
+    const cleanTitle = title.trim() || `Mandi Demand - ${new Date().toLocaleDateString('en-PK')}`;
+    const nowIso = new Date().toISOString();
+    const totalPacks = items.reduce((s, it) => s + (it.packs?.length || 0), 0);
+    const totalKg = Number(
+      items
+        .filter(it => it.unitType === 'kg')
+        .reduce((s, it) => s + (it.totalQty || 0), 0)
+        .toFixed(2)
+    );
+    const totalPcs = Number(
+      items
+        .filter(it => it.unitType !== 'kg')
+        .reduce((s, it) => s + (it.totalQty || 0), 0)
+        .toFixed(2)
+    );
+
+    const record: SavedDemandList = {
+      id: `dem-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
+      title: cleanTitle,
+      dateKey: nowIso.slice(0, 10),
+      items: items.map((it, idx) => ({ ...it, serialOrder: idx + 1 })),
+      totalItems: items.length,
+      totalPacks,
+      totalKg,
+      totalPcs,
+      createdBy: currentUserRef.current?.name || 'Admin',
+      createdAt: nowIso,
+      updatedAt: nowIso
+    };
+
+    const nextSaved = [record, ...savedDemandLists];
+    setSavedDemandLists(nextSaved);
+    try {
+      localStorage.setItem('dogar_saved_demand_lists', JSON.stringify(nextSaved));
+    } catch {}
+    await persistDocToFirestore('demand_lists', record.id, record);
+    showToast(`Saved "${cleanTitle}" (${items.length} items)!`, 'success');
+    return record;
+  };
+
+  const deleteSavedDemandList = async (listId: string): Promise<boolean> => {
+    const nextSaved = savedDemandLists.filter(l => l.id !== listId);
+    setSavedDemandLists(nextSaved);
+    try {
+      localStorage.setItem('dogar_saved_demand_lists', JSON.stringify(nextSaved));
+    } catch {}
+    await deleteDocFromFirestore('demand_lists', listId);
+    showToast('Saved demand list deleted.', 'info');
+    return true;
+  };
+
+  const loadSavedDemandList = (list: SavedDemandList) => {
+    setDemandListItems(list.items || []);
+    showToast(`Loaded "${list.title}" (${list.items?.length || 0} items).`, 'success');
+  };
+
   return (
     <StoreContext.Provider value={{
       products,
@@ -3679,7 +3837,14 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       revokeStaffDevice,
       reauthorizeStaffDevice,
       updateStaffMasterKey,
-      activityLogs
+      activityLogs,
+      activeDemandItems,
+      savedDemandLists,
+      setDemandListItems,
+      clearDemandList,
+      saveDemandListSnapshot,
+      deleteSavedDemandList,
+      loadSavedDemandList
     }}>
       {children}
     </StoreContext.Provider>

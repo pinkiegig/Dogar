@@ -1,0 +1,637 @@
+import React, { useMemo, useState } from 'react';
+import {
+  Zap,
+  Plus,
+  Download,
+  Search,
+  X,
+  Package,
+  Scale,
+  ShoppingBasket,
+  Loader2,
+  ArrowUpDown,
+  Trash2
+} from 'lucide-react';
+import { DemandListItem, DemandUnitType } from '../../types';
+import { useStore } from '../../context/StoreContext';
+import { getProductImageUrl, handleImageFallback } from '../../utils/imageUtils';
+import { generateDemandSheetImage } from '../../lib/receiptCanvas';
+import { buildMandiDemandCatalog } from '../../data/mandiDemandCatalog';
+import { DemandSelectorModal } from './DemandSelectorModal';
+
+const formatPackNum = (n: number): string =>
+  Number.isInteger(n) ? String(n) : String(Number(n.toFixed(3)));
+
+const parsePacksString = (raw: string): number[] =>
+  raw
+    .split(/[,\s]+/)
+    .map((p) => parseFloat(p.trim()))
+    .filter((n) => Number.isFinite(n) && n > 0 && n <= 10000);
+
+export const DemandListView: React.FC = () => {
+  const {
+    products,
+    settings,
+    darkMode,
+    showToast,
+    activeDemandItems,
+    setDemandListItems
+  } = useStore();
+
+  const [isSelectorOpen, setIsSelectorOpen] = useState(false);
+  const [editingQtyItem, setEditingQtyItem] = useState<DemandListItem | null>(null);
+
+  const [searchQuery, setSearchQuery] = useState('');
+  const [sortBy, setSortBy] = useState<'serial' | 'name' | 'qty_desc' | 'packs_desc'>('serial');
+  const [isDownloading, setIsDownloading] = useState(false);
+
+  // Quick Edit Qty / Unit / Note Modal State
+  const [editPacksText, setEditPacksText] = useState('');
+  const [editNoteText, setEditNoteText] = useState('');
+  const [editUnitType, setEditUnitType] = useState<DemandUnitType>('kg');
+
+  const catalogCount = useMemo(
+    () => buildMandiDemandCatalog(products, activeDemandItems).length,
+    [products, activeDemandItems]
+  );
+
+  // Compute Summary KPIs
+  const metrics = useMemo(() => {
+    const totalVegetables = activeDemandItems.length;
+    const totalPacks = activeDemandItems.reduce((sum, it) => sum + (it.packs?.length || 0), 0);
+    const totalKg = Number(
+      activeDemandItems
+        .filter((it) => it.unitType === 'kg')
+        .reduce((sum, it) => sum + (it.totalQty || 0), 0)
+        .toFixed(2)
+    );
+    const totalPcs = Number(
+      activeDemandItems
+        .filter((it) => it.unitType !== 'kg')
+        .reduce((sum, it) => sum + (it.totalQty || 0), 0)
+        .toFixed(2)
+    );
+    return { totalVegetables, totalPacks, totalKg, totalPcs };
+  }, [activeDemandItems]);
+
+  // Filter & Sort visible rows
+  const visibleItems = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    const list = activeDemandItems
+      .map((item, index) => ({ ...item, _serial: item.serialOrder || index + 1 }))
+      .filter((item) => {
+        if (!q) return true;
+        return (
+          item.name.toLowerCase().includes(q) ||
+          (item.urduName || '').toLowerCase().includes(q) ||
+          (item.category || '').toLowerCase().includes(q) ||
+          (item.note || '').toLowerCase().includes(q)
+        );
+      });
+
+    if (sortBy === 'name') {
+      list.sort((a, b) => a.name.localeCompare(b.name));
+    } else if (sortBy === 'qty_desc') {
+      list.sort((a, b) => b.totalQty - a.totalQty);
+    } else if (sortBy === 'packs_desc') {
+      list.sort((a, b) => (b.packs?.length || 0) - (a.packs?.length || 0));
+    } else {
+      list.sort((a, b) => a._serial - b._serial);
+    }
+    return list;
+  }, [activeDemandItems, searchQuery, sortBy]);
+
+  const handleRemoveSinglePack = (itemId: string, packIndex: number) => {
+    const next = activeDemandItems
+      .map((item) => {
+        if (item.id !== itemId) return item;
+        const nextPacks = item.packs.filter((_, idx) => idx !== packIndex);
+        return {
+          ...item,
+          packs: nextPacks,
+          totalQty: Number(nextPacks.reduce((s, n) => s + n, 0).toFixed(3))
+        };
+      })
+      .filter((item) => item.packs.length > 0);
+    setDemandListItems(next);
+  };
+
+  const openQuickQtyEditor = (item: DemandListItem) => {
+    setEditingQtyItem(item);
+    setEditPacksText((item.packs || []).map(formatPackNum).join(', '));
+    setEditNoteText(item.note || '');
+    setEditUnitType(item.unitType || 'kg');
+  };
+
+  const handleQuickAddChipInEditor = (amount: number) => {
+    const current = parsePacksString(editPacksText);
+    const next = [...current, amount];
+    setEditPacksText(next.map(formatPackNum).join(', '));
+  };
+
+  const handleSaveQuickQtyEditor = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingQtyItem) return;
+    const parsed = parsePacksString(editPacksText);
+    if (parsed.length === 0) {
+      showToast('Enter at least one valid positive pack weight/qty.', 'error');
+      return;
+    }
+    const next = activeDemandItems.map((it) =>
+      it.id === editingQtyItem.id
+        ? {
+            ...it,
+            unitType: editUnitType,
+            packs: parsed,
+            totalQty: Number(parsed.reduce((s, n) => s + n, 0).toFixed(3)),
+            note: editNoteText.trim()
+          }
+        : it
+    );
+    setDemandListItems(next);
+    setEditingQtyItem(null);
+    showToast(`Updated ${editingQtyItem.name} (${parsed.length} packs).`, 'success');
+  };
+
+  const handleRemoveInsideEditor = () => {
+    if (!editingQtyItem) return;
+    const removedName = editingQtyItem.name;
+    setDemandListItems(activeDemandItems.filter((it) => it.id !== editingQtyItem.id));
+    setEditingQtyItem(null);
+    showToast(`Removed ${removedName} from demand list.`, 'info');
+  };
+
+  const handleDownloadDemandImage = async () => {
+    if (activeDemandItems.length === 0) {
+      showToast('Open Demand Selector and select vegetables first before downloading.', 'error');
+      return;
+    }
+    try {
+      setIsDownloading(true);
+      const res = await generateDemandSheetImage(activeDemandItems, settings, 'jpeg');
+      const dateSlug = new Date().toISOString().slice(0, 10);
+      const fileName = `Dogar_Sabzi_Demand_List_${dateSlug}.jpg`;
+      const link = document.createElement('a');
+      link.href = res.dataUrl;
+      link.download = fileName;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      showToast(`Demand sheet image downloaded (${fileName})`);
+    } catch (err) {
+      console.error('Demand sheet download error:', err);
+      showToast('Failed to generate demand sheet image.', 'error');
+    } finally {
+      setIsDownloading(false);
+    }
+  };
+
+  return (
+    <div className="space-y-4 sm:space-y-5">
+      {/* Top 3 KPI Cards */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4">
+        <div className={`rounded-2xl p-4 sm:p-5 border flex items-center justify-between gap-3 ${
+          darkMode ? 'bg-[#121B15] border-[#223328]' : 'bg-white border-slate-200'
+        }`}>
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-11 h-11 rounded-2xl bg-emerald-500/15 text-[#22C55E] flex items-center justify-center shrink-0">
+              <ShoppingBasket size={20} />
+            </div>
+            <div className="min-w-0">
+              <div className="text-[11px] font-bold text-slate-400">Total Vegetables</div>
+              <div className="text-2xl sm:text-3xl font-black tabular-nums leading-tight mt-0.5">
+                {metrics.totalVegetables}
+              </div>
+            </div>
+          </div>
+          <span className="text-[11px] font-bold text-slate-400">Items</span>
+        </div>
+
+        <div className={`rounded-2xl p-4 sm:p-5 border flex items-center justify-between gap-3 ${
+          darkMode ? 'bg-[#121B15] border-[#223328]' : 'bg-white border-slate-200'
+        }`}>
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-11 h-11 rounded-2xl bg-sky-500/15 text-sky-400 flex items-center justify-center shrink-0">
+              <Package size={20} />
+            </div>
+            <div className="min-w-0">
+              <div className="text-[11px] font-bold text-slate-400">
+                Separate Packs / علیحدہ پیکٹس
+              </div>
+              <div className="text-2xl sm:text-3xl font-black tabular-nums leading-tight mt-0.5 flex items-baseline gap-1.5">
+                <span>{metrics.totalPacks}</span>
+                <span className="text-sm font-bold text-slate-400">Packs</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div className={`rounded-2xl p-4 sm:p-5 border flex items-center justify-between gap-3 ${
+          darkMode ? 'bg-[#121B15] border-[#223328]' : 'bg-white border-slate-200'
+        }`}>
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-11 h-11 rounded-2xl bg-amber-500/15 text-amber-400 flex items-center justify-center shrink-0">
+              <Scale size={20} />
+            </div>
+            <div className="min-w-0">
+              <div className="text-[11px] font-bold text-slate-400">Total Weight / Pieces</div>
+              <div className="text-2xl sm:text-3xl font-black tabular-nums leading-tight mt-0.5 text-[#22C55E]">
+                {metrics.totalKg} kg
+              </div>
+              {metrics.totalPcs > 0 && (
+                <div className="text-xs font-bold text-slate-400 tabular-nums mt-0.5">
+                  + {metrics.totalPcs} pcs / units
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Emerald Demand Selector Callout Banner */}
+      <div className="rounded-2xl sm:rounded-3xl bg-linear-to-r from-[#12723F] via-[#15803D] to-[#16A34A] p-4 sm:p-5 text-white border border-emerald-400/25 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div className="flex items-start sm:items-center gap-3.5 min-w-0">
+          <div className="w-11 h-11 rounded-2xl bg-white/15 border border-white/25 flex items-center justify-center shrink-0">
+            <Zap size={22} className="text-amber-300" />
+          </div>
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <h3 className="text-base sm:text-lg font-black tracking-tight">
+                Daily Demand Selector (روزانہ ڈیمانڈ لسٹ بنائیں)
+              </h3>
+              <span className="text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded-md bg-black/25 text-amber-300 border border-white/15 tabular-nums">
+                CATALOG {catalogCount}+ ITEMS
+              </span>
+            </div>
+            <p className="text-xs text-emerald-50/90 mt-1 leading-relaxed">
+              مکمل کیٹلاگ میں سے مطلوبہ سبزیاں اور کوانٹٹی (kg / pcs) سلیکٹ کریں اور ایک کلک میں نئی منڈی لسٹ تیار کریں
+            </p>
+          </div>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => setIsSelectorOpen(true)}
+          className="inline-flex items-center justify-center gap-2 px-5 min-h-[42px] rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs sm:text-sm cursor-pointer transition-all shrink-0 whitespace-nowrap shadow-sm"
+        >
+          <Zap size={16} />
+          <span>Open Demand Selector</span>
+        </button>
+      </div>
+
+      {/* Search, Sort & Single Download Image Button */}
+      <div className={`p-3 sm:p-4 rounded-2xl border flex flex-col md:flex-row md:items-center justify-between gap-2.5 ${
+        darkMode ? 'bg-[#121B15] border-[#223328]' : 'bg-white border-slate-200'
+      }`}>
+        <div className="relative flex-1 min-w-0">
+          <Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Search vegetable or note..."
+            className={`w-full pl-9 pr-9 py-2 min-h-[40px] rounded-xl border text-sm sm:text-xs focus:outline-none focus:border-[#22C55E] ${
+              darkMode
+                ? 'bg-[#0A110D] border-[#203327] text-white placeholder:text-slate-500'
+                : 'bg-slate-50 border-slate-200 text-slate-900 placeholder:text-slate-400'
+            }`}
+          />
+          {searchQuery && (
+            <button
+              type="button"
+              onClick={() => setSearchQuery('')}
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white cursor-pointer"
+            >
+              <X size={14} />
+            </button>
+          )}
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between md:justify-end gap-2 shrink-0">
+          <div className="flex items-center gap-2">
+            <span className="text-xs font-bold text-slate-400 flex items-center gap-1 whitespace-nowrap">
+              <ArrowUpDown size={13} /> Sort by:
+            </span>
+            <select
+              value={sortBy}
+              onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
+              className={`px-3 py-2 min-h-[40px] rounded-xl border text-xs font-bold focus:outline-none focus:border-[#22C55E] cursor-pointer ${
+                darkMode
+                  ? 'bg-[#0A110D] border-[#203327] text-white'
+                  : 'bg-slate-50 border-slate-200 text-slate-800'
+              }`}
+            >
+              <option value="serial">Serial Number</option>
+              <option value="name">Name (A–Z)</option>
+              <option value="qty_desc">Highest Total Qty</option>
+              <option value="packs_desc">Most Separate Packs</option>
+            </select>
+          </div>
+
+          <button
+            type="button"
+            disabled={isDownloading}
+            onClick={handleDownloadDemandImage}
+            className="inline-flex items-center justify-center gap-2 px-4 min-h-[40px] rounded-xl bg-[#22C55E] hover:bg-[#16A34A] disabled:opacity-60 text-[#051209] font-black text-xs cursor-pointer transition-all whitespace-nowrap shadow-xs"
+          >
+            {isDownloading ? (
+              <Loader2 size={15} className="animate-spin shrink-0" />
+            ) : (
+              <Download size={15} className="shrink-0" />
+            )}
+            <span>{isDownloading ? 'Generating...' : 'Download Image'}</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Mandi Order Sheet Table */}
+      <div className={`rounded-2xl sm:rounded-3xl border overflow-hidden ${
+        darkMode ? 'bg-[#121B15] border-[#223328]' : 'bg-white border-slate-200'
+      }`}>
+        {activeDemandItems.length === 0 ? (
+          <div className="py-16 px-6 text-center space-y-3">
+            <div className="w-14 h-14 rounded-2xl bg-emerald-500/15 text-[#22C55E] mx-auto flex items-center justify-center">
+              <ShoppingBasket size={26} />
+            </div>
+            <div className="space-y-1">
+              <h4 className="text-base font-black">No Mandi Demand Items Added Yet</h4>
+              <p className="text-xs text-slate-400 max-w-md mx-auto leading-relaxed">
+                Click <strong>Open Demand Selector</strong> above to pick vegetables from the catalog with separate packing weights (e.g. 5, 10, 2 kg).
+              </p>
+            </div>
+            <div className="pt-2">
+              <button
+                type="button"
+                onClick={() => setIsSelectorOpen(true)}
+                className="inline-flex items-center gap-2 px-5 min-h-[42px] rounded-xl bg-[#22C55E] hover:bg-[#16A34A] text-slate-950 font-black text-xs cursor-pointer transition-all"
+              >
+                <Zap size={15} />
+                <span>Open Demand Selector</span>
+              </button>
+            </div>
+          </div>
+        ) : visibleItems.length === 0 ? (
+          <div className="py-12 px-4 text-center space-y-2">
+            <p className="text-sm font-bold text-slate-300">No items match &ldquo;{searchQuery}&rdquo;</p>
+            <button
+              type="button"
+              onClick={() => setSearchQuery('')}
+              className="px-4 py-2 rounded-xl bg-[#22C55E] text-slate-950 font-bold text-xs cursor-pointer"
+            >
+              Clear Search
+            </button>
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse">
+              <thead>
+                <tr className={`border-b text-[11px] font-black uppercase tracking-wider ${
+                  darkMode ? 'bg-[#0D1510] border-[#1F3125] text-slate-400' : 'bg-slate-50 border-slate-200 text-slate-500'
+                }`}>
+                  <th className="py-3.5 px-3 sm:px-4 w-12">SR.</th>
+                  <th className="py-3.5 px-3 sm:px-4 min-w-[165px]">VEGETABLE</th>
+                  <th className="py-3.5 px-3 sm:px-4 w-24 sm:w-28">PHOTO</th>
+                  <th className="py-3.5 px-3 sm:px-4 min-w-[230px]">
+                    SEPARATE PACKING (علیحدہ پیکنگ)
+                  </th>
+                  <th className="py-3.5 px-3 sm:px-4 text-right whitespace-nowrap">
+                    FINAL TOTAL (کل وزن)
+                  </th>
+                  <th className="py-3.5 px-3 sm:px-4 text-right whitespace-nowrap">
+                    ACTION
+                  </th>
+                </tr>
+              </thead>
+              <tbody className={`divide-y ${darkMode ? 'divide-[#1B2B20]' : 'divide-slate-100'}`}>
+                {visibleItems.map((item, idx) => (
+                  <tr
+                    key={item.id}
+                    className={`transition-colors ${
+                      darkMode ? 'hover:bg-[#16231B]' : 'hover:bg-slate-50/80'
+                    }`}
+                  >
+                    <td className="py-3.5 px-3 sm:px-4 text-xs font-bold text-slate-400 tabular-nums align-middle">
+                      {idx + 1}
+                    </td>
+
+                    <td className="py-3.5 px-3 sm:px-4 align-middle">
+                      <div className="flex flex-wrap items-baseline gap-1.5">
+                        <span className="text-sm font-black">{item.name}</span>
+                        {item.urduName && (
+                          <span className="text-xs font-bold text-[#22C55E]">
+                            {item.urduName}
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-[11px] font-semibold text-emerald-500/80">
+                        {item.category}
+                      </div>
+                      {item.note && (
+                        <div className="text-[11px] italic text-slate-400 mt-0.5">
+                          {item.note}
+                        </div>
+                      )}
+                    </td>
+
+                    <td className="py-3.5 px-3 sm:px-4 align-middle">
+                      <div className={`w-20 h-20 sm:w-24 sm:h-24 rounded-2xl overflow-hidden border-2 shrink-0 shadow-md ${
+                        darkMode ? 'border-[#2E4D3A] bg-[#0B120E]' : 'border-emerald-200 bg-white'
+                      }`}>
+                        <img
+                          src={getProductImageUrl(item.image)}
+                          alt={item.name}
+                          onError={handleImageFallback}
+                          referrerPolicy="no-referrer"
+                          className="w-full h-full object-cover"
+                        />
+                      </div>
+                    </td>
+
+                    <td className="py-3.5 px-3 sm:px-4 align-middle">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {(item.packs || []).map((packVal, pIdx) => (
+                          <span
+                            key={`${item.id}-pack-${pIdx}`}
+                            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full border text-xs font-bold tabular-nums ${
+                              darkMode
+                                ? 'bg-[#0C1410] border-[#263C2E] text-slate-200'
+                                : 'bg-slate-100 border-slate-200 text-slate-800'
+                            }`}
+                          >
+                            <span>
+                              {formatPackNum(packVal)} {item.unitType}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveSinglePack(item.id, pIdx)}
+                              className="text-slate-400 hover:text-rose-400 cursor-pointer ml-0.5"
+                              title="Remove pack"
+                              aria-label="Remove pack"
+                            >
+                              <X size={11} />
+                            </button>
+                          </span>
+                        ))}
+                      </div>
+                    </td>
+
+                    <td className="py-3.5 px-3 sm:px-4 text-right align-middle whitespace-nowrap">
+                      <span className="text-base sm:text-lg font-black tabular-nums text-[#22C55E]">
+                        {formatPackNum(item.totalQty)} {item.unitType}
+                      </span>
+                    </td>
+
+                    <td className="py-3.5 px-3 sm:px-4 text-right align-middle whitespace-nowrap">
+                      <button
+                        type="button"
+                        onClick={() => openQuickQtyEditor(item)}
+                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#16A34A] hover:bg-[#15803D] text-white font-bold text-xs cursor-pointer transition-all whitespace-nowrap"
+                      >
+                        <Plus size={12} />
+                        <span>Add Qty</span>
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      {/* Daily Demand Order Selector Modal */}
+      <DemandSelectorModal
+        isOpen={isSelectorOpen}
+        onClose={() => setIsSelectorOpen(false)}
+        existingItems={activeDemandItems}
+        onApplySelection={(selected) => {
+          setDemandListItems(selected);
+          showToast(`Generated Mandi Order Sheet (${selected.length} items)!`, 'success');
+        }}
+      />
+
+      {/* Quick + Add Qty / Edit Packs Modal */}
+      {editingQtyItem && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-xs"
+          onClick={() => setEditingQtyItem(null)}
+        >
+          <form
+            onSubmit={handleSaveQuickQtyEditor}
+            onClick={(e) => e.stopPropagation()}
+            className={`w-full max-w-md rounded-2xl border p-5 space-y-4 shadow-2xl ${
+              darkMode ? 'bg-[#121D16] border-[#23392B] text-white' : 'bg-white border-slate-200 text-slate-900'
+            }`}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <h4 className="text-base font-black">
+                  Update Packs — {editingQtyItem.name} {editingQtyItem.urduName || ''}
+                </h4>
+                <p className="text-xs text-slate-400">
+                  Separate packs with commas (e.g. 5, 10, 2)
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditingQtyItem(null)}
+                className="w-8 h-8 rounded-full border border-white/10 flex items-center justify-center text-slate-400 hover:text-white cursor-pointer"
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <label className="text-xs font-bold text-slate-300">
+                  Separate Packing ({editUnitType})
+                </label>
+                <select
+                  value={editUnitType}
+                  onChange={(e) => setEditUnitType(e.target.value as DemandUnitType)}
+                  className={`px-2 py-1 rounded-lg border text-xs font-bold ${
+                    darkMode ? 'bg-[#0A110D] border-[#23392B] text-white' : 'bg-slate-50 border-slate-200 text-slate-800'
+                  }`}
+                >
+                  <option value="kg">kg</option>
+                  <option value="pcs">pcs</option>
+                  <option value="bundle">bundle</option>
+                  <option value="dozen">dozen</option>
+                </select>
+              </div>
+              <input
+                type="text"
+                value={editPacksText}
+                onChange={(e) => setEditPacksText(e.target.value)}
+                placeholder="5, 2, 10"
+                className={`w-full px-3 py-2.5 rounded-xl border text-sm font-mono font-bold focus:outline-none focus:border-[#22C55E] ${
+                  darkMode ? 'bg-[#0A110D] border-[#23392B] text-white' : 'bg-slate-50 border-slate-200 text-slate-900'
+                }`}
+              />
+              <div className="flex flex-wrap gap-1.5">
+                {(editUnitType === 'pcs' ? [1, 2, 5, 10, 12] : [1, 2, 3, 5, 10]).map((amt) => (
+                  <button
+                    key={amt}
+                    type="button"
+                    onClick={() => handleQuickAddChipInEditor(amt)}
+                    className={`px-2.5 py-1 rounded-lg border text-xs font-bold cursor-pointer ${
+                      darkMode
+                        ? 'bg-[#17261D] border-[#253C2E] text-emerald-300 hover:border-[#22C55E]'
+                        : 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                    }`}
+                  >
+                    +{amt} {editUnitType}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="text-xs font-bold text-slate-300 block">
+                Quality / Mandi Note
+              </label>
+              <input
+                type="text"
+                value={editNoteText}
+                onChange={(e) => setEditNoteText(e.target.value)}
+                placeholder="e.g. Achi quality, Fresh stock, Medium size"
+                className={`w-full px-3 py-2 rounded-xl border text-xs focus:outline-none focus:border-[#22C55E] ${
+                  darkMode ? 'bg-[#0A110D] border-[#23392B] text-white' : 'bg-slate-50 border-slate-200 text-slate-900'
+                }`}
+              />
+            </div>
+
+            <div className="flex items-center justify-between gap-2 pt-1">
+              <button
+                type="button"
+                onClick={handleRemoveInsideEditor}
+                className="inline-flex items-center gap-1 px-3 py-2 rounded-xl border border-rose-500/30 bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 font-bold text-xs cursor-pointer"
+              >
+                <Trash2 size={13} />
+                <span>Remove Item</span>
+              </button>
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setEditingQtyItem(null)}
+                  className={`px-4 py-2 rounded-xl border text-xs font-bold cursor-pointer ${
+                    darkMode ? 'border-[#253B2E] text-slate-300' : 'border-slate-300 text-slate-700'
+                  }`}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="px-4 py-2 rounded-xl bg-[#22C55E] hover:bg-[#16A34A] text-slate-950 font-black text-xs cursor-pointer"
+                >
+                  Save Packs
+                </button>
+              </div>
+            </div>
+          </form>
+        </div>
+      )}
+    </div>
+  );
+};

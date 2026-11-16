@@ -1,4 +1,4 @@
-import { Order, Product, SystemSettings } from '../types';
+import { DemandListItem, Order, Product, SystemSettings } from '../types';
 import { DEFAULT_PRODUCT_IMAGE, getProductImageUrl } from '../utils/imageUtils';
 
 /**
@@ -633,3 +633,337 @@ export async function generateRateListImage(
   });
   return { blob, dataUrl };
 }
+
+/**
+ * High-definition Canvas 2D renderer for Dogar Sabzi Daily Mandi Demand List (Order Sheet).
+ * Draws product photos, Urdu/English names, notes, wrapped separate-pack chips, and final totals.
+ */
+export async function generateDemandSheetImage(
+  items: DemandListItem[],
+  settings: SystemSettings,
+  format: 'png' | 'jpeg' = 'png',
+  sheetTitle = 'Daily Mandi Demand Sheet'
+): Promise<{ blob: Blob; dataUrl: string }> {
+  const imageUrls = Array.from(
+    new Set([DEFAULT_PRODUCT_IMAGE, ...items.map((it) => getProductImageUrl(it.image))])
+  );
+  const entries = await Promise.all(
+    imageUrls.map(async (url) => {
+      const img = await loadCanvasImage(url);
+      return [url, img] as const;
+    })
+  );
+  const imageMap = new Map<string, HTMLImageElement>();
+  entries.forEach(([url, img]) => {
+    if (img) imageMap.set(url, img);
+  });
+
+  const width = 960;
+  const fontStack = '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+  const tempCanvas = document.createElement('canvas');
+  const measureCtx = tempCanvas.getContext('2d');
+
+  // Pre-compute pack chip lines & row heights
+  const packAreaWidth = 305;
+  const chipH = 24;
+  const chipGapX = 6;
+  const chipGapY = 6;
+
+  interface ComputedRow {
+    item: DemandListItem;
+    chipRows: string[][];
+    rowHeight: number;
+  }
+
+  const formatPackNum = (n: number) => (Number.isInteger(n) ? String(n) : String(Number(n.toFixed(2))));
+
+  const computedRows: ComputedRow[] = items.map((item) => {
+    const unitLabel = item.unitType || 'kg';
+    const labels = (item.packs || []).map((p) => `${formatPackNum(p)} ${unitLabel}`);
+    const rows: string[][] = [];
+    let currentLine: string[] = [];
+    let lineW = 0;
+
+    if (measureCtx) {
+      measureCtx.font = `bold 12px ${fontStack}`;
+    }
+
+    labels.forEach((lbl) => {
+      const textW = measureCtx ? measureCtx.measureText(lbl).width : lbl.length * 7;
+      const chipW = Math.ceil(textW + 18);
+      if (currentLine.length > 0 && lineW + chipGapX + chipW > packAreaWidth) {
+        rows.push(currentLine);
+        currentLine = [lbl];
+        lineW = chipW;
+      } else {
+        currentLine.push(lbl);
+        lineW = currentLine.length === 1 ? chipW : lineW + chipGapX + chipW;
+      }
+    });
+    if (currentLine.length > 0) rows.push(currentLine);
+    if (rows.length === 0) rows.push([]);
+
+    const chipsBlockH = rows[0].length > 0 ? rows.length * chipH + (rows.length - 1) * chipGapY : 24;
+    const textBlockH = item.note ? 68 : 48;
+    const rowHeight = Math.max(108, Math.max(chipsBlockH, textBlockH) + 24);
+    return { item, chipRows: rows, rowHeight };
+  });
+
+  const totalPacks = items.reduce((sum, it) => sum + (it.packs?.length || 0), 0);
+  const totalKg = Number(
+    items
+      .filter((it) => it.unitType === 'kg')
+      .reduce((sum, it) => sum + (it.totalQty || 0), 0)
+      .toFixed(2)
+  );
+  const totalPcs = Number(
+    items
+      .filter((it) => it.unitType !== 'kg')
+      .reduce((sum, it) => sum + (it.totalQty || 0), 0)
+      .toFixed(2)
+  );
+
+  const headerH = 210;
+  const tableHeaderH = 42;
+  const bodyH = computedRows.length > 0 ? computedRows.reduce((s, r) => s + r.rowHeight, 0) : 70;
+  const footerH = 74;
+  const totalHeight = headerH + tableHeaderH + bodyH + footerH;
+
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = totalHeight;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return { blob: new Blob(), dataUrl: '' };
+
+  const todayLabel = new Date().toLocaleDateString('en-PK', {
+    timeZone: 'Asia/Karachi',
+    weekday: 'short',
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric'
+  });
+  const phone = settings.phone || '0321-8823388';
+  const fallbackImg = imageMap.get(DEFAULT_PRODUCT_IMAGE) || null;
+
+  // White paper background
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, width, totalHeight);
+  ctx.strokeStyle = '#e2e8f0';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(10, 10, width - 20, totalHeight - 20);
+
+  // Header brand block
+  let y = 38;
+  const badgeSize = 46;
+  ctx.fillStyle = '#16834a';
+  ctx.beginPath();
+  ctx.roundRect(35, y, badgeSize, badgeSize, 12);
+  ctx.fill();
+  ctx.fillStyle = '#ffffff';
+  ctx.font = `bold 20px ${fontStack}`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('DS', 35 + badgeSize / 2, y + badgeSize / 2);
+
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'alphabetic';
+  ctx.fillStyle = '#0f172a';
+  ctx.font = `bold 24px ${fontStack}`;
+  ctx.fillText(`Dogar Sabzi — ${sheetTitle}`, 94, y + 22);
+
+  ctx.fillStyle = '#64748b';
+  ctx.font = `13px ${fontStack}`;
+  ctx.fillText(
+    `${todayLabel} · ${sanitizeBrandText(settings.address) || 'Multan Chungi Sabzi Mandi, Lahore'} · ${phone}`,
+    94,
+    y + 42
+  );
+
+  // 3 Summary KPI pills in header
+  y += 66;
+  const cardW = (width - 70 - 24) / 3;
+  const cardH = 66;
+  const kpis = [
+    { label: 'TOTAL VEGETABLES', val: `${items.length} Items`, sub: 'Mandi Demand Sheet' },
+    { label: 'SEPARATE PACKS / علیحدہ پیکٹس', val: `${totalPacks} Packs`, sub: 'Packed individually' },
+    {
+      label: 'TOTAL WEIGHT / PIECES',
+      val: `${totalKg} kg`,
+      sub: totalPcs > 0 ? `+ ${totalPcs} pcs / units` : 'Verified total weight'
+    }
+  ];
+
+  kpis.forEach((kpi, idx) => {
+    const cx = 35 + idx * (cardW + 12);
+    ctx.fillStyle = '#f8fafc';
+    ctx.beginPath();
+    ctx.roundRect(cx, y, cardW, cardH, 12);
+    ctx.fill();
+    ctx.strokeStyle = '#e2e8f0';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    ctx.fillStyle = '#64748b';
+    ctx.font = `bold 10px ${fontStack}`;
+    ctx.textAlign = 'left';
+    ctx.fillText(kpi.label, cx + 14, y + 20);
+
+    ctx.fillStyle = idx === 2 ? '#16834a' : '#0f172a';
+    ctx.font = `bold 22px ${fontStack}`;
+    ctx.fillText(kpi.val, cx + 14, y + 46);
+
+    ctx.fillStyle = '#64748b';
+    ctx.font = `11px ${fontStack}`;
+    ctx.textAlign = 'right';
+    ctx.fillText(kpi.sub, cx + cardW - 12, y + 46);
+  });
+
+  y += cardH + 22;
+
+  // Table Header
+  ctx.fillStyle = '#16834a';
+  ctx.fillRect(35, y, width - 70, tableHeaderH);
+
+  ctx.fillStyle = '#ffffff';
+  ctx.font = `bold 12px ${fontStack}`;
+  ctx.textAlign = 'left';
+  ctx.fillText('SR.', 48, y + 26);
+  ctx.fillText('VEGETABLE', 92, y + 26);
+  ctx.fillText('PHOTO', 318, y + 26);
+  ctx.fillText('SEPARATE PACKING (علیحدہ پیکنگ)', 430, y + 26);
+  ctx.textAlign = 'right';
+  ctx.fillText('FINAL TOTAL (کل وزن)', width - 48, y + 26);
+
+  y += tableHeaderH;
+
+  if (computedRows.length === 0) {
+    ctx.fillStyle = '#64748b';
+    ctx.font = `14px ${fontStack}`;
+    ctx.textAlign = 'center';
+    ctx.fillText('No demand items selected.', width / 2, y + 42);
+    y += 70;
+  } else {
+    computedRows.forEach(({ item, chipRows, rowHeight }, idx) => {
+      if (idx % 2 === 1) {
+        ctx.fillStyle = '#f8fafc';
+        ctx.fillRect(35, y, width - 70, rowHeight);
+      }
+
+      const midY = y + rowHeight / 2;
+
+      // SR.
+      ctx.textAlign = 'left';
+      ctx.fillStyle = '#475569';
+      ctx.font = `bold 14px ${fontStack}`;
+      ctx.fillText(String(idx + 1), 48, midY + 5);
+
+      // VEGETABLE name + urdu + category + note (vertically centered beside large photo)
+      const displayName = !item.name.includes('(') && item.urduName ? `${item.name}  ${item.urduName}` : item.name;
+      const truncatedName = displayName.length > 26 ? `${displayName.slice(0, 24)}...` : displayName;
+      const nameBaseY = item.note ? midY - 12 : midY - 3;
+      ctx.fillStyle = '#0f172a';
+      ctx.font = `bold 15px ${fontStack}`;
+      ctx.fillText(truncatedName, 92, nameBaseY);
+
+      ctx.fillStyle = '#16834a';
+      ctx.font = `bold 12px ${fontStack}`;
+      ctx.fillText(item.category || 'Vegetable', 92, nameBaseY + 18);
+
+      if (item.note) {
+        const cleanNote = item.note.length > 30 ? `${item.note.slice(0, 28)}...` : item.note;
+        ctx.fillStyle = '#64748b';
+        ctx.font = `italic 11px ${fontStack}`;
+        ctx.fillText(cleanNote, 92, nameBaseY + 34);
+      }
+
+      // PHOTO (Prominent 86x86 framed photo so drivers/packers recognize items instantly)
+      const thumbSize = 86;
+      const thumbX = 316;
+      const thumbY = y + (rowHeight - thumbSize) / 2;
+      const imgUrl = getProductImageUrl(item.image);
+      const loadedImg = imageMap.get(imgUrl) || fallbackImg;
+      if (loadedImg) {
+        drawRoundedCoverImage(ctx, loadedImg, thumbX, thumbY, thumbSize, 14);
+      } else {
+        ctx.fillStyle = '#ecfdf5';
+        ctx.beginPath();
+        ctx.roundRect(thumbX, thumbY, thumbSize, thumbSize, 14);
+        ctx.fill();
+      }
+      ctx.strokeStyle = '#cbd5e1';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.roundRect(thumbX, thumbY, thumbSize, thumbSize, 14);
+      ctx.stroke();
+
+      // SEPARATE PACKING CHIPS
+      const totalChipsHeight =
+        chipRows[0]?.length > 0 ? chipRows.length * chipH + (chipRows.length - 1) * chipGapY : 24;
+      let chipY = y + (rowHeight - totalChipsHeight) / 2;
+      ctx.font = `bold 12px ${fontStack}`;
+
+      chipRows.forEach((line) => {
+        let chipX = 430;
+        line.forEach((lbl) => {
+          const tw = ctx.measureText(lbl).width;
+          const cw = Math.ceil(tw + 18);
+          ctx.fillStyle = '#eef2f6';
+          ctx.beginPath();
+          ctx.roundRect(chipX, chipY, cw, chipH, 12);
+          ctx.fill();
+          ctx.strokeStyle = '#cbd5e1';
+          ctx.lineWidth = 1;
+          ctx.stroke();
+
+          ctx.fillStyle = '#1e293b';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(lbl, chipX + cw / 2, chipY + chipH / 2 + 0.5);
+
+          chipX += cw + chipGapX;
+        });
+        chipY += chipH + chipGapY;
+      });
+
+      // FINAL TOTAL
+      ctx.textBaseline = 'alphabetic';
+      ctx.textAlign = 'right';
+      ctx.fillStyle = '#0f172a';
+      ctx.font = `bold 18px ${fontStack}`;
+      ctx.fillText(`${formatPackNum(item.totalQty)} ${item.unitType || 'kg'}`, width - 48, midY + 6);
+
+      // Row divider
+      ctx.strokeStyle = '#e2e8f0';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(35, y + rowHeight);
+      ctx.lineTo(width - 35, y + rowHeight);
+      ctx.stroke();
+
+      y += rowHeight;
+    });
+  }
+
+  // Footer
+  y += 30;
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#16834a';
+  ctx.font = `bold 13px ${fontStack}`;
+  ctx.fillText(
+    `Dogar Sabzi Mandi Order Manager · ${items.length} Vegetables · ${totalPacks} Separate Packs · Total ${totalKg} kg${totalPcs > 0 ? ` + ${totalPcs} pcs` : ''}`,
+    width / 2,
+    y
+  );
+  y += 20;
+  ctx.fillStyle = '#64748b';
+  ctx.font = `11px ${fontStack}`;
+  ctx.fillText(`Pack each packet according to separate weights listed above · Contact: ${phone}`, width / 2, y);
+
+  const mimeType = format === 'jpeg' ? 'image/jpeg' : 'image/png';
+  const dataUrl = canvas.toDataURL(mimeType, 0.96);
+  const blob = await new Promise<Blob>((resolve) => {
+    canvas.toBlob((b) => resolve(b || new Blob()), mimeType, 0.96);
+  });
+  return { blob, dataUrl };
+}
+

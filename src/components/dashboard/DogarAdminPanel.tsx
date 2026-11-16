@@ -59,6 +59,7 @@ import { DailyRateListModal } from '../products/DailyRateListModal';
 import { RegularCustomersView } from '../customers/RegularCustomersView';
 import { AdminAnalyticsView } from './AdminAnalyticsView';
 import { AdminBulkPricingModule } from './AdminBulkPricingModule';
+import { DemandListView } from '../demand/DemandListView';
 
 const MODULE_OPTIONS: {
   id: StaffWorkModule;
@@ -104,6 +105,11 @@ const MODULE_OPTIONS: {
     id: 'delivery_dispatch',
     label: 'Delivery & Dispatch',
     desc: 'Update order delivery & dispatch status'
+  },
+  {
+    id: 'demand_list',
+    label: 'Daily Demand List',
+    desc: 'Create daily mandi demand lists & download order sheet image'
   }
 ];
 
@@ -132,11 +138,12 @@ export const DogarAdminPanel: React.FC = () => {
     deleteStaffAccount,
     isCurrentDeviceAuthorized,
     activityLogs,
+    activeDemandItems,
     resetSalesData,
     showToast
   } = useStore();
 
-  const [adminView, setAdminView] = useState<'overview' | 'analytics' | 'pricing' | 'expenses' | 'activity' | 'customers'>('overview');
+  const [adminView, setAdminView] = useState<'overview' | 'analytics' | 'pricing' | 'demand' | 'expenses' | 'activity' | 'customers'>('overview');
   const [autoOpenExpenseModal, setAutoOpenExpenseModal] = useState(false);
   const [logFilter, setLogFilter] = useState<'all' | 'auth' | 'order' | 'price' | 'expense' | 'security'>('all');
   const [logSearch, setLogSearch] = useState('');
@@ -184,7 +191,7 @@ export const DogarAdminPanel: React.FC = () => {
     ? (currentUser?.allowedModules && currentUser.allowedModules.length > 0
         ? currentUser.allowedModules
         : ['orders_billing'])
-    : ['sales_summary', 'daily_business_summary', 'orders_billing', 'catalogue_rates', 'buying_costs', 'sales_charts', 'delivery_dispatch', 'expenses'];
+    : ['sales_summary', 'daily_business_summary', 'orders_billing', 'catalogue_rates', 'buying_costs', 'sales_charts', 'delivery_dispatch', 'expenses', 'demand_list'];
 
   const canChangePricing = isOwner || (isStaff && (staffAllowedModules.includes('catalogue_rates') || staffAllowedModules.includes('buying_costs')));
   const canViewSalesCharts = isOwner || (isStaff && staffAllowedModules.includes('sales_charts'));
@@ -194,6 +201,7 @@ export const DogarAdminPanel: React.FC = () => {
   const canViewOrdersBilling = isOwner || (isStaff && staffAllowedModules.includes('orders_billing'));
   const canViewExpenses = isOwner || (isStaff && staffAllowedModules.includes('expenses'));
   const canUpdateDelivery = isOwner || (isStaff && staffAllowedModules.includes('delivery_dispatch'));
+  const canAccessDemandList = isOwner || (isStaff && staffAllowedModules.includes('demand_list'));
   const isSalesSummaryOnly =
     isStaff &&
     canViewSalesSummary &&
@@ -203,7 +211,8 @@ export const DogarAdminPanel: React.FC = () => {
     !canViewSalesCharts &&
     !canViewOrdersBilling &&
     !canChangePricing &&
-    !canUpdateDelivery;
+    !canUpdateDelivery &&
+    !canAccessDemandList;
 
   // Device lists
   const pendingDevices = staffDevices.filter(d => d.status === 'pending');
@@ -533,18 +542,20 @@ export const DogarAdminPanel: React.FC = () => {
 
   const formatPKR = (num: number) => `Rs. ${num.toLocaleString('en-PK')}`;
 
-  const activeAdminView: 'overview' | 'analytics' | 'pricing' | 'expenses' | 'activity' | 'customers' =
+  const activeAdminView: 'overview' | 'analytics' | 'pricing' | 'demand' | 'expenses' | 'activity' | 'customers' =
     adminView === 'analytics' && isOwner && !isStaff
       ? 'analytics'
       : adminView === 'pricing' && isOwner && !isStaff
         ? 'pricing'
-        : adminView === 'activity' && isOwner && !isStaff
-          ? 'activity'
-          : adminView === 'expenses' && canViewExpenses
-            ? 'expenses'
-            : adminView === 'customers' && canViewOrdersBilling && !isSalesSummaryOnly
-              ? 'customers'
-              : 'overview';
+        : adminView === 'demand' && canAccessDemandList
+          ? 'demand'
+          : adminView === 'activity' && isOwner && !isStaff
+            ? 'activity'
+            : adminView === 'expenses' && canViewExpenses
+              ? 'expenses'
+              : adminView === 'customers' && canViewOrdersBilling && !isSalesSummaryOnly
+                ? 'customers'
+                : 'overview';
 
   // Filtered Orders & CSV Export for Recent Orders & Bills
   const filteredOrders = orders.filter(order => {
@@ -913,7 +924,7 @@ export const DogarAdminPanel: React.FC = () => {
         </div>
 
         {/* Row 2: Dedicated Admin Workspace Navigation & Management Bar */}
-        {(isOwner || canViewExpenses || (canViewOrdersBilling && !isSalesSummaryOnly)) && (
+        {(isOwner || canViewExpenses || canAccessDemandList || (canViewOrdersBilling && !isSalesSummaryOnly)) && (
           <div className={`p-2 rounded-2xl border flex flex-col lg:flex-row lg:items-center justify-between gap-2 ${
             darkMode
               ? 'bg-[#0A110D] border-[#1D2F24]'
@@ -934,6 +945,25 @@ export const DogarAdminPanel: React.FC = () => {
                 <LayoutDashboard size={14} className={activeAdminView === 'overview' ? 'shrink-0' : 'text-[#22C55E] shrink-0'} />
                 <span className="truncate">Overview</span>
               </button>
+
+              {canAccessDemandList && (
+                <button
+                  onClick={() => setAdminView('demand')}
+                  className={`inline-flex items-center justify-center gap-1.5 px-3 min-h-[38px] rounded-xl font-bold text-xs transition-all cursor-pointer whitespace-nowrap min-w-0 ${
+                    activeAdminView === 'demand'
+                      ? 'bg-[#22C55E] text-[#051209] font-black shadow-xs'
+                      : darkMode
+                        ? 'text-slate-300 hover:bg-[#15221A] hover:text-white'
+                        : 'text-slate-600 hover:bg-white hover:text-slate-900'
+                  }`}
+                  title="Daily Mandi Demand List & Separate Packing Order Sheet"
+                >
+                  <ClipboardList size={14} className={activeAdminView === 'demand' ? 'shrink-0' : 'text-amber-400 shrink-0'} />
+                  <span className="truncate tabular-nums">
+                    Demand List{activeDemandItems.length > 0 ? ` (${activeDemandItems.length})` : ''}
+                  </span>
+                </button>
+              )}
 
               {isOwner && !isStaff && (
                 <>
@@ -1303,6 +1333,8 @@ export const DogarAdminPanel: React.FC = () => {
         <AdminBulkPricingModule
           onBackToOverview={() => setAdminView('overview')}
         />
+      ) : activeAdminView === 'demand' && canAccessDemandList ? (
+        <DemandListView />
       ) : activeAdminView === 'expenses' && canViewExpenses ? (
         <ExpenseModuleView
           autoOpenModal={autoOpenExpenseModal}

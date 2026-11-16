@@ -182,6 +182,25 @@
         "timestamp": { "type": "string" }
       },
       "required": ["id", "category", "action", "details", "actorName", "actorRole", "timestamp"]
+    },
+    "SavedDemandList": {
+      "title": "SavedDemandList",
+      "description": "Saved daily mandi procurement demand list with separate packing weights",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "title": { "type": "string" },
+        "dateKey": { "type": "string" },
+        "items": { "type": "array", "items": { "type": "object" } },
+        "totalItems": { "type": "number" },
+        "totalPacks": { "type": "number" },
+        "totalKg": { "type": "number" },
+        "totalPcs": { "type": "number" },
+        "createdBy": { "type": "string" },
+        "createdAt": { "type": "string" },
+        "updatedAt": { "type": "string" }
+      },
+      "required": ["id", "title", "dateKey", "items", "createdAt"]
     }
   },
   "firestore": {
@@ -224,6 +243,10 @@
     "/activity_logs/{logId}": {
       "schema": { "$ref": "#/entities/ActivityLog" },
       "description": "Real-time store audit and activity logs"
+    },
+    "/demand_lists/{listId}": {
+      "schema": { "$ref": "#/entities/SavedDemandList" },
+      "description": "Saved mandi procurement demand lists"
     }
   }
 }

@@ -26,7 +26,8 @@ import {
   ActivityLogCategory,
   ActivityLogEntry,
   DemandListItem,
-  SavedDemandList
+  SavedDemandList,
+  RiderSettlement
 } from '../types';
 import { 
   INITIAL_PRODUCTS, 
@@ -236,6 +237,13 @@ interface StoreContextType {
   saveDemandListSnapshot: (title: string, items: DemandListItem[]) => Promise<SavedDemandList | null>;
   deleteSavedDemandList: (listId: string) => Promise<boolean>;
   loadSavedDemandList: (list: SavedDemandList) => void;
+
+  // Admin-Only Rider Cash Settlements
+  riderSettlements: RiderSettlement[];
+  recordRiderSettlement: (
+    data: Omit<RiderSettlement, 'id' | 'recordedBy' | 'createdAt'>
+  ) => Promise<RiderSettlement | null>;
+  deleteRiderSettlement: (settlementId: string) => Promise<boolean>;
 }
 
 const StoreContext = createContext<StoreContextType | undefined>(undefined);
@@ -496,6 +504,16 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [savedDemandLists, setSavedDemandLists] = useState<SavedDemandList[]>(() => {
     try {
       const saved = localStorage.getItem('dogar_saved_demand_lists');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch {}
+    return [];
+  });
+  const [riderSettlements, setRiderSettlements] = useState<RiderSettlement[]>(() => {
+    try {
+      const saved = localStorage.getItem('dogar_rider_settlements');
       if (saved) {
         const parsed = JSON.parse(saved);
         if (Array.isArray(parsed)) return parsed;
@@ -1262,6 +1280,18 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           } catch {}
         }, (err) => console.warn('Firestore saved demand lists listener:', err));
         unsubs.push(unsubSavedDemand);
+
+        // Real-time Rider Cash Settlements
+        const unsubRiderSettlements = onSnapshot(collection(db, 'rider_settlements'), (snapshot) => {
+          const list: RiderSettlement[] = [];
+          snapshot.forEach(d => list.push(d.data() as RiderSettlement));
+          list.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+          setRiderSettlements(list);
+          try {
+            localStorage.setItem('dogar_rider_settlements', JSON.stringify(list));
+          } catch {}
+        }, (err) => console.warn('Firestore rider_settlements listener:', err));
+        unsubs.push(unsubRiderSettlements);
 
       } catch (err) {
         console.warn('Firestore real-time connection error:', err);
@@ -2314,14 +2344,16 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     const nextProducts = source.map(p => {
       if (p.id === id) {
         const updated = { ...p, ...cleanUpdates, updatedAt: nowIso };
-        if (updates.sellingPrice !== undefined && updates.sellingPrice !== p.sellingPrice) {
-          updated.previousSellingPrice = p.sellingPrice;
-          updated.previousPurchasePrice = p.purchasePrice;
+        const sellChanged = updates.sellingPrice !== undefined && updates.sellingPrice !== p.sellingPrice;
+        const buyChanged = updates.purchasePrice !== undefined && updates.purchasePrice !== p.purchasePrice;
+        if (sellChanged || buyChanged) {
+          updated.previousSellingPrice = sellChanged ? p.sellingPrice : (p.previousSellingPrice ?? p.sellingPrice);
+          updated.previousPurchasePrice = buyChanged ? p.purchasePrice : (p.previousPurchasePrice ?? p.purchasePrice);
           const markup = updated.purchasePrice > 0 ? Math.round(((updated.sellingPrice - updated.purchasePrice) / updated.purchasePrice) * 100) : 0;
           updated.priceHistory = [
             ...(p.priceHistory || []),
             { date: nowIso, purchasePrice: updated.purchasePrice, sellingPrice: updated.sellingPrice, markupPercent: markup, updatedBy: currentUser?.name || 'Staff' }
-          ];
+          ].slice(-30);
         }
         updatedProduct = updated;
         return updated;
@@ -3747,6 +3779,54 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     showToast(`Loaded "${list.title}" (${list.items?.length || 0} items).`, 'success');
   };
 
+  const recordRiderSettlement = async (
+    data: Omit<RiderSettlement, 'id' | 'recordedBy' | 'createdAt'>
+  ): Promise<RiderSettlement | null> => {
+    const cleanAmount = Math.max(0, Math.round(Number(data.amountCollected) || 0));
+    if (!data.riderName.trim() || cleanAmount <= 0) {
+      showToast('Enter rider name and valid cash amount.', 'error');
+      return null;
+    }
+
+    const nowIso = new Date().toISOString();
+    const record: RiderSettlement = {
+      ...data,
+      riderName: data.riderName.trim(),
+      amountCollected: cleanAmount,
+      id: `rset-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
+      recordedBy: currentUserRef.current?.name || 'Admin',
+      createdAt: nowIso
+    };
+
+    const nextList = [record, ...riderSettlements];
+    setRiderSettlements(nextList);
+    try {
+      localStorage.setItem('dogar_rider_settlements', JSON.stringify(nextList));
+    } catch {}
+    await persistDocToFirestore('rider_settlements', record.id, record);
+    logActivity({
+      category: 'order',
+      action: 'Rider Cash Settled',
+      targetId: record.id,
+      targetLabel: record.riderName,
+      newValue: `Rs. ${cleanAmount}`,
+      details: `Received Rs. ${cleanAmount.toLocaleString()} from rider ${record.riderName} (${record.deliveryPartner}) via ${record.paymentMethod}`
+    });
+    showToast(`Recorded Rs. ${cleanAmount.toLocaleString()} cash from ${record.riderName}!`, 'success');
+    return record;
+  };
+
+  const deleteRiderSettlement = async (settlementId: string): Promise<boolean> => {
+    const nextList = riderSettlements.filter(s => s.id !== settlementId);
+    setRiderSettlements(nextList);
+    try {
+      localStorage.setItem('dogar_rider_settlements', JSON.stringify(nextList));
+    } catch {}
+    await deleteDocFromFirestore('rider_settlements', settlementId);
+    showToast('Rider settlement entry removed.', 'info');
+    return true;
+  };
+
   return (
     <StoreContext.Provider value={{
       products,
@@ -3844,7 +3924,10 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       clearDemandList,
       saveDemandListSnapshot,
       deleteSavedDemandList,
-      loadSavedDemandList
+      loadSavedDemandList,
+      riderSettlements,
+      recordRiderSettlement,
+      deleteRiderSettlement
     }}>
       {children}
     </StoreContext.Provider>

@@ -10,7 +10,8 @@ import {
   ShoppingBasket,
   Loader2,
   ArrowUpDown,
-  Trash2
+  Trash2,
+  RotateCcw
 } from 'lucide-react';
 import { DemandListItem, DemandUnitType } from '../../types';
 import { useStore } from '../../context/StoreContext';
@@ -34,11 +35,13 @@ export const DemandListView: React.FC = () => {
     darkMode,
     showToast,
     activeDemandItems,
-    setDemandListItems
+    setDemandListItems,
+    clearDemandList
   } = useStore();
 
   const [isSelectorOpen, setIsSelectorOpen] = useState(false);
   const [editingQtyItem, setEditingQtyItem] = useState<DemandListItem | null>(null);
+  const [isResetConfirmOpen, setIsResetConfirmOpen] = useState(false);
 
   const [searchQuery, setSearchQuery] = useState('');
   const [sortBy, setSortBy] = useState<'serial' | 'name' | 'qty_desc' | 'packs_desc'>('serial');
@@ -159,6 +162,17 @@ export const DemandListView: React.FC = () => {
     setDemandListItems(activeDemandItems.filter((it) => it.id !== editingQtyItem.id));
     setEditingQtyItem(null);
     showToast(`Removed ${removedName} from demand list.`, 'info');
+  };
+
+  const handleDeleteDemandItem = (item: DemandListItem) => {
+    setDemandListItems(activeDemandItems.filter((it) => it.id !== item.id));
+    showToast(`Deleted ${item.name} from demand list.`, 'info');
+  };
+
+  const handleConfirmResetList = () => {
+    clearDemandList();
+    setSearchQuery('');
+    setIsResetConfirmOpen(false);
   };
 
   const handleDownloadDemandImage = async () => {
@@ -328,19 +342,36 @@ export const DemandListView: React.FC = () => {
             </select>
           </div>
 
-          <button
-            type="button"
-            disabled={isDownloading}
-            onClick={handleDownloadDemandImage}
-            className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 min-h-[42px] sm:min-h-[40px] rounded-xl bg-[#22C55E] hover:bg-[#16A34A] disabled:opacity-60 text-[#051209] font-black text-xs cursor-pointer transition-all whitespace-nowrap shadow-xs"
-          >
-            {isDownloading ? (
-              <Loader2 size={15} className="animate-spin shrink-0" />
-            ) : (
-              <Download size={15} className="shrink-0" />
-            )}
-            <span>{isDownloading ? 'Generating...' : 'Download Image'}</span>
-          </button>
+          <div className="grid grid-cols-2 sm:flex sm:items-center gap-2 w-full sm:w-auto">
+            <button
+              type="button"
+              disabled={activeDemandItems.length === 0}
+              onClick={() => setIsResetConfirmOpen(true)}
+              className={`inline-flex items-center justify-center gap-1.5 px-3.5 min-h-[42px] sm:min-h-[40px] rounded-xl border font-bold text-xs cursor-pointer transition-all whitespace-nowrap disabled:opacity-45 disabled:cursor-not-allowed ${
+                darkMode
+                  ? 'border-rose-500/35 bg-rose-500/10 hover:bg-rose-500/20 text-rose-400'
+                  : 'border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-600'
+              }`}
+              title="Reset daily demand list to start a fresh list"
+            >
+              <RotateCcw size={14} className="shrink-0" />
+              <span>Reset List</span>
+            </button>
+
+            <button
+              type="button"
+              disabled={isDownloading}
+              onClick={handleDownloadDemandImage}
+              className="inline-flex items-center justify-center gap-2 px-4 min-h-[42px] sm:min-h-[40px] rounded-xl bg-[#22C55E] hover:bg-[#16A34A] disabled:opacity-60 text-[#051209] font-black text-xs cursor-pointer transition-all whitespace-nowrap shadow-xs"
+            >
+              {isDownloading ? (
+                <Loader2 size={15} className="animate-spin shrink-0" />
+              ) : (
+                <Download size={15} className="shrink-0" />
+              )}
+              <span>{isDownloading ? 'Generating...' : 'Download Image'}</span>
+            </button>
+          </div>
         </div>
       </div>
 
@@ -468,15 +499,31 @@ export const DemandListView: React.FC = () => {
                     </div>
                   </div>
 
-                  {/* Action Button */}
-                  <button
-                    type="button"
-                    onClick={() => openQuickQtyEditor(item)}
-                    className="w-full min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white font-bold text-xs cursor-pointer transition-all"
-                  >
-                    <Plus size={14} />
-                    <span>Add / Edit Qty</span>
-                  </button>
+                  {/* Action Buttons */}
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => openQuickQtyEditor(item)}
+                      className="flex-1 min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white font-bold text-xs cursor-pointer transition-all"
+                    >
+                      <Plus size={14} />
+                      <span>Add / Edit Qty</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteDemandItem(item)}
+                      className={`min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl border font-bold text-xs cursor-pointer transition-all shrink-0 ${
+                        darkMode
+                          ? 'border-rose-500/35 bg-rose-500/10 hover:bg-rose-500/20 text-rose-400'
+                          : 'border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-600'
+                      }`}
+                      title={`Delete ${item.name}`}
+                      aria-label={`Delete ${item.name}`}
+                    >
+                      <Trash2 size={14} />
+                      <span>Delete</span>
+                    </button>
+                  </div>
                 </div>
               ))}
             </div>
@@ -582,14 +629,30 @@ export const DemandListView: React.FC = () => {
                       </td>
 
                       <td className="py-3.5 px-3 sm:px-4 text-right align-middle whitespace-nowrap">
-                        <button
-                          type="button"
-                          onClick={() => openQuickQtyEditor(item)}
-                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#16A34A] hover:bg-[#15803D] text-white font-bold text-xs cursor-pointer transition-all whitespace-nowrap"
-                        >
-                          <Plus size={12} />
-                          <span>Add Qty</span>
-                        </button>
+                        <div className="inline-flex items-center justify-end gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => openQuickQtyEditor(item)}
+                            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#16A34A] hover:bg-[#15803D] text-white font-bold text-xs cursor-pointer transition-all whitespace-nowrap"
+                          >
+                            <Plus size={12} />
+                            <span>Add Qty</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteDemandItem(item)}
+                            className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border font-bold text-xs cursor-pointer transition-all whitespace-nowrap ${
+                              darkMode
+                                ? 'border-rose-500/35 bg-rose-500/10 hover:bg-rose-500/20 text-rose-400'
+                                : 'border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-600'
+                            }`}
+                            title={`Delete ${item.name}`}
+                            aria-label={`Delete ${item.name}`}
+                          >
+                            <Trash2 size={12} />
+                            <span>Delete</span>
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   ))}
@@ -731,6 +794,52 @@ export const DemandListView: React.FC = () => {
               </div>
             </div>
           </form>
+        </div>
+      )}
+
+      {/* Reset Demand List Confirmation Modal */}
+      {isResetConfirmOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/75 backdrop-blur-xs"
+          onClick={() => setIsResetConfirmOpen(false)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className={`w-full max-w-sm rounded-t-3xl sm:rounded-2xl border p-5 pb-safe space-y-4 shadow-2xl ${
+              darkMode ? 'bg-[#121D16] border-[#23392B] text-white' : 'bg-white border-slate-200 text-slate-900'
+            }`}
+          >
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-xl bg-rose-500/15 text-rose-500 flex items-center justify-center shrink-0">
+                <RotateCcw size={18} />
+              </div>
+              <div className="min-w-0">
+                <h4 className="text-base font-black">Reset Daily Demand List?</h4>
+                <p className={`text-xs mt-1 leading-relaxed ${darkMode ? 'text-slate-300' : 'text-slate-600'}`}>
+                  All <strong>{activeDemandItems.length}</strong> items in today&apos;s demand list will be cleared so you can build a fresh daily list.
+                </p>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setIsResetConfirmOpen(false)}
+                className={`min-h-[40px] px-4 py-2 rounded-xl border text-xs font-bold cursor-pointer ${
+                  darkMode ? 'border-[#253B2E] text-slate-300 hover:bg-[#18281F]' : 'border-slate-300 text-slate-700 hover:bg-slate-50'
+                }`}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmResetList}
+                className="min-h-[40px] px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-black text-xs cursor-pointer transition-all"
+              >
+                Yes, Reset List
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>

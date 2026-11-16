@@ -72,21 +72,24 @@
   background: #A9B7AC;
 }
 
-/* Print utilities for Invoices (A4 & 80mm POS Thermal) */
+/* Print utilities for Invoices & Monthly Statements (A4 & 80mm POS Thermal) */
 @media print {
   body * {
     visibility: hidden;
   }
-  #printable-receipt, #printable-receipt * {
+  #printable-receipt, #printable-receipt *,
+  #printable-statement, #printable-statement * {
     visibility: visible;
   }
-  #printable-receipt {
+  #printable-receipt, #printable-statement {
     position: absolute;
     left: 0;
     top: 0;
     width: 100%;
     margin: 0;
     padding: 0;
+    background: #ffffff !important;
+    color: #0f172a !important;
   }
   .no-print {
     display: none !important;

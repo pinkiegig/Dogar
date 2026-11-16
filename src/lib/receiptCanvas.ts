@@ -969,3 +969,491 @@ export async function generateDemandSheetImage(
   return { blob, dataUrl };
 }
 
+export interface MonthlyStatementOrderRow {
+  dateStr: string;
+  orderId: string;
+  itemsSummary: string;
+  total: number;
+  paid: number;
+  balanceDue: number;
+  paymentStatus: string;
+}
+
+export interface MonthlyStatementPaymentRow {
+  dateStr: string;
+  method: string;
+  reference: string;
+  amount: number;
+}
+
+export async function generateMonthlyStatementImage(params: {
+  customerName: string;
+  customerPhone: string;
+  customerArea: string;
+  customerAddress: string;
+  monthLabel: string;
+  openingBalance: number;
+  monthBilled: number;
+  monthPaid: number;
+  closingBalance: number;
+  orders: MonthlyStatementOrderRow[];
+  payments: MonthlyStatementPaymentRow[];
+  settings: SystemSettings;
+}): Promise<{ blob: Blob; dataUrl: string }> {
+  const {
+    customerName,
+    customerPhone,
+    customerArea,
+    customerAddress,
+    monthLabel,
+    openingBalance,
+    monthBilled,
+    monthPaid,
+    closingBalance,
+    orders,
+    payments,
+    settings
+  } = params;
+
+  const width = 960;
+  const fontStack = '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+  const rowH = 44;
+  const payRowH = 34;
+
+  const ordersSectionH = orders.length > 0 ? 44 + orders.length * rowH : 88;
+  const paymentsSectionH = payments.length > 0 ? 54 + payments.length * payRowH : 0;
+  const totalHeight = 290 + ordersSectionH + paymentsSectionH + 100;
+
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = totalHeight;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return { blob: new Blob(), dataUrl: '' };
+
+  const phone = settings.phone || '0321-8823388';
+  const payAccount = getInvoicePaymentLabel(settings);
+
+  // White paper background
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, width, totalHeight);
+  ctx.strokeStyle = '#cbd5e1';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(10, 10, width - 20, totalHeight - 20);
+
+  // Top green header bar
+  ctx.fillStyle = '#16834a';
+  ctx.fillRect(10, 10, width - 20, 88);
+
+  ctx.fillStyle = '#ffffff';
+  ctx.font = `bold 24px ${fontStack}`;
+  ctx.textAlign = 'left';
+  ctx.fillText('DOGAR SABZI — MONTHLY ACCOUNT STATEMENT', 36, 48);
+
+  ctx.fillStyle = '#dcfce7';
+  ctx.font = `bold 13px ${fontStack}`;
+  ctx.fillText(
+    `${sanitizeBrandText(settings.address) || 'Multan Chungi Sabzi Mandi, Lahore'} · Contact: ${phone}`,
+    36,
+    74
+  );
+
+  ctx.textAlign = 'right';
+  ctx.fillStyle = '#ffffff';
+  ctx.font = `bold 18px ${fontStack}`;
+  ctx.fillText(monthLabel.toUpperCase(), width - 36, 50);
+  ctx.fillStyle = '#bbf7d0';
+  ctx.font = `12px ${fontStack}`;
+  ctx.fillText(`Generated: ${new Date().toLocaleDateString('en-PK')}`, width - 36, 74);
+
+  // Customer info strip
+  let y = 118;
+  ctx.fillStyle = '#f8fafc';
+  ctx.beginPath();
+  ctx.roundRect(35, y, width - 70, 68, 12);
+  ctx.fill();
+  ctx.strokeStyle = '#e2e8f0';
+  ctx.lineWidth = 1;
+  ctx.stroke();
+
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#64748b';
+  ctx.font = `bold 10px ${fontStack}`;
+  ctx.fillText('CUSTOMER / HOTEL ACCOUNT', 52, y + 20);
+  ctx.fillStyle = '#0f172a';
+  ctx.font = `bold 18px ${fontStack}`;
+  ctx.fillText(`${customerName || 'Customer'}  (${customerPhone || 'No Phone'})`, 52, y + 42);
+  ctx.fillStyle = '#475569';
+  ctx.font = `12px ${fontStack}`;
+  const cleanAddr = `${customerAddress || ''}${customerArea ? ` · ${customerArea}` : ''}`;
+  ctx.fillText(cleanAddr.length > 78 ? `${cleanAddr.slice(0, 75)}...` : cleanAddr || 'Lahore', 52, y + 59);
+
+  // 4 KPI Summary Cards
+  y += 84;
+  const kpiW = (width - 70 - 30) / 4;
+  const kpiH = 68;
+  const kpis = [
+    { label: 'PREVIOUS BALANCE', val: `Rs. ${openingBalance.toLocaleString()}`, color: '#334155' },
+    { label: 'MONTH BILLED', val: `Rs. ${monthBilled.toLocaleString()}`, color: '#0f172a' },
+    { label: 'PAID / RECEIVED', val: `Rs. ${monthPaid.toLocaleString()}`, color: '#16834a' },
+    {
+      label: 'CLOSING UDHAAR DUE',
+      val: `Rs. ${closingBalance.toLocaleString()}`,
+      color: closingBalance > 0 ? '#dc2626' : '#16834a'
+    }
+  ];
+
+  kpis.forEach((k, idx) => {
+    const cx = 35 + idx * (kpiW + 10);
+    ctx.fillStyle = idx === 3 && closingBalance > 0 ? '#fef2f2' : '#f8fafc';
+    ctx.beginPath();
+    ctx.roundRect(cx, y, kpiW, kpiH, 10);
+    ctx.fill();
+    ctx.strokeStyle = idx === 3 && closingBalance > 0 ? '#fecaca' : '#e2e8f0';
+    ctx.stroke();
+
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#64748b';
+    ctx.font = `bold 10px ${fontStack}`;
+    ctx.fillText(k.label, cx + 12, y + 22);
+
+    ctx.fillStyle = k.color;
+    ctx.font = `bold 19px ${fontStack}`;
+    ctx.fillText(k.val, cx + 12, y + 50);
+  });
+
+  // Orders Table Header
+  y += 88;
+  ctx.fillStyle = '#0f172a';
+  ctx.fillRect(35, y, width - 70, 36);
+  ctx.fillStyle = '#ffffff';
+  ctx.font = `bold 11px ${fontStack}`;
+  ctx.textAlign = 'left';
+  ctx.fillText('DATE', 48, y + 22);
+  ctx.fillText('BILL ID', 142, y + 22);
+  ctx.fillText('ITEMS SUMMARY', 260, y + 22);
+  ctx.textAlign = 'right';
+  ctx.fillText('BILL TOTAL', 660, y + 22);
+  ctx.fillText('PAID', 765, y + 22);
+  ctx.fillText('BALANCE DUE', width - 48, y + 22);
+
+  y += 36;
+
+  if (orders.length === 0) {
+    ctx.fillStyle = '#64748b';
+    ctx.font = `13px ${fontStack}`;
+    ctx.textAlign = 'center';
+    ctx.fillText(`No orders billed in ${monthLabel}.`, width / 2, y + 32);
+    y += 52;
+  } else {
+    orders.forEach((ord, idx) => {
+      if (idx % 2 === 1) {
+        ctx.fillStyle = '#f8fafc';
+        ctx.fillRect(35, y, width - 70, rowH);
+      }
+      ctx.textAlign = 'left';
+      ctx.fillStyle = '#334155';
+      ctx.font = `12px ${fontStack}`;
+      ctx.fillText(ord.dateStr, 48, y + 26);
+
+      ctx.fillStyle = '#16834a';
+      ctx.font = `bold 12px ${fontStack}`;
+      ctx.fillText(ord.orderId, 142, y + 26);
+
+      ctx.fillStyle = '#0f172a';
+      ctx.font = `12px ${fontStack}`;
+      const summary = ord.itemsSummary.length > 42 ? `${ord.itemsSummary.slice(0, 39)}...` : ord.itemsSummary;
+      ctx.fillText(summary, 260, y + 26);
+
+      ctx.textAlign = 'right';
+      ctx.fillStyle = '#0f172a';
+      ctx.font = `bold 12px ${fontStack}`;
+      ctx.fillText(`Rs. ${ord.total.toLocaleString()}`, 660, y + 26);
+
+      ctx.fillStyle = '#16834a';
+      ctx.font = `12px ${fontStack}`;
+      ctx.fillText(`Rs. ${ord.paid.toLocaleString()}`, 765, y + 26);
+
+      ctx.fillStyle = ord.balanceDue > 0 ? '#dc2626' : '#16834a';
+      ctx.font = `bold 13px ${fontStack}`;
+      ctx.fillText(ord.balanceDue > 0 ? `Rs. ${ord.balanceDue.toLocaleString()}` : 'PAID', width - 48, y + 26);
+
+      ctx.strokeStyle = '#e2e8f0';
+      ctx.beginPath();
+      ctx.moveTo(35, y + rowH);
+      ctx.lineTo(width - 35, y + rowH);
+      ctx.stroke();
+
+      y += rowH;
+    });
+  }
+
+  // Payments / Settlements in this month
+  if (payments.length > 0) {
+    y += 18;
+    ctx.fillStyle = '#ecfdf5';
+    ctx.fillRect(35, y, width - 70, 30);
+    ctx.fillStyle = '#166534';
+    ctx.font = `bold 11px ${fontStack}`;
+    ctx.textAlign = 'left';
+    ctx.fillText('DIRECT PAYMENTS / UDHAAR SETTLEMENTS RECEIVED', 48, y + 19);
+    y += 30;
+
+    payments.forEach((pay) => {
+      ctx.fillStyle = '#334155';
+      ctx.font = `12px ${fontStack}`;
+      ctx.textAlign = 'left';
+      ctx.fillText(pay.dateStr, 48, y + 22);
+      ctx.fillText(`${pay.method}${pay.reference ? ` · ${pay.reference}` : ''}`, 180, y + 22);
+      ctx.textAlign = 'right';
+      ctx.fillStyle = '#16834a';
+      ctx.font = `bold 13px ${fontStack}`;
+      ctx.fillText(`- Rs. ${pay.amount.toLocaleString()}`, width - 48, y + 22);
+
+      ctx.strokeStyle = '#e2e8f0';
+      ctx.beginPath();
+      ctx.moveTo(35, y + payRowH);
+      ctx.lineTo(width - 35, y + payRowH);
+      ctx.stroke();
+      y += payRowH;
+    });
+  }
+
+  // Footer
+  y += 28;
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#16834a';
+  ctx.font = `bold 13px ${fontStack}`;
+  ctx.fillText(`JazzCash / EasyPaisa: ${payAccount} · WhatsApp: ${phone}`, width / 2, y);
+  y += 20;
+  ctx.fillStyle = '#64748b';
+  ctx.font = `11px ${fontStack}`;
+  ctx.fillText('Please verify your monthly bills and clear any pending balance at your earliest convenience. JazakAllah!', width / 2, y);
+
+  const dataUrl = canvas.toDataURL('image/jpeg', 0.96);
+  const blob = await new Promise<Blob>((resolve) => {
+    canvas.toBlob((b) => resolve(b || new Blob()), 'image/jpeg', 0.96);
+  });
+  return { blob, dataUrl };
+}
+
+export async function generateRiderDeliverySheetImage(params: {
+  title?: string;
+  dateLabel: string;
+  areaLabel: string;
+  riderLabel: string;
+  orders: Order[];
+  settings: SystemSettings;
+}): Promise<{ blob: Blob; dataUrl: string }> {
+  const {
+    title = 'Rider Dispatch & Cash Collection Sheet',
+    dateLabel,
+    areaLabel,
+    riderLabel,
+    orders,
+    settings
+  } = params;
+
+  const width = 980;
+  const fontStack = '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+  const rowH = 74;
+  const bodyH = orders.length > 0 ? orders.length * rowH : 80;
+  const totalHeight = 250 + bodyH + 110;
+
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = totalHeight;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return { blob: new Blob(), dataUrl: '' };
+
+  const phone = settings.phone || '0321-8823388';
+  const totalCashToCollect = orders.reduce((sum, o) => {
+    const due = Math.max(0, (o.grandTotal || 0) - (o.paymentStatus === 'Paid' ? (o.grandTotal || 0) : (o.paidAmount || 0)));
+    return sum + due;
+  }, 0);
+  const totalDeliveryFees = orders.reduce((sum, o) => sum + (o.deliveryCharges || 0), 0);
+
+  // White paper background
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, width, totalHeight);
+  ctx.strokeStyle = '#cbd5e1';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(10, 10, width - 20, totalHeight - 20);
+
+  // Header Banner
+  ctx.fillStyle = '#0f172a';
+  ctx.fillRect(10, 10, width - 20, 82);
+
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#22c55e';
+  ctx.font = `bold 12px ${fontStack}`;
+  ctx.fillText('DOGAR SABZI · MULTAN CHUNGI SABZI MANDI', 35, 36);
+
+  ctx.fillStyle = '#ffffff';
+  ctx.font = `bold 23px ${fontStack}`;
+  ctx.fillText(title, 35, 68);
+
+  ctx.textAlign = 'right';
+  ctx.fillStyle = '#e2e8f0';
+  ctx.font = `bold 13px ${fontStack}`;
+  ctx.fillText(`${dateLabel}`, width - 35, 44);
+  ctx.fillStyle = '#94a3b8';
+  ctx.font = `12px ${fontStack}`;
+  ctx.fillText(`Rider: ${riderLabel} · Area: ${areaLabel}`, width - 35, 68);
+
+  // 3 Summary KPI Cards
+  let y = 110;
+  const cardW = (width - 70 - 20) / 3;
+  const cardH = 66;
+  const kpis = [
+    { label: 'TOTAL STOPS / ORDERS', val: `${orders.length} Orders`, color: '#0f172a' },
+    { label: 'CASH TO COLLECT (COD)', val: `Rs. ${totalCashToCollect.toLocaleString()}`, color: '#dc2626' },
+    { label: 'RIDER DELIVERY FEES', val: `Rs. ${totalDeliveryFees.toLocaleString()}`, color: '#16834a' }
+  ];
+
+  kpis.forEach((k, idx) => {
+    const cx = 35 + idx * (cardW + 10);
+    ctx.fillStyle = '#f8fafc';
+    ctx.beginPath();
+    ctx.roundRect(cx, y, cardW, cardH, 10);
+    ctx.fill();
+    ctx.strokeStyle = '#e2e8f0';
+    ctx.stroke();
+
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#64748b';
+    ctx.font = `bold 10px ${fontStack}`;
+    ctx.fillText(k.label, cx + 14, y + 22);
+
+    ctx.fillStyle = k.color;
+    ctx.font = `bold 21px ${fontStack}`;
+    ctx.fillText(k.val, cx + 14, y + 50);
+  });
+
+  // Table Header
+  y += 86;
+  ctx.fillStyle = '#16834a';
+  ctx.fillRect(35, y, width - 70, 38);
+  ctx.fillStyle = '#ffffff';
+  ctx.font = `bold 11px ${fontStack}`;
+  ctx.textAlign = 'left';
+  ctx.fillText('SR.', 48, y + 23);
+  ctx.fillText('CUSTOMER & PHONE', 86, y + 23);
+  ctx.fillText('AREA & ADDRESS', 310, y + 23);
+  ctx.fillText('ITEMS', 595, y + 23);
+  ctx.textAlign = 'right';
+  ctx.fillText('CASH COLLECT', width - 48, y + 23);
+
+  y += 38;
+
+  if (orders.length === 0) {
+    ctx.fillStyle = '#64748b';
+    ctx.font = `14px ${fontStack}`;
+    ctx.textAlign = 'center';
+    ctx.fillText('No orders in this dispatch sheet.', width / 2, y + 46);
+    y += 80;
+  } else {
+    orders.forEach((o, idx) => {
+      if (idx % 2 === 1) {
+        ctx.fillStyle = '#f8fafc';
+        ctx.fillRect(35, y, width - 70, rowH);
+      }
+
+      const cashDue = Math.max(
+        0,
+        (o.grandTotal || 0) - (o.paymentStatus === 'Paid' ? (o.grandTotal || 0) : (o.paidAmount || 0))
+      );
+
+      ctx.textAlign = 'left';
+      ctx.fillStyle = '#475569';
+      ctx.font = `bold 14px ${fontStack}`;
+      ctx.fillText(String(idx + 1), 48, y + 38);
+
+      // Customer + Phone + Order ID
+      ctx.fillStyle = '#0f172a';
+      ctx.font = `bold 14px ${fontStack}`;
+      const cName = (o.customerName || 'Customer').slice(0, 22);
+      ctx.fillText(cName, 86, y + 26);
+
+      ctx.fillStyle = '#16834a';
+      ctx.font = `bold 12px ${fontStack}`;
+      ctx.fillText(o.customerPhone || 'No Phone', 86, y + 45);
+
+      ctx.fillStyle = '#64748b';
+      ctx.font = `11px ${fontStack}`;
+      ctx.fillText(`${o.id}${o.riderName ? ` · ${o.riderName}` : ''}`, 86, y + 62);
+
+      // Area & Address
+      ctx.fillStyle = '#0f172a';
+      ctx.font = `bold 12px ${fontStack}`;
+      ctx.fillText((o.deliveryArea || 'Lahore').slice(0, 26), 310, y + 26);
+
+      ctx.fillStyle = '#475569';
+      ctx.font = `11px ${fontStack}`;
+      const addr = o.deliveryAddress || 'Standard Delivery';
+      ctx.fillText(addr.length > 36 ? `${addr.slice(0, 33)}...` : addr, 310, y + 45);
+      ctx.fillStyle = '#64748b';
+      ctx.fillText(`Status: ${o.orderStatus}`, 310, y + 62);
+
+      // Items summary
+      const itemsText = o.items.map((it) => `${it.productName} x${it.quantity}`).join(', ');
+      ctx.fillStyle = '#334155';
+      ctx.font = `11px ${fontStack}`;
+      const line1 = itemsText.slice(0, 28);
+      const line2 = itemsText.length > 28 ? itemsText.slice(28, 54) + (itemsText.length > 54 ? '...' : '') : '';
+      ctx.fillText(line1, 595, y + 30);
+      if (line2) ctx.fillText(line2, 595, y + 48);
+
+      // Cash Due
+      ctx.textAlign = 'right';
+      if (cashDue > 0) {
+        ctx.fillStyle = '#dc2626';
+        ctx.font = `bold 16px ${fontStack}`;
+        ctx.fillText(`Rs. ${cashDue.toLocaleString()}`, width - 48, y + 34);
+        ctx.fillStyle = '#64748b';
+        ctx.font = `11px ${fontStack}`;
+        ctx.fillText(`Fee: Rs. ${o.deliveryCharges || 0}`, width - 48, y + 54);
+      } else {
+        ctx.fillStyle = '#16834a';
+        ctx.font = `bold 15px ${fontStack}`;
+        ctx.fillText('PAID ONLINE', width - 48, y + 34);
+        ctx.fillStyle = '#64748b';
+        ctx.font = `11px ${fontStack}`;
+        ctx.fillText(`Fee: Rs. ${o.deliveryCharges || 0}`, width - 48, y + 54);
+      }
+
+      ctx.strokeStyle = '#e2e8f0';
+      ctx.beginPath();
+      ctx.moveTo(35, y + rowH);
+      ctx.lineTo(width - 35, y + rowH);
+      ctx.stroke();
+
+      y += rowH;
+    });
+  }
+
+  // Footer Settlement Signature Strip
+  y += 28;
+  ctx.fillStyle = '#f8fafc';
+  ctx.beginPath();
+  ctx.roundRect(35, y, width - 70, 56, 10);
+  ctx.fill();
+  ctx.strokeStyle = '#cbd5e1';
+  ctx.stroke();
+
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#334155';
+  ctx.font = `bold 12px ${fontStack}`;
+  ctx.fillText(`Rider Sign: _____________________`, 52, y + 33);
+  ctx.fillText(`Cash Settled: Rs. ______________`, 365, y + 33);
+  ctx.textAlign = 'right';
+  ctx.fillStyle = '#16834a';
+  ctx.fillText(`Admin Contact: ${phone}`, width - 52, y + 33);
+
+  const dataUrl = canvas.toDataURL('image/jpeg', 0.96);
+  const blob = await new Promise<Blob>((resolve) => {
+    canvas.toBlob((b) => resolve(b || new Blob()), 'image/jpeg', 0.96);
+  });
+  return { blob, dataUrl };
+}
+
+

@@ -38,7 +38,10 @@ import {
   Download,
   BookUser,
   Filter,
-  Percent
+  Percent,
+  Truck,
+  AlertTriangle,
+  HandCoins
 } from 'lucide-react';
 import {
   ResponsiveContainer,
@@ -60,6 +63,8 @@ import { RegularCustomersView } from '../customers/RegularCustomersView';
 import { AdminAnalyticsView } from './AdminAnalyticsView';
 import { AdminBulkPricingModule } from './AdminBulkPricingModule';
 import { DemandListView } from '../demand/DemandListView';
+import { AdminUdhaarRecoveryView } from './AdminUdhaarRecoveryView';
+import { AdminRiderDispatchView } from './AdminRiderDispatchView';
 
 const MODULE_OPTIONS: {
   id: StaffWorkModule;
@@ -143,7 +148,7 @@ export const DogarAdminPanel: React.FC = () => {
     showToast
   } = useStore();
 
-  const [adminView, setAdminView] = useState<'overview' | 'analytics' | 'pricing' | 'demand' | 'expenses' | 'activity' | 'customers'>('overview');
+  const [adminView, setAdminView] = useState<'overview' | 'analytics' | 'pricing' | 'demand' | 'expenses' | 'activity' | 'customers' | 'udhaar' | 'riders'>('overview');
   const [autoOpenExpenseModal, setAutoOpenExpenseModal] = useState(false);
   const [logFilter, setLogFilter] = useState<'all' | 'auth' | 'order' | 'price' | 'expense' | 'security'>('all');
   const [logSearch, setLogSearch] = useState('');
@@ -219,6 +224,36 @@ export const DogarAdminPanel: React.FC = () => {
   const approvedDevices = staffDevices.filter(d => d.status === 'active');
   const blockedDevices = staffDevices.filter(d => d.status === 'blocked' || d.status === 'revoked');
   const registeredStaffAccounts = registeredUsers.filter(u => u.role === 'Staff');
+
+  // Admin-only Smart Rate Alerts & Pending Udhaar counters
+  const lossRateProducts = isOwner && !isStaff
+    ? products.filter(p => p.purchasePrice > 0 && p.sellingPrice <= p.purchasePrice)
+    : [];
+  const lowMarginProducts = isOwner && !isStaff
+    ? products.filter(p => p.purchasePrice > 0 && p.sellingPrice > p.purchasePrice && ((p.sellingPrice - p.purchasePrice) / p.purchasePrice) * 100 < 10)
+    : [];
+  const pendingUdhaarCustomersCount = isOwner && !isStaff
+    ? (() => {
+        const keys = new Set<string>();
+        customers.forEach(c => {
+          if ((c.outstandingBalance || 0) > 0) {
+            const norm = (c.phone || c.whatsapp || '').replace(/\D/g, '').slice(-10);
+            keys.add(norm || c.name.trim().toLowerCase() || c.id);
+          }
+        });
+        orders.forEach(o => {
+          if (
+            o.orderStatus !== 'Cancelled' &&
+            o.paymentStatus !== 'Paid' &&
+            (o.grandTotal - (o.paidAmount || 0)) > 0
+          ) {
+            const norm = (o.customerPhone || o.customerWhatsapp || '').replace(/\D/g, '').slice(-10);
+            keys.add(norm || (o.customerName || '').trim().toLowerCase() || o.id);
+          }
+        });
+        return keys.size;
+      })()
+    : 0;
 
   // Timezone-safe calendar day key helper (YYYY-MM-DD in local calendar)
   const toLocalDateKey = (dateInput: string | Date): string => {
@@ -542,20 +577,24 @@ export const DogarAdminPanel: React.FC = () => {
 
   const formatPKR = (num: number) => `Rs. ${num.toLocaleString('en-PK')}`;
 
-  const activeAdminView: 'overview' | 'analytics' | 'pricing' | 'demand' | 'expenses' | 'activity' | 'customers' =
+  const activeAdminView: 'overview' | 'analytics' | 'pricing' | 'demand' | 'expenses' | 'activity' | 'customers' | 'udhaar' | 'riders' =
     adminView === 'analytics' && isOwner && !isStaff
       ? 'analytics'
       : adminView === 'pricing' && isOwner && !isStaff
         ? 'pricing'
-        : adminView === 'demand' && canAccessDemandList
-          ? 'demand'
-          : adminView === 'activity' && isOwner && !isStaff
-            ? 'activity'
-            : adminView === 'expenses' && canViewExpenses
-              ? 'expenses'
-              : adminView === 'customers' && canViewOrdersBilling && !isSalesSummaryOnly
-                ? 'customers'
-                : 'overview';
+        : adminView === 'udhaar' && isOwner && !isStaff
+          ? 'udhaar'
+          : adminView === 'riders' && isOwner && !isStaff
+            ? 'riders'
+            : adminView === 'demand' && canAccessDemandList
+              ? 'demand'
+              : adminView === 'activity' && isOwner && !isStaff
+                ? 'activity'
+                : adminView === 'expenses' && canViewExpenses
+                  ? 'expenses'
+                  : adminView === 'customers' && canViewOrdersBilling && !isSalesSummaryOnly
+                    ? 'customers'
+                    : 'overview';
 
   // Filtered Orders & CSV Export for Recent Orders & Bills
   const filteredOrders = orders.filter(order => {
@@ -968,6 +1007,38 @@ export const DogarAdminPanel: React.FC = () => {
               {isOwner && !isStaff && (
                 <>
                   <button
+                    onClick={() => setAdminView('udhaar')}
+                    className={`inline-flex items-center justify-center gap-1.5 px-3 min-h-[38px] rounded-xl font-bold text-xs transition-all cursor-pointer whitespace-nowrap min-w-0 ${
+                      activeAdminView === 'udhaar'
+                        ? 'bg-[#22C55E] text-[#051209] font-black shadow-xs'
+                        : darkMode
+                          ? 'text-slate-300 hover:bg-[#15221A] hover:text-white'
+                          : 'text-slate-600 hover:bg-white hover:text-slate-900'
+                    }`}
+                    title="Admin-only Udhaar Recovery List, 1-Click WhatsApp Reminder & Monthly Statements"
+                  >
+                    <HandCoins size={14} className={activeAdminView === 'udhaar' ? 'shrink-0' : 'text-rose-400 shrink-0'} />
+                    <span className="truncate tabular-nums">
+                      Udhaar &amp; Bills{pendingUdhaarCustomersCount > 0 ? ` (${pendingUdhaarCustomersCount})` : ''}
+                    </span>
+                  </button>
+
+                  <button
+                    onClick={() => setAdminView('riders')}
+                    className={`inline-flex items-center justify-center gap-1.5 px-3 min-h-[38px] rounded-xl font-bold text-xs transition-all cursor-pointer whitespace-nowrap min-w-0 ${
+                      activeAdminView === 'riders'
+                        ? 'bg-[#22C55E] text-[#051209] font-black shadow-xs'
+                        : darkMode
+                          ? 'text-slate-300 hover:bg-[#15221A] hover:text-white'
+                          : 'text-slate-600 hover:bg-white hover:text-slate-900'
+                    }`}
+                    title="Admin-only Rider Delivery Dispatch Sheet (JPG) & Cash Settlement Tracking"
+                  >
+                    <Truck size={14} className={activeAdminView === 'riders' ? 'shrink-0' : 'text-sky-400 shrink-0'} />
+                    <span className="truncate">Riders</span>
+                  </button>
+
+                  <button
                     onClick={() => setAdminView('analytics')}
                     className={`inline-flex items-center justify-center gap-1.5 px-3 min-h-[38px] rounded-xl font-bold text-xs transition-all cursor-pointer whitespace-nowrap min-w-0 ${
                       activeAdminView === 'analytics'
@@ -1324,6 +1395,10 @@ export const DogarAdminPanel: React.FC = () => {
             )}
           </div>
         </div>
+      ) : activeAdminView === 'udhaar' && isOwner && !isStaff ? (
+        <AdminUdhaarRecoveryView onBackToOverview={() => setAdminView('overview')} />
+      ) : activeAdminView === 'riders' && isOwner && !isStaff ? (
+        <AdminRiderDispatchView onBackToOverview={() => setAdminView('overview')} />
       ) : activeAdminView === 'analytics' && isOwner && !isStaff ? (
         <AdminAnalyticsView
           onBackToOverview={() => setAdminView('overview')}
@@ -1344,6 +1419,53 @@ export const DogarAdminPanel: React.FC = () => {
         <RegularCustomersView />
       ) : (
         <>
+      {/* ADMIN-ONLY SMART MANDI RATE ALERT BANNER */}
+      {isOwner && !isStaff && (lossRateProducts.length > 0 || lowMarginProducts.length > 0) && (
+        <div
+          className={`p-4 rounded-2xl border flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+            lossRateProducts.length > 0
+              ? darkMode
+                ? 'bg-red-950/35 border-red-500/40 text-red-100'
+                : 'bg-red-50 border-red-300 text-red-950'
+              : darkMode
+                ? 'bg-amber-950/30 border-amber-500/35 text-amber-100'
+                : 'bg-amber-50 border-amber-300 text-amber-950'
+          }`}
+        >
+          <div className="flex items-start gap-3 min-w-0">
+            <AlertTriangle
+              size={20}
+              className={`shrink-0 mt-0.5 ${lossRateProducts.length > 0 ? 'text-red-500' : 'text-amber-500'}`}
+            />
+            <div className="text-xs min-w-0">
+              <div className={`font-black text-sm ${lossRateProducts.length > 0 ? 'text-red-500' : 'text-amber-500'}`}>
+                {lossRateProducts.length > 0
+                  ? `${lossRateProducts.length} Item${lossRateProducts.length > 1 ? 's' : ''} Selling Below or Equal to Mandi Rate (Loss Alert)`
+                  : `${lowMarginProducts.length} Item${lowMarginProducts.length > 1 ? 's' : ''} Running Below 10% Margin`}
+              </div>
+              <p className={`mt-0.5 truncate ${darkMode ? 'text-slate-300' : 'text-slate-600'}`}>
+                {(lossRateProducts.length > 0 ? lossRateProducts : lowMarginProducts)
+                  .slice(0, 4)
+                  .map(p => `${p.name} (Mandi Rs.${p.purchasePrice} → Sell Rs.${p.sellingPrice})`)
+                  .join(' · ')}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setActiveTab('products')}
+            className={`px-4 py-2 rounded-xl font-black text-xs cursor-pointer shrink-0 transition-all inline-flex items-center justify-center gap-1.5 min-h-[38px] ${
+              lossRateProducts.length > 0
+                ? 'bg-red-600 hover:bg-red-500 text-white'
+                : 'bg-amber-500 hover:bg-amber-400 text-slate-950'
+            }`}
+          >
+            <Edit3 size={13} />
+            <span>Fix in Edit Rates</span>
+          </button>
+        </div>
+      )}
+
       {/* DAILY BUSINESS SUMMARY CARD (Admin OR Staff Explicitly Granted 'daily_business_summary') */}
       {canViewDailySummary && (
         <section

@@ -59,6 +59,7 @@ export const DogarProductEditView: React.FC = () => {
 
   const [search, setSearch] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('Vegetables');
+  const [rateAlertFilter, setRateAlertFilter] = useState<'all' | 'loss' | 'low_margin' | 'changed'>('all');
   
   // Category management modal & input
   const [isCategoryModalOpen, setIsCategoryModalOpen] = useState(false);
@@ -110,7 +111,6 @@ export const DogarProductEditView: React.FC = () => {
       updateProduct(productId, {
         purchasePrice: Number(draft.purchasePrice) || 0,
         sellingPrice: Number(draft.sellingPrice) || 0,
-        previousSellingPrice: 0,
         baseUnit: draft.baseUnit,
         isActive: draft.isActive
       });
@@ -217,7 +217,6 @@ export const DogarProductEditView: React.FC = () => {
         category: formCategory,
         baseUnit: formBaseUnit,
         sellingPrice: Number(formSellingPrice) || 0,
-        previousSellingPrice: 0,
         purchasePrice: Number(formPurchasePrice) || 0,
         image: finalImage,
         isActive: formIsActive
@@ -254,7 +253,6 @@ export const DogarProductEditView: React.FC = () => {
     updateProduct(productId, {
       purchasePrice: Number(draft.purchasePrice),
       sellingPrice: Number(draft.sellingPrice),
-      previousSellingPrice: 0,
       isActive: draft.isActive,
       baseUnit: draft.baseUnit
     });
@@ -275,7 +273,6 @@ export const DogarProductEditView: React.FC = () => {
         id,
         sellingPrice: Number(d.sellingPrice),
         purchasePrice: Number(d.purchasePrice),
-        previousSellingPrice: 0,
         isActive: d.isActive,
         baseUnit: d.baseUnit
       }));
@@ -384,12 +381,67 @@ export const DogarProductEditView: React.FC = () => {
     ...baseCats.filter(c => !predefinedPriority.some(p => p.toLowerCase() === c.toLowerCase()))
   ];
 
-  // Filter products by category and search, strictly ordered by total sales descending (highest-selling on top)
+  // Filter products by category, search, and Admin-only Smart Rate Alerts
   const salesSortedProducts = sortProductsBySales(products, orders);
+
+  const getProductRateStatus = (p: Product) => {
+    const d = draftRates[p.id];
+    const buy = d ? Number(d.purchasePrice) : Number(p.purchasePrice) || 0;
+    const sell = d ? Number(d.sellingPrice) : Number(p.sellingPrice) || 0;
+    const isLoss = buy > 0 && sell <= buy;
+    const marginPct = buy > 0 ? ((sell - buy) / buy) * 100 : 0;
+    const isLowMargin = !isLoss && buy > 0 && marginPct < 10;
+    const prevBuy = Number(p.previousPurchasePrice) || 0;
+    const prevSell = Number(p.previousSellingPrice) || 0;
+    const buyDelta = prevBuy > 0 && buy !== prevBuy ? buy - prevBuy : 0;
+    const sellDelta = prevSell > 0 && sell !== prevSell ? sell - prevSell : 0;
+    const hasRateChange = buyDelta !== 0 || sellDelta !== 0;
+    return { buy, sell, isLoss, isLowMargin, marginPct, buyDelta, sellDelta, hasRateChange };
+  };
+
+  const smartAlertSummary = isOwner
+    ? products.reduce(
+        (acc, p) => {
+          const st = getProductRateStatus(p);
+          if (st.isLoss) acc.lossCount += 1;
+          if (st.isLowMargin) acc.lowMarginCount += 1;
+          if (st.hasRateChange) acc.changedCount += 1;
+          return acc;
+        },
+        { lossCount: 0, lowMarginCount: 0, changedCount: 0 }
+      )
+    : { lossCount: 0, lowMarginCount: 0, changedCount: 0 };
+
+  const handleAutoFixLossRates = () => {
+    if (!isOwner) return;
+    let fixedCount = 0;
+    setDraftRates(prev => {
+      const next = { ...prev };
+      products.forEach(p => {
+        const cur = prev[p.id] || {
+          purchasePrice: p.purchasePrice || 0,
+          sellingPrice: p.sellingPrice || 0,
+          isActive: p.isActive !== false,
+          baseUnit: p.baseUnit || 'KG'
+        };
+        if (cur.purchasePrice > 0 && cur.sellingPrice <= cur.purchasePrice) {
+          next[p.id] = {
+            ...cur,
+            sellingPrice: Math.ceil((cur.purchasePrice * 1.15) / 5) * 5
+          };
+          fixedCount += 1;
+        }
+      });
+      return next;
+    });
+    if (fixedCount > 0) {
+      showToast(`Preview: Fixed ${fixedCount} loss items (+15% over cost). Click Save All to apply!`);
+    }
+  };
 
   const filteredProducts = salesSortedProducts.filter(p => {
     const matchesCategory =
-      selectedCategory === 'All'
+      selectedCategory === 'All' || (isOwner && rateAlertFilter !== 'all')
         ? true
         : (selectedCategory.toLowerCase() === 'vegetables' || selectedCategory.toLowerCase() === 'vegetable')
           ? (p.category.toLowerCase() === 'vegetables' || p.category.toLowerCase() === 'vegetable')
@@ -398,7 +450,17 @@ export const DogarProductEditView: React.FC = () => {
       p.name.toLowerCase().includes(search.toLowerCase()) ||
       (p.urduName && p.urduName.includes(search)) ||
       p.category.toLowerCase().includes(search.toLowerCase());
-    return matchesCategory && matchesSearch;
+
+    if (!matchesCategory || !matchesSearch) return false;
+
+    if (isOwner && rateAlertFilter !== 'all') {
+      const st = getProductRateStatus(p);
+      if (rateAlertFilter === 'loss') return st.isLoss;
+      if (rateAlertFilter === 'low_margin') return st.isLowMargin;
+      if (rateAlertFilter === 'changed') return st.hasRateChange;
+    }
+
+    return true;
   });
 
   const totalActive = products.filter(p => p.isActive !== false).length;
@@ -569,6 +631,90 @@ export const DogarProductEditView: React.FC = () => {
           </button>
         </div>
       </div>
+
+      {/* 2A. Admin-Only Smart Rate Alerts & Yesterday vs Today Mandi Comparison */}
+      {isOwner && (
+        <div
+          className={`rounded-2xl sm:rounded-3xl p-4 border space-y-3 ${
+            smartAlertSummary.lossCount > 0
+              ? 'bg-rose-500/10 border-rose-500/35'
+              : darkMode
+                ? 'bg-[#121E16] border-[#1F3325]'
+                : 'bg-white border-slate-200 shadow-xs'
+          }`}
+        >
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+            <div className="flex items-start gap-2.5 min-w-0">
+              <div
+                className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+                  smartAlertSummary.lossCount > 0
+                    ? 'bg-rose-500/20 text-rose-400'
+                    : smartAlertSummary.lowMarginCount > 0
+                      ? 'bg-amber-500/20 text-amber-400'
+                      : 'bg-emerald-500/15 text-[#22C55E]'
+                }`}
+              >
+                <AlertTriangle size={18} />
+              </div>
+              <div className="min-w-0">
+                <div className="text-xs sm:text-sm font-black tracking-tight flex items-center gap-2 flex-wrap">
+                  <span>Smart Mandi Rate Alerts (Admin Only)</span>
+                </div>
+                <p className="text-[11px] text-slate-400 mt-0.5 tabular-nums">
+                  {smartAlertSummary.lossCount > 0
+                    ? `WARNING: ${smartAlertSummary.lossCount} item(s) have Selling Price <= Buying Cost!`
+                    : smartAlertSummary.lowMarginCount > 0
+                      ? `${smartAlertSummary.lowMarginCount} item(s) have less than 10% profit margin.`
+                      : 'All selling rates are safely above buying cost. Yesterday vs Today Mandi deltas active.'}
+                </p>
+              </div>
+            </div>
+
+            {smartAlertSummary.lossCount > 0 && (
+              <button
+                type="button"
+                onClick={handleAutoFixLossRates}
+                className="px-3.5 min-h-[38px] rounded-xl bg-rose-500 hover:bg-rose-400 text-white font-black text-xs cursor-pointer shrink-0 whitespace-nowrap"
+              >
+                Fix Loss Rates (+15%)
+              </button>
+            )}
+          </div>
+
+          <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none pb-0.5">
+            {[
+              { id: 'all', label: 'All Products', count: products.length, tone: 'neutral' },
+              { id: 'loss', label: 'Loss / Below Cost', count: smartAlertSummary.lossCount, tone: 'danger' },
+              { id: 'low_margin', label: 'Low Margin (<10%)', count: smartAlertSummary.lowMarginCount, tone: 'warn' },
+              { id: 'changed', label: 'Mandi Rate Changed', count: smartAlertSummary.changedCount, tone: 'info' }
+            ].map((chip) => {
+              const active = rateAlertFilter === chip.id;
+              return (
+                <button
+                  key={chip.id}
+                  type="button"
+                  onClick={() => setRateAlertFilter(chip.id as typeof rateAlertFilter)}
+                  className={`px-3 min-h-[36px] rounded-xl border text-[11px] font-bold cursor-pointer whitespace-nowrap shrink-0 tabular-nums transition-all ${
+                    active
+                      ? chip.tone === 'danger'
+                        ? 'bg-rose-500 border-rose-500 text-white font-black'
+                        : chip.tone === 'warn'
+                          ? 'bg-amber-500 border-amber-500 text-slate-950 font-black'
+                          : 'bg-[#22C55E] border-[#22C55E] text-slate-950 font-black'
+                      : chip.tone === 'danger' && chip.count > 0
+                        ? 'bg-rose-500/15 border-rose-500/35 text-rose-400'
+                        : darkMode
+                          ? 'bg-[#0F1912] border-[#223528] text-slate-300'
+                          : 'bg-slate-50 border-slate-200 text-slate-700'
+                  }`}
+                >
+                  {chip.label} ({chip.count})
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {/* 2B. Bulk Percentage Rate Adjuster Section (Admin / Owner Only — Hidden from Staff) */}
       {isOwner && (
@@ -1015,18 +1161,57 @@ export const DogarProductEditView: React.FC = () => {
                   </div>
                 </div>
 
-                {/* Card Sub-Row: Live Profit Margin (Confidential unless Admin grants permission) */}
+                {/* Card Sub-Row: Live Profit Margin + Admin-Only Smart Rate Alert & Yesterday vs Today Delta */}
                 {canSeeBuyingCosts && (
-                  <div className="flex items-center justify-between px-0.5 text-[11px] text-slate-400 tabular-nums">
-                    {draft.purchasePrice > 0 ? (
-                      <span>
-                        Profit: <strong className={profit >= 0 ? 'text-[#22C55E] font-bold' : 'text-red-400 font-bold'}>
-                          Rs. {profit}
-                        </strong>
-                        <span className="opacity-85 ml-1 font-bold text-[#22C55E]">({profitPercent}%)</span>
-                      </span>
-                    ) : (
-                      <span className="opacity-60">Enter buying price</span>
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between px-0.5 text-[11px] text-slate-400 tabular-nums">
+                      {draft.purchasePrice > 0 ? (
+                        <span>
+                          Profit: <strong className={profit > 0 ? 'text-[#22C55E] font-bold' : 'text-rose-400 font-bold'}>
+                            Rs. {profit}
+                          </strong>
+                          <span className={`ml-1 font-bold ${profit <= 0 ? 'text-rose-400' : profitPercent < 10 ? 'text-amber-400' : 'text-[#22C55E]'}`}>
+                            ({profitPercent}%)
+                          </span>
+                        </span>
+                      ) : (
+                        <span className="opacity-60">Enter buying price</span>
+                      )}
+
+                      {/* Yesterday vs Today Rate Comparison (Admin Only) */}
+                      {isOwner && (() => {
+                        const prevBuy = Number(prod.previousPurchasePrice) || 0;
+                        const prevSell = Number(prod.previousSellingPrice) || 0;
+                        const buyDelta = prevBuy > 0 && draft.purchasePrice !== prevBuy ? draft.purchasePrice - prevBuy : 0;
+                        const sellDelta = prevSell > 0 && draft.sellingPrice !== prevSell ? draft.sellingPrice - prevSell : 0;
+                        if (buyDelta === 0 && sellDelta === 0) return null;
+                        return (
+                          <span className="text-[10px] font-bold text-sky-400 truncate">
+                            {buyDelta !== 0 ? `Mandi ${buyDelta > 0 ? `+Rs.${buyDelta}` : `-Rs.${Math.abs(buyDelta)}`}` : ''}
+                            {buyDelta !== 0 && sellDelta !== 0 ? ' · ' : ''}
+                            {sellDelta !== 0 ? `Sell ${sellDelta > 0 ? `+Rs.${sellDelta}` : `-Rs.${Math.abs(sellDelta)}`}` : ''}
+                          </span>
+                        );
+                      })()}
+                    </div>
+
+                    {/* Red Loss Alert or Low Margin Warning (Admin Only) */}
+                    {isOwner && draft.purchasePrice > 0 && draft.sellingPrice <= draft.purchasePrice && (
+                      <div className="px-2.5 py-1.5 rounded-xl bg-rose-500/15 border border-rose-500/40 text-rose-400 text-[11px] font-black flex items-center gap-1.5 tabular-nums">
+                        <AlertTriangle size={13} className="shrink-0" />
+                        <span>
+                          {draft.sellingPrice < draft.purchasePrice
+                            ? `LOSS ALERT: Selling Rs. ${Math.abs(profit)} below buying cost!`
+                            : 'ZERO PROFIT ALERT: Selling equals buying cost!'}
+                        </span>
+                      </div>
+                    )}
+
+                    {isOwner && draft.purchasePrice > 0 && draft.sellingPrice > draft.purchasePrice && profitPercent < 10 && (
+                      <div className="px-2.5 py-1 rounded-xl bg-amber-500/15 border border-amber-500/35 text-amber-400 text-[11px] font-bold flex items-center gap-1.5 tabular-nums">
+                        <AlertTriangle size={12} className="shrink-0" />
+                        <span>Low Margin Warning: Only {profitPercent}% markup</span>
+                      </div>
                     )}
                   </div>
                 )}

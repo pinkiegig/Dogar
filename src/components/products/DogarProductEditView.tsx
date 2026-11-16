@@ -85,7 +85,7 @@ export const DogarProductEditView: React.FC = () => {
       products.forEach(p => {
         // Update product rates from database
         drafts[p.id] = {
-          purchasePrice: p.purchasePrice !== undefined && p.purchasePrice > 0 ? p.purchasePrice : Math.round(p.sellingPrice * 0.75),
+          purchasePrice: p.purchasePrice !== undefined ? p.purchasePrice : 0,
           sellingPrice: p.sellingPrice,
           isActive: p.isActive !== false,
           baseUnit: p.baseUnit || 'KG'
@@ -311,7 +311,7 @@ export const DogarProductEditView: React.FC = () => {
       products.forEach(prod => {
         const shouldAdjust = bulkScope === 'all' || matchesSelectedCategory(prod.category);
         const existingDraft = prev[prod.id] || {
-          purchasePrice: prod.purchasePrice !== undefined && prod.purchasePrice > 0 ? prod.purchasePrice : Math.round(prod.sellingPrice * 0.75),
+          purchasePrice: prod.purchasePrice !== undefined ? prod.purchasePrice : 0,
           sellingPrice: prod.sellingPrice,
           isActive: prod.isActive !== false,
           baseUnit: prod.baseUnit || 'KG'
@@ -353,7 +353,7 @@ export const DogarProductEditView: React.FC = () => {
     const resetMap: typeof draftRates = {};
     products.forEach(p => {
       resetMap[p.id] = {
-        purchasePrice: p.purchasePrice !== undefined && p.purchasePrice > 0 ? p.purchasePrice : Math.round(p.sellingPrice * 0.75),
+        purchasePrice: p.purchasePrice !== undefined ? p.purchasePrice : 0,
         sellingPrice: p.sellingPrice,
         isActive: p.isActive !== false,
         baseUnit: p.baseUnit || 'KG'
@@ -976,7 +976,7 @@ export const DogarProductEditView: React.FC = () => {
         ) : (
           filteredProducts.map((prod) => {
             const draft = draftRates[prod.id] || {
-              purchasePrice: prod.purchasePrice !== undefined ? prod.purchasePrice : Math.round(prod.sellingPrice * 0.75),
+              purchasePrice: prod.purchasePrice !== undefined ? prod.purchasePrice : 0,
               sellingPrice: prod.sellingPrice,
               isActive: prod.isActive !== false,
               baseUnit: prod.baseUnit || 'KG'

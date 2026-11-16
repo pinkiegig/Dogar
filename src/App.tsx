@@ -14,7 +14,8 @@ import { AuthModal } from './components/auth/AuthModal';
 import { AdminLoginGate } from './components/auth/AdminLoginGate';
 import { PWAInstallButton } from './components/common/PWAInstallButton';
 import { OfflineIndicator } from './components/common/OfflineIndicator';
-import { Store, BarChart3, Edit3, LogIn, LogOut, ShieldCheck, UserCheck } from 'lucide-react';
+import { Store, BarChart3, Edit3, LogIn, LogOut, ShieldCheck, UserCheck, AlertTriangle, X } from 'lucide-react';
+import { FIRESTORE_QUOTA_UPGRADE_URL } from './lib/firebase';
 
 const MainLayout: React.FC = () => {
   const { 
@@ -28,7 +29,9 @@ const MainLayout: React.FC = () => {
     logout,
     isAuthModalOpen,
     setIsAuthModalOpen,
-    getDeviceApprovalState
+    getDeviceApprovalState,
+    firestoreQuotaError,
+    dismissFirestoreQuotaError
   } = useStore();
 
   const [authDropdownOpen, setAuthDropdownOpen] = useState(false);
@@ -203,6 +206,39 @@ const MainLayout: React.FC = () => {
         </div>
         </div>
       </header>
+
+      {/* Firestore Quota Alert Banner (shown only if daily free tier quota is exceeded) */}
+      {firestoreQuotaError && (
+        <div className="bg-amber-500/15 border-b border-amber-500/30 px-3 sm:px-5 py-2.5">
+          <div className="max-w-7xl mx-auto flex items-start sm:items-center justify-between gap-3 text-xs">
+            <div className="flex items-start sm:items-center gap-2 text-amber-800 dark:text-amber-200">
+              <AlertTriangle size={16} className="shrink-0 mt-0.5 sm:mt-0 text-amber-600 dark:text-amber-400" />
+              <div>
+                <span className="font-bold">Firestore Daily Quota Reached: </span>
+                <span>
+                  Live cloud sync is temporarily paused until daily free quota resets tomorrow.{' '}
+                </span>
+                <a
+                  href={FIRESTORE_QUOTA_UPGRADE_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="underline font-bold hover:opacity-80"
+                >
+                  Open Firebase Database
+                </a>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={dismissFirestoreQuotaError}
+              className="p-1 rounded-lg hover:bg-amber-500/20 text-amber-800 dark:text-amber-200 cursor-pointer shrink-0"
+              aria-label="Dismiss alert"
+            >
+              <X size={15} />
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Main Content Area: Storefront OR Products Edit OR Protected Admin/Staff Portal */}
       <main className="flex-1 flex flex-col pb-18 md:pb-4">

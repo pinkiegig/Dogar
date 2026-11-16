@@ -51,8 +51,15 @@ import {
   getDoc,
   getDocs
 } from 'firebase/firestore';
-import { db } from '../lib/firebase';
+import {
+  db,
+  OperationType,
+  isFirestoreQuotaError,
+  buildFirestoreErrorInfo,
+  FIRESTORE_QUOTA_UPGRADE_URL
+} from '../lib/firebase';
 import { getProductImageUrl } from '../utils/imageUtils';
+import { loadCachedProductsFromIdb, saveCachedProductsToIdb } from '../utils/idbCache';
 import { isCustomUploadedProductImage } from '../data/mandiDemandCatalog';
 
 export interface ToastMessage {
@@ -78,6 +85,8 @@ interface StoreContextType {
   setSelectedOrderForInvoice: (order: Order | null) => void;
   isLoading: boolean;
   isFirestoreConnected: boolean;
+  firestoreQuotaError: string | null;
+  dismissFirestoreQuotaError: () => void;
   toasts: ToastMessage[];
   showToast: (message: string, type?: 'success' | 'error' | 'info') => void;
   removeToast: (id: string) => void;
@@ -486,6 +495,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [selectedOrderForInvoice, setSelectedOrderForInvoice] = useState<Order | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [isFirestoreConnected, setIsFirestoreConnected] = useState<boolean>(false);
+  const [firestoreQuotaError, setFirestoreQuotaError] = useState<string | null>(null);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const [darkMode, setDarkMode] = useState<boolean>(true);
 
@@ -666,13 +676,25 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setToasts(prev => prev.filter(t => t.id !== id));
   };
 
+  const dismissFirestoreQuotaError = () => setFirestoreQuotaError(null);
+
+  const reportFirestoreError = (error: unknown, operationType: OperationType, path: string | null) => {
+    const errInfo = buildFirestoreErrorInfo(error, operationType, path);
+    console.error('Firestore Error: ', JSON.stringify(errInfo));
+    if (isFirestoreQuotaError(error)) {
+      setFirestoreQuotaError(
+        `Firestore daily free read/write quota reached. Saved prices and images remain protected in local cache and will sync once quota resets tomorrow. (${FIRESTORE_QUOTA_UPGRADE_URL})`
+      );
+    }
+  };
+
   // Immediate persistence helpers for Cloud Firestore
   const persistDocToFirestore = async (collectionName: string, id: string, data: any) => {
     try {
       const clean = cleanForFirestore(data);
       await setDoc(doc(db, collectionName, id), clean);
     } catch (err) {
-      console.warn(`[Firestore] Error saving ${collectionName}/${id}:`, err);
+      reportFirestoreError(err, OperationType.WRITE, `${collectionName}/${id}`);
     }
   };
 
@@ -680,7 +702,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     try {
       await deleteDoc(doc(db, collectionName, id));
     } catch (err) {
-      console.warn(`[Firestore] Error deleting ${collectionName}/${id}:`, err);
+      reportFirestoreError(err, OperationType.DELETE, `${collectionName}/${id}`);
     }
   };
 
@@ -931,19 +953,35 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         return null;
       })();
 
-      // 1. Initial cached / server load for fast first render (never overwrite custom uploaded images from seed JSON)
+      const idbProductsRaw = await loadCachedProductsFromIdb();
+      const idbProducts = idbProductsRaw && idbProductsRaw.length > 0
+        ? idbProductsRaw.map((p: Product) => ({
+            ...p,
+            image: getProductImageUrl(p.image)
+          }))
+        : null;
+
+      if (!hasFirestoreProductsRef.current && idbProducts && idbProducts.length > 0) {
+        const mergedCached = cachedLocalProducts
+          ? mergeProductsPreservingCustomImages(idbProducts, cachedLocalProducts)
+          : idbProducts;
+        productsRef.current = mergedCached;
+        setProducts(mergedCached);
+      }
+
+      const hasAnyCachedProducts = Boolean((idbProducts && idbProducts.length > 0) || (cachedLocalProducts && cachedLocalProducts.length > 0));
+
+      // 1. Initial server fallback load (ONLY apply products if browser has ZERO cached products in IndexedDB/localStorage)
       try {
         const res = await fetch('/api/db');
         if (res.ok) {
           const serverDb = await res.json();
-          if (!hasFirestoreProductsRef.current && serverDb.products && Array.isArray(serverDb.products) && serverDb.products.length > 0) {
+          if (!hasFirestoreProductsRef.current && !hasAnyCachedProducts && serverDb.products && Array.isArray(serverDb.products) && serverDb.products.length > 0) {
             const serverProds = serverDb.products.map((p: Product) => ({
               ...p,
               image: getProductImageUrl(p.image)
             }));
-            const nextProds = cachedLocalProducts
-              ? mergeProductsPreservingCustomImages(cachedLocalProducts, serverProds)
-              : mergeProductsPreservingCustomImages(serverProds, productsRef.current);
+            const nextProds = mergeProductsPreservingCustomImages(serverProds, productsRef.current);
             productsRef.current = nextProds;
             setProducts(nextProds);
           }
@@ -960,7 +998,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         if (cached) {
           try {
             const parsed = JSON.parse(cached);
-            if (!hasFirestoreProductsRef.current && parsed.products) {
+            if (!hasFirestoreProductsRef.current && (!idbProducts || idbProducts.length === 0) && parsed.products) {
               const nextProds = parsed.products.map((p: Product) => ({
                 ...p,
                 image: getProductImageUrl(p.image)
@@ -977,17 +1015,46 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
       // 2. Connect to Cloud Firestore with live listeners
       try {
-        await getDocFromServer(doc(db, 'settings', 'store_config')).catch(() => null);
-        hasFirestoreConnectedRef.current = true;
-        setIsFirestoreConnected(true);
+        let serverConnectionOk = false;
+        try {
+          await getDocFromServer(doc(db, 'settings', 'store_config'));
+          serverConnectionOk = true;
+        } catch (connErr) {
+          if (isFirestoreQuotaError(connErr)) {
+            reportFirestoreError(connErr, OperationType.GET, 'settings/store_config');
+          } else if (connErr instanceof Error && connErr.message.includes('the client is offline')) {
+            console.error('Please check your Firebase configuration (client is offline).');
+          } else {
+            // Document might not exist yet or transient error; allow listeners to test connectivity
+            serverConnectionOk = true;
+          }
+        }
 
-        // One-time live reset of all pre-existing dummy sales/orders in Firestore
-        const migDoc = await getDocFromServer(doc(db, 'settings', 'data_migrations')).catch(() =>
-          getDoc(doc(db, 'settings', 'data_migrations')).catch(() => null)
-        );
-        const alreadyResetRemote = Boolean(migDoc?.exists() && migDoc.data()?.salesReset_2026_11_13 === true);
+        if (serverConnectionOk) {
+          hasFirestoreConnectedRef.current = true;
+          setIsFirestoreConnected(true);
+        } else {
+          hasFirestoreConnectedRef.current = false;
+          setIsFirestoreConnected(false);
+        }
 
-        if (!alreadyResetRemote && (migDoc !== null || !hasLocalSalesReset)) {
+        // One-time live reset of all pre-existing dummy sales/orders in Firestore (only if server check succeeded)
+        let migDoc: Awaited<ReturnType<typeof getDocFromServer>> | null = null;
+        if (serverConnectionOk) {
+          try {
+            migDoc = await getDocFromServer(doc(db, 'settings', 'data_migrations'));
+          } catch (migErr) {
+            if (isFirestoreQuotaError(migErr)) {
+              reportFirestoreError(migErr, OperationType.GET, 'settings/data_migrations');
+            } else {
+              migDoc = await getDoc(doc(db, 'settings', 'data_migrations')).catch(() => null);
+            }
+          }
+        }
+        const migData = migDoc?.exists() ? (migDoc.data() as Record<string, unknown>) : null;
+        const alreadyResetRemote = Boolean(migData?.salesReset_2026_11_13 === true);
+
+        if (migDoc !== null && !alreadyResetRemote) {
           await performSalesDataClear({ logEvent: true });
           await setDoc(
             doc(db, 'settings', 'data_migrations'),
@@ -1006,7 +1073,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           } catch {}
         }
 
-        const productsAlreadySeeded = Boolean(migDoc?.exists() && migDoc.data()?.productsSeeded === true);
+        const productsAlreadySeeded = Boolean(migData?.productsSeeded === true);
         let didCheckInitialProductSeed = false;
 
         // Real-time Products
@@ -1023,15 +1090,22 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             });
             productsRef.current = list;
             setProducts(list);
+            saveCachedProductsToIdb(list).catch(() => {});
             try {
               const prev = localStorage.getItem(LOCAL_STORAGE_KEY);
               const parsed = prev ? JSON.parse(prev) : {};
               localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify({ ...parsed, products: list }));
             } catch {}
-            if (!productsAlreadySeeded) {
+            if (migDoc !== null && !productsAlreadySeeded) {
               setDoc(doc(db, 'settings', 'data_migrations'), { productsSeeded: true }, { merge: true }).catch(() => {});
             }
-          } else if (!snapshot.metadata.fromCache && !productsAlreadySeeded && !didCheckInitialProductSeed) {
+          } else if (
+            migDoc !== null &&
+            !hasAnyCachedProducts &&
+            !snapshot.metadata.fromCache &&
+            !productsAlreadySeeded &&
+            !didCheckInitialProductSeed
+          ) {
             didCheckInitialProductSeed = true;
             // Double-check directly against Firestore server before ever seeding defaults
             getDocsFromServer(collection(db, 'products'))
@@ -1045,11 +1119,11 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
                 })));
                 batch.commit()
                   .then(() => setDoc(doc(db, 'settings', 'data_migrations'), { productsSeeded: true }, { merge: true }).catch(() => {}))
-                  .catch(e => console.warn('Firestore seed products error:', e));
+                  .catch(e => reportFirestoreError(e, OperationType.WRITE, 'products'));
               })
-              .catch(() => {});
+              .catch(err => reportFirestoreError(err, OperationType.LIST, 'products'));
           }
-        }, (err) => console.warn('Firestore products listener:', err));
+        }, (err) => reportFirestoreError(err, OperationType.LIST, 'products'));
         unsubs.push(unsubProd);
 
         // Real-time Categories
@@ -1114,13 +1188,18 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             const list: Supplier[] = [];
             snapshot.forEach(d => list.push(d.data() as Supplier));
             setSuppliers(list);
-          } else {
-            const sourceSuppliers = suppliersRef.current.length > 0 ? suppliersRef.current : INITIAL_SUPPLIERS;
-            const batch = writeBatch(db);
-            sourceSuppliers.forEach(s => batch.set(doc(db, 'suppliers', s.id), cleanForFirestore(s)));
-            batch.commit().catch(e => console.warn('Firestore seed suppliers error:', e));
+          } else if (migDoc !== null && !snapshot.metadata.fromCache) {
+            getDocsFromServer(collection(db, 'suppliers'))
+              .then(serverSnap => {
+                if (!serverSnap.empty) return;
+                const sourceSuppliers = suppliersRef.current.length > 0 ? suppliersRef.current : INITIAL_SUPPLIERS;
+                const batch = writeBatch(db);
+                sourceSuppliers.forEach(s => batch.set(doc(db, 'suppliers', s.id), cleanForFirestore(s)));
+                batch.commit().catch(e => reportFirestoreError(e, OperationType.WRITE, 'suppliers'));
+              })
+              .catch(err => reportFirestoreError(err, OperationType.LIST, 'suppliers'));
           }
-        }, (err) => console.warn('Firestore suppliers listener:', err));
+        }, (err) => reportFirestoreError(err, OperationType.LIST, 'suppliers'));
         unsubs.push(unsubSuppliers);
 
         // Real-time Purchases
@@ -1130,13 +1209,18 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             snapshot.forEach(d => list.push(d.data() as Purchase));
             list.sort((a, b) => new Date(b.purchaseDate).getTime() - new Date(a.purchaseDate).getTime());
             setPurchases(list);
-          } else {
-            const sourcePurchases = purchasesRef.current.length > 0 ? purchasesRef.current : INITIAL_PURCHASES;
-            const batch = writeBatch(db);
-            sourcePurchases.forEach(p => batch.set(doc(db, 'purchases', p.id), cleanForFirestore(p)));
-            batch.commit().catch(e => console.warn('Firestore seed purchases error:', e));
+          } else if (migDoc !== null && !snapshot.metadata.fromCache) {
+            getDocsFromServer(collection(db, 'purchases'))
+              .then(serverSnap => {
+                if (!serverSnap.empty) return;
+                const sourcePurchases = purchasesRef.current.length > 0 ? purchasesRef.current : INITIAL_PURCHASES;
+                const batch = writeBatch(db);
+                sourcePurchases.forEach(p => batch.set(doc(db, 'purchases', p.id), cleanForFirestore(p)));
+                batch.commit().catch(e => reportFirestoreError(e, OperationType.WRITE, 'purchases'));
+              })
+              .catch(err => reportFirestoreError(err, OperationType.LIST, 'purchases'));
           }
-        }, (err) => console.warn('Firestore purchases listener:', err));
+        }, (err) => reportFirestoreError(err, OperationType.LIST, 'purchases'));
         unsubs.push(unsubPurchases);
 
         // Real-time Expenses (Never auto-reseed dummy expenses when empty)
@@ -1304,7 +1388,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
               showToast('Access Blocked: Your device approval was revoked or removed by Admin.', 'error');
             }
           }
-        }, (err) => console.warn('Firestore authorized_devices listener:', err));
+        }, (err) => reportFirestoreError(err, OperationType.LIST, 'authorized_devices'));
         unsubs.push(unsubDevices);
 
         // Real-time Security Settings (Master Passkey)
@@ -1324,7 +1408,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
               updatedAt: new Date().toISOString() 
             }).catch(() => {});
           }
-        }, (err) => console.warn('Firestore security listener:', err));
+        }, (err) => reportFirestoreError(err, OperationType.GET, 'settings/security'));
         unsubs.push(unsubSec);
 
         // Real-time Activity Logs
@@ -1338,7 +1422,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           try {
             localStorage.setItem('dogar_activity_logs', JSON.stringify(trimmed));
           } catch {}
-        }, (err) => console.warn('Firestore activity_logs listener:', err));
+        }, (err) => reportFirestoreError(err, OperationType.LIST, 'activity_logs'));
         unsubs.push(unsubActivityLogs);
 
         // Real-time Active Mandi Demand List
@@ -1352,7 +1436,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
               } catch {}
             }
           }
-        }, (err) => console.warn('Firestore active demand list listener:', err));
+        }, (err) => reportFirestoreError(err, OperationType.GET, 'settings/current_demand_list'));
         unsubs.push(unsubActiveDemand);
 
         // Real-time Saved Mandi Demand Lists
@@ -1364,7 +1448,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           try {
             localStorage.setItem('dogar_saved_demand_lists', JSON.stringify(list));
           } catch {}
-        }, (err) => console.warn('Firestore saved demand lists listener:', err));
+        }, (err) => reportFirestoreError(err, OperationType.LIST, 'demand_lists'));
         unsubs.push(unsubSavedDemand);
 
         // Real-time Rider Cash Settlements
@@ -1376,11 +1460,11 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           try {
             localStorage.setItem('dogar_rider_settlements', JSON.stringify(list));
           } catch {}
-        }, (err) => console.warn('Firestore rider_settlements listener:', err));
+        }, (err) => reportFirestoreError(err, OperationType.LIST, 'rider_settlements'));
         unsubs.push(unsubRiderSettlements);
 
       } catch (err) {
-        console.warn('Firestore real-time connection error:', err);
+        reportFirestoreError(err, OperationType.GET, 'firestore_init');
       } finally {
         isInitialLoad.current = false;
         setIsLoading(false);
@@ -1397,7 +1481,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   // Periodic and debounced auto-sync of full state to backend DB and local cache
   useEffect(() => {
     if (isInitialLoad.current) return;
-    if (hasFirestoreConnectedRef.current && !hasFirestoreProductsRef.current) return;
+    if (!hasFirestoreProductsRef.current) return;
 
     const timeout = setTimeout(() => {
       syncToLocalAndServer();
@@ -2388,6 +2472,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     const nextProducts = [newProduct, ...products];
     productsRef.current = nextProducts;
     setProducts(nextProducts);
+    saveCachedProductsToIdb(nextProducts).catch(() => {});
     persistDocToFirestore('products', id, newProduct);
 
     let nextMovements = inventoryMovements;
@@ -2452,6 +2537,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
     productsRef.current = nextProducts;
     setProducts(nextProducts);
+    saveCachedProductsToIdb(nextProducts).catch(() => {});
     if (updatedProduct) {
       const savedProd: Product = updatedProduct;
       persistDocToFirestore('products', id, savedProd);
@@ -2502,6 +2588,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       const nextProducts = products.map(p => p.id === id ? { ...p, isActive: false, updatedAt: new Date().toISOString() } : p);
       productsRef.current = nextProducts;
       setProducts(nextProducts);
+      saveCachedProductsToIdb(nextProducts).catch(() => {});
       const archived = nextProducts.find(p => p.id === id);
       if (archived) persistDocToFirestore('products', id, archived);
       syncToLocalAndServer({ products: nextProducts });
@@ -2519,6 +2606,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     const nextProducts = products.filter(p => p.id !== id);
     productsRef.current = nextProducts;
     setProducts(nextProducts);
+    saveCachedProductsToIdb(nextProducts).catch(() => {});
     deleteDocFromFirestore('products', id);
     syncToLocalAndServer({ products: nextProducts });
     logActivity({
@@ -2612,6 +2700,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
     productsRef.current = nextProducts;
     setProducts(nextProducts);
+    saveCachedProductsToIdb(nextProducts).catch(() => {});
 
     if (generatedPriceLogs.length > 0) {
       const nextLogs = [...generatedPriceLogs, ...activityLogsRef.current].slice(0, 300);
@@ -2676,7 +2765,9 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       return p;
     });
 
+    productsRef.current = nextProducts;
     setProducts(nextProducts);
+    saveCachedProductsToIdb(nextProducts).catch(() => {});
 
     const markupLog = buildActivityLogEntry({
       category: 'price',
@@ -2737,7 +2828,9 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
     const nextMovements = [newMov, ...inventoryMovements];
 
+    productsRef.current = nextProducts;
     setProducts(nextProducts);
+    saveCachedProductsToIdb(nextProducts).catch(() => {});
     setInventoryMovements(nextMovements);
 
     if (updatedProduct) persistDocToFirestore('products', productId, updatedProduct);
@@ -2820,7 +2913,9 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     const nextMovements = [...newMovements, ...inventoryMovements];
 
     setPurchases(nextPurchases);
+    productsRef.current = nextProducts;
     setProducts(nextProducts);
+    saveCachedProductsToIdb(nextProducts).catch(() => {});
     setSuppliers(nextSuppliers);
     setInventoryMovements(nextMovements);
 
@@ -3934,6 +4029,8 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       setSelectedOrderForInvoice,
       isLoading,
       isFirestoreConnected,
+      firestoreQuotaError,
+      dismissFirestoreQuotaError,
       toasts,
       showToast,
       removeToast,

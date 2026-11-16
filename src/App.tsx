@@ -154,7 +154,7 @@ const MainLayout: React.FC = () => {
                     className="fixed inset-0 z-40" 
                     onClick={() => setAuthDropdownOpen(false)} 
                   />
-                  <div className={`absolute right-0 mt-1.5 w-60 rounded-2xl p-2 z-50 border shadow-xl backdrop-blur-md ${
+                  <div className={`absolute right-0 mt-1.5 w-60 max-w-[calc(100vw-24px)] rounded-2xl p-2 z-50 border shadow-xl backdrop-blur-md ${
                     darkMode ? 'bg-[#131F17]/95 border-[#233A2A] text-slate-200' : 'bg-white/95 border-slate-200 text-slate-800'
                   }`}>
                     <div className="px-3 py-2.5 border-b border-dashed mb-1 border-slate-200 dark:border-slate-800">
@@ -226,7 +226,7 @@ const MainLayout: React.FC = () => {
       {/* Mobile Fixed Thumb-Zone Bottom Tab Bar */}
       <nav
         aria-label="Mobile navigation"
-        className={`md:hidden fixed bottom-0 left-0 right-0 z-40 border-t backdrop-blur-md pb-safe ${
+        className={`md:hidden fixed bottom-0 left-0 right-0 z-40 border-t backdrop-blur-md pb-safe-nav ${
           darkMode ? 'bg-[#101913]/95 border-[#1D2C22]' : 'bg-white/95 border-slate-200'
         }`}
       >

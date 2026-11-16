@@ -39,8 +39,11 @@
   display: none;
 }
 
-/* Safe area padding for notched mobile devices */
+/* Safe area padding for notched mobile devices (preserves 1rem minimum for modals/footers) */
 .pb-safe {
+  padding-bottom: max(1rem, env(safe-area-inset-bottom, 0px));
+}
+.pb-safe-nav {
   padding-bottom: env(safe-area-inset-bottom, 0px);
 }
 

@@ -1012,7 +1012,7 @@ export const AdminAnalyticsView: React.FC<AdminAnalyticsViewProps> = ({
           <div className="min-w-0">
             <div className="flex items-center gap-2">
               <BarChart3 size={18} className="text-[#22C55E] shrink-0" />
-              <h4 className="text-sm sm:text-base font-black tracking-tight truncate">
+              <h4 className="text-sm sm:text-base font-black tracking-tight">
                 Revenue vs. Expenses vs. Net Profit ({analytics.useMonthlyBuckets ? 'Monthly' : 'Daily'})
               </h4>
             </div>
@@ -1198,8 +1198,8 @@ export const AdminAnalyticsView: React.FC<AdminAnalyticsViewProps> = ({
                       dataKey="category"
                       tickLine={false}
                       axisLine={false}
-                      width={90}
-                      tick={{ fill: darkMode ? '#CBD5E1' : '#334155', fontSize: 11, fontWeight: 600 }}
+                      width={78}
+                      tick={{ fill: darkMode ? '#CBD5E1' : '#334155', fontSize: 10, fontWeight: 600 }}
                     />
                     <Tooltip
                       formatter={(value: unknown) => [formatPKR(Number(value || 0)), 'Revenue']}
@@ -1221,16 +1221,16 @@ export const AdminAnalyticsView: React.FC<AdminAnalyticsViewProps> = ({
 
               <div className="divide-y divide-slate-200/70 dark:divide-white/10 text-xs tabular-nums">
                 {analytics.categoryBreakdown.map(cat => (
-                  <div key={cat.category} className="py-2 flex items-center justify-between gap-2">
+                  <div key={cat.category} className="py-2 flex flex-wrap sm:flex-nowrap items-center justify-between gap-x-2 gap-y-1">
                     <div className="flex items-center gap-2 min-w-0">
                       <span
                         className="w-2.5 h-2.5 rounded-sm shrink-0"
                         style={{ backgroundColor: cat.color }}
                       />
                       <span className="font-bold truncate">{cat.category}</span>
-                      <span className="text-[11px] text-slate-400">({cat.sharePct}%)</span>
+                      <span className="text-[11px] text-slate-400 shrink-0">({cat.sharePct}%)</span>
                     </div>
-                    <div className="flex items-center gap-3 shrink-0">
+                    <div className="flex items-center gap-2.5 shrink-0 ml-auto">
                       <span className="font-black">{formatPKR(cat.revenue)}</span>
                       <span className="text-[11px] font-bold text-[#16A34A] dark:text-[#22C55E]">
                         {cat.marginPct}% margin

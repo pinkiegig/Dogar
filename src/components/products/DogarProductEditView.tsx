@@ -589,7 +589,7 @@ export const DogarProductEditView: React.FC = () => {
                   </span>
                 )}
               </h3>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
                 1-click increase or decrease prices across {bulkScope === 'all' ? `all ${products.length} products` : `${selectedCategory} category`}, then Save All.
               </p>
             </div>
@@ -613,7 +613,7 @@ export const DogarProductEditView: React.FC = () => {
             {/* Scope, Calculation Base & Rounding Controls */}
             <div className="flex flex-wrap items-center gap-2 text-[11px]">
               {/* Scope */}
-              <div className={`inline-flex items-center p-0.5 rounded-xl border ${
+              <div className={`flex flex-wrap sm:inline-flex items-center p-0.5 rounded-xl border gap-0.5 ${
                 darkMode ? 'bg-[#0E1711] border-[#1F3325]' : 'bg-slate-100 border-slate-200'
               }`}>
                 <button
@@ -642,7 +642,7 @@ export const DogarProductEditView: React.FC = () => {
 
               {/* Base Mode (Only shown when Buying Costs are visible) */}
               {canSeeBuyingCosts && (
-                <div className={`inline-flex items-center p-0.5 rounded-xl border ${
+                <div className={`flex flex-wrap sm:inline-flex items-center p-0.5 rounded-xl border gap-0.5 ${
                   darkMode ? 'bg-[#0E1711] border-[#1F3325]' : 'bg-slate-100 border-slate-200'
                 }`}>
                   <button
@@ -671,7 +671,7 @@ export const DogarProductEditView: React.FC = () => {
               )}
 
               {/* Rounding */}
-              <div className={`inline-flex items-center p-0.5 rounded-xl border ${
+              <div className={`flex flex-wrap sm:inline-flex items-center p-0.5 rounded-xl border gap-0.5 ${
                 darkMode ? 'bg-[#0E1711] border-[#1F3325]' : 'bg-slate-100 border-slate-200'
               }`}>
                 <button
@@ -701,7 +701,7 @@ export const DogarProductEditView: React.FC = () => {
 
             {/* 1-Click Preset Percentage Buttons + Custom % Input */}
             <div className="flex flex-col lg:flex-row lg:items-center gap-2.5">
-              <div className="grid grid-cols-4 sm:flex sm:flex-wrap items-center gap-1.5 flex-1">
+              <div className="grid grid-cols-3 min-[380px]:grid-cols-4 sm:flex sm:flex-wrap items-center gap-1.5 flex-1">
                 {[-10, -5, 10, 15, 20, 25, 30, 40, 50].map(pct => {
                   const isActivePct = appliedBulkPercent === pct;
                   const isNegative = pct < 0;
@@ -710,7 +710,7 @@ export const DogarProductEditView: React.FC = () => {
                       key={pct}
                       type="button"
                       onClick={() => handleApplyBulkPercentage(pct)}
-                      className={`px-3 min-h-[38px] rounded-xl border text-xs font-black tabular-nums transition-all cursor-pointer active:scale-[0.97] ${
+                      className={`px-2 sm:px-3 min-h-[38px] rounded-xl border text-xs font-black tabular-nums transition-all cursor-pointer active:scale-[0.97] ${
                         isActivePct
                           ? 'bg-[#22C55E] border-[#22C55E] text-slate-950 shadow-xs'
                           : isNegative
@@ -739,16 +739,16 @@ export const DogarProductEditView: React.FC = () => {
                   }
                   handleApplyBulkPercentage(parsed);
                 }}
-                className="flex items-center gap-1.5 shrink-0"
+                className="flex items-center gap-1.5 shrink-0 w-full sm:w-auto"
               >
-                <div className="relative">
+                <div className="relative flex-1 sm:flex-none">
                   <input
                     type="number"
                     step="0.5"
                     placeholder="Custom %"
                     value={customPercentInput}
                     onChange={(e) => setCustomPercentInput(e.target.value)}
-                    className={`w-28 pl-3 pr-7 min-h-[38px] rounded-xl border font-mono font-bold text-base sm:text-xs tabular-nums focus:outline-none focus:border-[#22C55E] ${
+                    className={`w-full sm:w-28 pl-3 pr-7 min-h-[38px] rounded-xl border font-mono font-bold text-base sm:text-xs tabular-nums focus:outline-none focus:border-[#22C55E] ${
                       darkMode ? 'bg-[#0E1711] border-[#223528] text-white placeholder-slate-500' : 'bg-slate-50 border-slate-300 text-slate-900'
                     }`}
                   />
@@ -756,7 +756,7 @@ export const DogarProductEditView: React.FC = () => {
                 </div>
                 <button
                   type="submit"
-                  className={`px-3.5 min-h-[38px] rounded-xl border text-xs font-bold cursor-pointer transition-colors ${
+                  className={`px-3.5 min-h-[38px] rounded-xl border text-xs font-bold cursor-pointer transition-colors shrink-0 ${
                     darkMode
                       ? 'bg-[#1A2B20] border-[#284030] text-white hover:bg-[#223829]'
                       : 'bg-slate-900 border-slate-900 text-white hover:bg-slate-800'
@@ -780,7 +780,7 @@ export const DogarProductEditView: React.FC = () => {
                     {appliedBulkPercent !== null && ` (${appliedBulkPercent > 0 ? `+${appliedBulkPercent}%` : `${appliedBulkPercent}%`})`}
                   </div>
                   {stagedPreviewSample && draftRates[stagedPreviewSample.id] && (
-                    <div className="text-[11px] text-slate-600 dark:text-slate-300 truncate tabular-nums">
+                    <div className="text-[11px] text-slate-600 dark:text-slate-300 break-words sm:truncate tabular-nums">
                       Example: <strong>{stagedPreviewSample.name}</strong> Rs. {stagedPreviewSample.sellingPrice} →{' '}
                       <strong className="text-[#16834A] dark:text-[#22C55E]">
                         Rs. {draftRates[stagedPreviewSample.id].sellingPrice}
@@ -1257,7 +1257,7 @@ export const DogarProductEditView: React.FC = () => {
 
                   <div className="flex-1">
                     <label className={`
-                      inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-[11px] font-semibold cursor-pointer transition-all
+                      inline-flex items-center gap-1.5 px-3.5 min-h-[40px] py-2 rounded-xl border text-xs sm:text-[11px] font-semibold cursor-pointer transition-all
                       ${darkMode ? 'bg-[#18261D] border-[#273B2C] hover:bg-[#203327]' : 'bg-slate-100 border-slate-200 hover:bg-slate-200'}
                     `}>
                       <Upload size={13} />
@@ -1401,7 +1401,7 @@ export const DogarProductEditView: React.FC = () => {
                 placeholder="New Category (e.g. Fresh Meat)..."
                 value={newCategoryName}
                 onChange={(e) => setNewCategoryName(e.target.value)}
-                className={`flex-1 px-3 py-2 min-h-[42px] rounded-xl border text-base sm:text-xs focus:outline-none focus:border-[#22C55E] ${
+                className={`flex-1 min-w-0 px-3 py-2 min-h-[42px] rounded-xl border text-base sm:text-xs focus:outline-none focus:border-[#22C55E] ${
                   darkMode ? 'bg-[#142018] border-[#223327] text-white placeholder-slate-500' : 'bg-slate-50 border-slate-300'
                 }`}
               />

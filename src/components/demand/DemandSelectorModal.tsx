@@ -599,10 +599,10 @@ export const DemandSelectorModal: React.FC<DemandSelectorModalProps> = ({
         </div>
 
         {/* Sticky Summary Footer */}
-        <div className={`px-4 sm:px-6 py-3.5 border-t flex flex-col sm:flex-row sm:items-center justify-between gap-3 shrink-0 ${
+        <div className={`px-4 sm:px-6 py-3 sm:py-3.5 pb-safe border-t flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3 shrink-0 ${
           darkMode ? 'bg-[#121D16] border-[#1F3427]' : 'bg-slate-50 border-slate-200'
         }`}>
-          <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-xs">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
             <div>
               <span className="text-slate-400">Vegetables: </span>
               <strong className={`font-black tabular-nums ${darkMode ? 'text-white' : 'text-slate-900'}`}>
@@ -622,11 +622,11 @@ export const DemandSelectorModal: React.FC<DemandSelectorModalProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center justify-end gap-2 shrink-0">
+          <div className="flex items-center justify-end gap-2 w-full sm:w-auto shrink-0">
             <button
               type="button"
               onClick={onClose}
-              className={`px-4 min-h-[40px] rounded-xl border text-xs font-bold cursor-pointer transition-all ${
+              className={`px-4 min-h-[42px] rounded-xl border text-xs font-bold cursor-pointer transition-all shrink-0 ${
                 darkMode
                   ? 'border-[#253B2E] bg-[#16241C] text-slate-300 hover:bg-[#1D2F24]'
                   : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-100'
@@ -637,9 +637,9 @@ export const DemandSelectorModal: React.FC<DemandSelectorModalProps> = ({
             <button
               type="button"
               onClick={handleGenerateSheet}
-              className="px-4 sm:px-5 min-h-[40px] rounded-xl bg-[#22C55E] hover:bg-[#16A34A] text-[#051209] font-black text-xs cursor-pointer transition-all shadow-sm tabular-nums whitespace-nowrap"
+              className="flex-1 sm:flex-initial px-3 sm:px-5 min-h-[42px] rounded-xl bg-[#22C55E] hover:bg-[#16A34A] text-[#051209] font-black text-xs cursor-pointer transition-all shadow-sm tabular-nums text-center leading-tight"
             >
-              Generate Mandi Order Sheet ({summary.selectedCount} Items, {summary.totalPacks} Packs)
+              Generate Sheet ({summary.selectedCount} Items · {summary.totalPacks} Packs)
             </button>
           </div>
         </div>

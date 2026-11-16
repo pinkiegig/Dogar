@@ -86,7 +86,7 @@ export const CatalogueStorefront: React.FC<CatalogueStorefrontProps> = () => {
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search vegetables (Aloo, Tamatar, Pyaz)..."
-              className={`w-full min-h-[42px] pl-10 pr-9 py-2 rounded-xl border text-sm sm:text-xs focus:outline-none focus:border-[#22C55E] transition-colors ${
+              className={`w-full min-h-[42px] pl-10 pr-9 py-2 rounded-xl border text-base sm:text-xs focus:outline-none focus:border-[#22C55E] transition-colors ${
                 darkMode
                   ? 'bg-[#131F17] border-[#223528] text-white placeholder-slate-500'
                   : 'bg-white border-slate-200 text-slate-900 placeholder-slate-400 shadow-2xs'

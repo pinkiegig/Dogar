@@ -307,15 +307,15 @@ export const DemandListView: React.FC = () => {
           )}
         </div>
 
-        <div className="flex flex-wrap items-center justify-between md:justify-end gap-2 shrink-0">
-          <div className="flex items-center gap-2">
-            <span className="text-xs font-bold text-slate-400 flex items-center gap-1 whitespace-nowrap">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between md:justify-end gap-2 shrink-0">
+          <div className="flex items-center justify-between sm:justify-start gap-2">
+            <span className="text-xs font-bold text-slate-400 flex items-center gap-1 whitespace-nowrap shrink-0">
               <ArrowUpDown size={13} /> Sort by:
             </span>
             <select
               value={sortBy}
               onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
-              className={`px-3 py-2 min-h-[40px] rounded-xl border text-xs font-bold focus:outline-none focus:border-[#22C55E] cursor-pointer ${
+              className={`flex-1 sm:flex-initial px-3 py-2 min-h-[40px] rounded-xl border text-xs font-bold focus:outline-none focus:border-[#22C55E] cursor-pointer ${
                 darkMode
                   ? 'bg-[#0A110D] border-[#203327] text-white'
                   : 'bg-slate-50 border-slate-200 text-slate-800'
@@ -332,7 +332,7 @@ export const DemandListView: React.FC = () => {
             type="button"
             disabled={isDownloading}
             onClick={handleDownloadDemandImage}
-            className="inline-flex items-center justify-center gap-2 px-4 min-h-[40px] rounded-xl bg-[#22C55E] hover:bg-[#16A34A] disabled:opacity-60 text-[#051209] font-black text-xs cursor-pointer transition-all whitespace-nowrap shadow-xs"
+            className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 min-h-[42px] sm:min-h-[40px] rounded-xl bg-[#22C55E] hover:bg-[#16A34A] disabled:opacity-60 text-[#051209] font-black text-xs cursor-pointer transition-all whitespace-nowrap shadow-xs"
           >
             {isDownloading ? (
               <Loader2 size={15} className="animate-spin shrink-0" />
@@ -382,120 +382,221 @@ export const DemandListView: React.FC = () => {
             </button>
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse">
-              <thead>
-                <tr className={`border-b text-[11px] font-black uppercase tracking-wider ${
-                  darkMode ? 'bg-[#0D1510] border-[#1F3125] text-slate-400' : 'bg-slate-50 border-slate-200 text-slate-500'
-                }`}>
-                  <th className="py-3.5 px-3 sm:px-4 w-12">SR.</th>
-                  <th className="py-3.5 px-3 sm:px-4 min-w-[165px]">VEGETABLE</th>
-                  <th className="py-3.5 px-3 sm:px-4 w-24 sm:w-28">PHOTO</th>
-                  <th className="py-3.5 px-3 sm:px-4 min-w-[230px]">
-                    SEPARATE PACKING (علیحدہ پیکنگ)
-                  </th>
-                  <th className="py-3.5 px-3 sm:px-4 text-right whitespace-nowrap">
-                    FINAL TOTAL (کل وزن)
-                  </th>
-                  <th className="py-3.5 px-3 sm:px-4 text-right whitespace-nowrap">
-                    ACTION
-                  </th>
-                </tr>
-              </thead>
-              <tbody className={`divide-y ${darkMode ? 'divide-[#1B2B20]' : 'divide-slate-100'}`}>
-                {visibleItems.map((item, idx) => (
-                  <tr
-                    key={item.id}
-                    className={`transition-colors ${
-                      darkMode ? 'hover:bg-[#16231B]' : 'hover:bg-slate-50/80'
-                    }`}
-                  >
-                    <td className="py-3.5 px-3 sm:px-4 text-xs font-bold text-slate-400 tabular-nums align-middle">
-                      {idx + 1}
-                    </td>
+          <>
+            {/* Mobile Stacked Cards (Zero horizontal scrolling on 320px–639px screens) */}
+            <div className={`sm:hidden divide-y ${darkMode ? 'divide-[#1B2B20]' : 'divide-slate-200'}`}>
+              {visibleItems.map((item, idx) => (
+                <div key={item.id} className="p-3.5 space-y-3">
+                  <div className="flex items-start gap-3">
+                    {/* Prominent Large Photo */}
+                    <div className={`relative w-20 h-20 rounded-2xl overflow-hidden border-2 shrink-0 shadow-sm ${
+                      darkMode ? 'border-[#2E4D3A] bg-[#0B120E]' : 'border-emerald-200 bg-white'
+                    }`}>
+                      <img
+                        src={getProductImageUrl(item.image)}
+                        alt={item.name}
+                        onError={handleImageFallback}
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-cover"
+                      />
+                      <span className="absolute top-1 left-1 px-1.5 py-0.5 rounded-md bg-black/75 text-white text-[10px] font-black tabular-nums leading-none">
+                        #{idx + 1}
+                      </span>
+                    </div>
 
-                    <td className="py-3.5 px-3 sm:px-4 align-middle">
-                      <div className="flex flex-wrap items-baseline gap-1.5">
-                        <span className="text-sm font-black">{item.name}</span>
+                    {/* Vegetable Name + Urdu + Note + Total */}
+                    <div className="flex-1 min-w-0 flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="text-sm font-black leading-snug break-words">
+                          {item.name}
+                        </div>
                         {item.urduName && (
-                          <span className="text-xs font-bold text-[#22C55E]">
+                          <div className="text-sm font-bold text-[#22C55E] leading-snug">
                             {item.urduName}
-                          </span>
+                          </div>
+                        )}
+                        <div className="text-[11px] font-semibold text-emerald-500/80 mt-0.5">
+                          {item.category}
+                        </div>
+                        {item.note && (
+                          <div className="text-[11px] italic text-slate-400 mt-0.5 break-words">
+                            {item.note}
+                          </div>
                         )}
                       </div>
-                      <div className="text-[11px] font-semibold text-emerald-500/80">
-                        {item.category}
-                      </div>
-                      {item.note && (
-                        <div className="text-[11px] italic text-slate-400 mt-0.5">
-                          {item.note}
+
+                      <div className="text-right shrink-0">
+                        <div className="text-[10px] font-bold uppercase text-slate-400">
+                          Total
                         </div>
-                      )}
-                    </td>
-
-                    <td className="py-3.5 px-3 sm:px-4 align-middle">
-                      <div className={`w-20 h-20 sm:w-24 sm:h-24 rounded-2xl overflow-hidden border-2 shrink-0 shadow-md ${
-                        darkMode ? 'border-[#2E4D3A] bg-[#0B120E]' : 'border-emerald-200 bg-white'
-                      }`}>
-                        <img
-                          src={getProductImageUrl(item.image)}
-                          alt={item.name}
-                          onError={handleImageFallback}
-                          referrerPolicy="no-referrer"
-                          className="w-full h-full object-cover"
-                        />
+                        <div className="text-lg font-black tabular-nums text-[#22C55E] leading-tight whitespace-nowrap">
+                          {formatPackNum(item.totalQty)} {item.unitType}
+                        </div>
                       </div>
-                    </td>
+                    </div>
+                  </div>
 
-                    <td className="py-3.5 px-3 sm:px-4 align-middle">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        {(item.packs || []).map((packVal, pIdx) => (
-                          <span
-                            key={`${item.id}-pack-${pIdx}`}
-                            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full border text-xs font-bold tabular-nums ${
-                              darkMode
-                                ? 'bg-[#0C1410] border-[#263C2E] text-slate-200'
-                                : 'bg-slate-100 border-slate-200 text-slate-800'
-                            }`}
-                          >
-                            <span>
-                              {formatPackNum(packVal)} {item.unitType}
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() => handleRemoveSinglePack(item.id, pIdx)}
-                              className="text-slate-400 hover:text-rose-400 cursor-pointer ml-0.5"
-                              title="Remove pack"
-                              aria-label="Remove pack"
-                            >
-                              <X size={11} />
-                            </button>
+                  {/* Separate Packing Chips */}
+                  <div className="space-y-1.5">
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                      Separate Packing (علیحدہ پیکنگ)
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {(item.packs || []).map((packVal, pIdx) => (
+                        <span
+                          key={`${item.id}-m-pack-${pIdx}`}
+                          className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full border text-xs font-bold tabular-nums ${
+                            darkMode
+                              ? 'bg-[#0C1410] border-[#263C2E] text-slate-200'
+                              : 'bg-slate-100 border-slate-200 text-slate-800'
+                          }`}
+                        >
+                          <span>
+                            {formatPackNum(packVal)} {item.unitType}
                           </span>
-                        ))}
-                      </div>
-                    </td>
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveSinglePack(item.id, pIdx)}
+                            className="text-slate-400 hover:text-rose-400 cursor-pointer ml-0.5"
+                            title="Remove pack"
+                            aria-label="Remove pack"
+                          >
+                            <X size={11} />
+                          </button>
+                        </span>
+                      ))}
+                    </div>
+                  </div>
 
-                    <td className="py-3.5 px-3 sm:px-4 text-right align-middle whitespace-nowrap">
-                      <span className="text-base sm:text-lg font-black tabular-nums text-[#22C55E]">
-                        {formatPackNum(item.totalQty)} {item.unitType}
-                      </span>
-                    </td>
+                  {/* Action Button */}
+                  <button
+                    type="button"
+                    onClick={() => openQuickQtyEditor(item)}
+                    className="w-full min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white font-bold text-xs cursor-pointer transition-all"
+                  >
+                    <Plus size={14} />
+                    <span>Add / Edit Qty</span>
+                  </button>
+                </div>
+              ))}
+            </div>
 
-                    <td className="py-3.5 px-3 sm:px-4 text-right align-middle whitespace-nowrap">
-                      <button
-                        type="button"
-                        onClick={() => openQuickQtyEditor(item)}
-                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#16A34A] hover:bg-[#15803D] text-white font-bold text-xs cursor-pointer transition-all whitespace-nowrap"
-                      >
-                        <Plus size={12} />
-                        <span>Add Qty</span>
-                      </button>
-                    </td>
+            {/* Tablet & Desktop Full Table (640px+) */}
+            <div className="hidden sm:block overflow-x-auto">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className={`border-b text-[11px] font-black uppercase tracking-wider ${
+                    darkMode ? 'bg-[#0D1510] border-[#1F3125] text-slate-400' : 'bg-slate-50 border-slate-200 text-slate-500'
+                  }`}>
+                    <th className="py-3.5 px-3 sm:px-4 w-12">SR.</th>
+                    <th className="py-3.5 px-3 sm:px-4 min-w-[165px]">VEGETABLE</th>
+                    <th className="py-3.5 px-3 sm:px-4 w-24 sm:w-28">PHOTO</th>
+                    <th className="py-3.5 px-3 sm:px-4 min-w-[230px]">
+                      SEPARATE PACKING (علیحدہ پیکنگ)
+                    </th>
+                    <th className="py-3.5 px-3 sm:px-4 text-right whitespace-nowrap">
+                      FINAL TOTAL (کل وزن)
+                    </th>
+                    <th className="py-3.5 px-3 sm:px-4 text-right whitespace-nowrap">
+                      ACTION
+                    </th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody className={`divide-y ${darkMode ? 'divide-[#1B2B20]' : 'divide-slate-100'}`}>
+                  {visibleItems.map((item, idx) => (
+                    <tr
+                      key={item.id}
+                      className={`transition-colors ${
+                        darkMode ? 'hover:bg-[#16231B]' : 'hover:bg-slate-50/80'
+                      }`}
+                    >
+                      <td className="py-3.5 px-3 sm:px-4 text-xs font-bold text-slate-400 tabular-nums align-middle">
+                        {idx + 1}
+                      </td>
+
+                      <td className="py-3.5 px-3 sm:px-4 align-middle">
+                        <div className="flex flex-wrap items-baseline gap-1.5">
+                          <span className="text-sm font-black">{item.name}</span>
+                          {item.urduName && (
+                            <span className="text-xs font-bold text-[#22C55E]">
+                              {item.urduName}
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-[11px] font-semibold text-emerald-500/80">
+                          {item.category}
+                        </div>
+                        {item.note && (
+                          <div className="text-[11px] italic text-slate-400 mt-0.5">
+                            {item.note}
+                          </div>
+                        )}
+                      </td>
+
+                      <td className="py-3.5 px-3 sm:px-4 align-middle">
+                        <div className={`w-20 h-20 sm:w-24 sm:h-24 rounded-2xl overflow-hidden border-2 shrink-0 shadow-md ${
+                          darkMode ? 'border-[#2E4D3A] bg-[#0B120E]' : 'border-emerald-200 bg-white'
+                        }`}>
+                          <img
+                            src={getProductImageUrl(item.image)}
+                            alt={item.name}
+                            onError={handleImageFallback}
+                            referrerPolicy="no-referrer"
+                            className="w-full h-full object-cover"
+                          />
+                        </div>
+                      </td>
+
+                      <td className="py-3.5 px-3 sm:px-4 align-middle">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {(item.packs || []).map((packVal, pIdx) => (
+                            <span
+                              key={`${item.id}-pack-${pIdx}`}
+                              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full border text-xs font-bold tabular-nums ${
+                                darkMode
+                                  ? 'bg-[#0C1410] border-[#263C2E] text-slate-200'
+                                  : 'bg-slate-100 border-slate-200 text-slate-800'
+                              }`}
+                            >
+                              <span>
+                                {formatPackNum(packVal)} {item.unitType}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => handleRemoveSinglePack(item.id, pIdx)}
+                                className="text-slate-400 hover:text-rose-400 cursor-pointer ml-0.5"
+                                title="Remove pack"
+                                aria-label="Remove pack"
+                              >
+                                <X size={11} />
+                              </button>
+                            </span>
+                          ))}
+                        </div>
+                      </td>
+
+                      <td className="py-3.5 px-3 sm:px-4 text-right align-middle whitespace-nowrap">
+                        <span className="text-base sm:text-lg font-black tabular-nums text-[#22C55E]">
+                          {formatPackNum(item.totalQty)} {item.unitType}
+                        </span>
+                      </td>
+
+                      <td className="py-3.5 px-3 sm:px-4 text-right align-middle whitespace-nowrap">
+                        <button
+                          type="button"
+                          onClick={() => openQuickQtyEditor(item)}
+                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#16A34A] hover:bg-[#15803D] text-white font-bold text-xs cursor-pointer transition-all whitespace-nowrap"
+                        >
+                          <Plus size={12} />
+                          <span>Add Qty</span>
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
         )}
       </div>
 
@@ -513,13 +614,13 @@ export const DemandListView: React.FC = () => {
       {/* Quick + Add Qty / Edit Packs Modal */}
       {editingQtyItem && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-xs"
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/75 backdrop-blur-xs"
           onClick={() => setEditingQtyItem(null)}
         >
           <form
             onSubmit={handleSaveQuickQtyEditor}
             onClick={(e) => e.stopPropagation()}
-            className={`w-full max-w-md rounded-2xl border p-5 space-y-4 shadow-2xl ${
+            className={`w-full max-w-md rounded-t-3xl sm:rounded-2xl border p-5 pb-safe space-y-4 shadow-2xl ${
               darkMode ? 'bg-[#121D16] border-[#23392B] text-white' : 'bg-white border-slate-200 text-slate-900'
             }`}
           >

@@ -1426,7 +1426,7 @@ export const DogarAdminPanel: React.FC = () => {
                   Total Revenue Today
                 </div>
                 <div className="mt-2 min-w-0">
-                  <div className="text-xl sm:text-2xl xl:text-[26px] font-black tracking-tight text-[#16A34A] dark:text-[#22C55E] tabular-nums truncate">
+                  <div className="text-lg min-[400px]:text-xl sm:text-2xl xl:text-[26px] font-black tracking-tight text-[#16A34A] dark:text-[#22C55E] tabular-nums break-words">
                     {formatPKR(today.revenue)}
                   </div>
                   {canViewProfitReports ? (
@@ -1549,7 +1549,7 @@ export const DogarAdminPanel: React.FC = () => {
                 </div>
               </div>
               <div className="min-w-0">
-                <div className="text-base min-[400px]:text-lg sm:text-2xl font-black tracking-tight text-slate-900 dark:text-white tabular-nums truncate">
+                <div className="text-base min-[400px]:text-lg sm:text-2xl font-black tracking-tight text-slate-900 dark:text-white tabular-nums break-words">
                   {formatPKR(metrics.revenue)}
                 </div>
                 <div className="mt-2 pt-2 border-t border-slate-100 dark:border-white/10 flex items-center justify-between gap-1.5 flex-wrap">
@@ -1607,7 +1607,7 @@ export const DogarAdminPanel: React.FC = () => {
                 </div>
               </div>
               <div className="min-w-0">
-                <div className="text-base min-[400px]:text-lg sm:text-2xl font-black tracking-tight text-[#16834A] dark:text-[#22C55E] tabular-nums truncate">
+                <div className="text-base min-[400px]:text-lg sm:text-2xl font-black tracking-tight text-[#16834A] dark:text-[#22C55E] tabular-nums break-words">
                   {formatPKR(metrics.revenue)}
                 </div>
                 <div className="text-[11px] font-semibold mt-1.5 text-slate-500 dark:text-slate-400 tabular-nums">
@@ -1675,7 +1675,7 @@ export const DogarAdminPanel: React.FC = () => {
               <Wallet size={18} />
             </div>
             <div className="min-w-0">
-              <div className="text-xs sm:text-sm font-black truncate">
+              <div className="text-xs sm:text-sm font-black">
                 Business Expenses (Deducted from Net Profit)
               </div>
               <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-slate-500 dark:text-slate-400 tabular-nums mt-0.5">
@@ -2475,8 +2475,8 @@ export const DogarAdminPanel: React.FC = () => {
                               <div className="text-[11px] text-slate-300">
                                 Staff: <strong className="text-white">{dev.requestedByName || 'Staff'}</strong> ({dev.requestedByPhone || 'No phone'})
                               </div>
-                              <div className="text-[10px] text-slate-400">
-                                Platform: {dev.browserInfo || 'Web Browser'} · ID: <span className="font-mono">{dev.id}</span>
+                              <div className="text-[10px] text-slate-400 break-words">
+                                Platform: {dev.browserInfo || 'Web Browser'} · ID: <span className="font-mono break-all">{dev.id}</span>
                               </div>
                               {dev.requestedAt && (
                                 <div className="text-[10px] text-slate-400">
@@ -2572,22 +2572,22 @@ export const DogarAdminPanel: React.FC = () => {
 
                             <div className="min-w-0 flex-1">
                               {isEditingName ? (
-                                <div className="flex items-center gap-1.5 mb-1">
+                                <div className="flex items-center gap-1.5 mb-1 min-w-0">
                                   <input
                                     type="text"
                                     value={draftName}
                                     onChange={(e) => setDeviceDraftNames(prev => ({ ...prev, [dev.id]: e.target.value }))}
-                                    className="px-2 py-1 rounded-lg border border-emerald-500/40 bg-[#0E1611] text-white text-xs w-44 focus:outline-none"
+                                    className="px-2.5 py-1.5 min-h-[38px] rounded-lg border border-emerald-500/40 bg-[#0E1611] text-white text-base sm:text-xs flex-1 min-w-0 max-w-[200px] focus:outline-none"
                                   />
                                   <button
                                     onClick={async () => {
                                       await renameStaffDevice(dev.id, draftName);
                                       setEditingDeviceId(null);
                                     }}
-                                    className="p-1 rounded-lg bg-emerald-500/20 text-emerald-400 hover:bg-emerald-500/30 cursor-pointer"
+                                    className="w-[38px] h-[38px] rounded-lg bg-emerald-500/20 text-emerald-400 hover:bg-emerald-500/30 cursor-pointer flex items-center justify-center shrink-0"
                                     title="Save Name"
                                   >
-                                    <Check size={13} />
+                                    <Check size={14} />
                                   </button>
                                 </div>
                               ) : (
@@ -2618,8 +2618,8 @@ export const DogarAdminPanel: React.FC = () => {
                                 {dev.requestedByName ? ` · Staff: ${dev.requestedByName}` : ''}
                               </div>
 
-                              <div className="text-[10px] text-slate-500 mt-0.5">
-                                ID: <span className="font-mono">{dev.id}</span> · Last Used: {dev.lastUsedAt ? new Date(dev.lastUsedAt).toLocaleDateString('en-PK') : 'N/A'}
+                              <div className="text-[10px] text-slate-500 mt-0.5 break-words">
+                                ID: <span className="font-mono break-all">{dev.id}</span> · Last Used: {dev.lastUsedAt ? new Date(dev.lastUsedAt).toLocaleDateString('en-PK') : 'N/A'}
                               </div>
                             </div>
                           </div>
@@ -2872,7 +2872,7 @@ export const DogarAdminPanel: React.FC = () => {
                                   {active ? 'Active' : 'Disabled'}
                                 </span>
                               </div>
-                              <div className="text-[11px] text-slate-400 font-mono">
+                              <div className="text-[11px] text-slate-400 font-mono break-all">
                                 Mobile: {staff.phone} · Password: {staff.password}
                               </div>
                               <div className="text-[11px] text-amber-400 font-semibold">

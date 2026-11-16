@@ -704,9 +704,10 @@ export const CartCheckoutModal: React.FC<CartCheckoutModalProps> = ({
                           <span className="text-[11px] font-semibold opacity-80">Amount (Rs.):</span>
                           <input
                             type="number"
+                            inputMode="numeric"
                             value={customDeliveryFee}
                             onChange={(e) => setCustomDeliveryFee(Math.max(0, Number(e.target.value)))}
-                            className={`w-28 px-3 py-1 rounded-lg border font-mono font-bold text-xs focus:outline-none focus:border-[#22C55E] ${
+                            className={`w-28 px-3 py-1.5 min-h-[38px] rounded-lg border font-mono font-bold text-base sm:text-xs focus:outline-none focus:border-[#22C55E] ${
                               darkMode ? 'bg-[#101813] border-[#223327]' : 'bg-white border-slate-300'
                             }`}
                           />
@@ -748,9 +749,9 @@ export const CartCheckoutModal: React.FC<CartCheckoutModalProps> = ({
 
             {/* Delivery Note in details step */}
             {step === 'details' && (
-              <div className="text-[11px] text-slate-400 flex items-center justify-between">
-                <span>Delivery Fee:</span>
-                <span className="font-bold text-slate-200">
+              <div className="text-[11px] text-slate-400 flex items-center justify-between gap-2">
+                <span className="shrink-0">Delivery Fee:</span>
+                <span className={`font-bold text-right ${darkMode ? 'text-slate-200' : 'text-slate-700'}`}>
                   {deliveryOption === 'shop_adds' ? `Rs. ${customDeliveryFee}` : 'Rider collects directly (Rs. 0 on bill)'}
                 </span>
               </div>

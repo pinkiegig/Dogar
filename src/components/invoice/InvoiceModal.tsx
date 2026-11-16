@@ -145,7 +145,7 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({ order, onClose }) =>
         <div className="flex-1 overflow-y-auto p-1 pb-2">
           <div
             id="printable-receipt"
-            className="mx-auto bg-white max-w-xl p-5 sm:p-7 pb-5 text-xs text-slate-800 border border-slate-200 rounded-2xl shadow-sm transition-all"
+            className="mx-auto bg-white max-w-xl p-3.5 sm:p-7 pb-5 text-xs text-slate-800 border border-slate-200 rounded-2xl shadow-sm transition-all"
           >
             {/* Header: Logo & Brand */}
             <div className="text-center pb-4 border-b border-dashed border-slate-300">
@@ -165,35 +165,35 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({ order, onClose }) =>
 
             {/* Order & Customer Metadata */}
             <div className="py-3 border-b border-dashed border-slate-300 space-y-1">
-              <div className="flex justify-between">
-                <span className="text-slate-500">Order ID:</span>
-                <span className="font-extrabold text-slate-900">{order.id}</span>
+              <div className="flex justify-between gap-3">
+                <span className="text-slate-500 shrink-0">Order ID:</span>
+                <span className="font-extrabold text-slate-900 text-right break-all">{order.id}</span>
               </div>
-              <div className="flex justify-between">
-                <span className="text-slate-500">Date & Time:</span>
-                <span className="tabular-nums">
+              <div className="flex justify-between gap-3">
+                <span className="text-slate-500 shrink-0">Date &amp; Time:</span>
+                <span className="tabular-nums text-right">
                   {new Date(order.orderDate).toLocaleString('en-PK', { timeZone: 'Asia/Karachi' })}
                 </span>
               </div>
-              <div className="flex justify-between">
-                <span className="text-slate-500">Customer:</span>
-                <span className="font-bold text-slate-800">{order.customerName}</span>
+              <div className="flex justify-between gap-3">
+                <span className="text-slate-500 shrink-0">Customer:</span>
+                <span className="font-bold text-slate-800 text-right break-words min-w-0">{order.customerName}</span>
               </div>
-              <div className="flex justify-between">
-                <span className="text-slate-500">Contact:</span>
-                <span className="font-mono">{order.customerPhone}</span>
+              <div className="flex justify-between gap-3">
+                <span className="text-slate-500 shrink-0">Contact:</span>
+                <span className="font-mono text-right">{order.customerPhone}</span>
               </div>
-              <div className="flex justify-between">
-                <span className="text-slate-500">Area:</span>
-                <span className="font-medium text-slate-800">{order.deliveryArea}</span>
+              <div className="flex justify-between gap-3">
+                <span className="text-slate-500 shrink-0">Area:</span>
+                <span className="font-medium text-slate-800 text-right break-words min-w-0">{order.deliveryArea}</span>
               </div>
-              <div className="flex justify-between gap-2 text-[10px] text-slate-500 pt-0.5">
-                <span>Address:</span>
-                <span className="font-medium text-slate-700 text-right">{order.deliveryAddress}</span>
+              <div className="flex justify-between gap-3 text-[10px] text-slate-500 pt-0.5">
+                <span className="shrink-0">Address:</span>
+                <span className="font-medium text-slate-700 text-right break-words min-w-0">{order.deliveryAddress}</span>
               </div>
-              <div className="flex justify-between text-[10px] text-slate-500 pt-0.5">
-                <span>Dispatch Slot:</span>
-                <span className="font-semibold text-[#16834A]">{order.deliverySlot}</span>
+              <div className="flex justify-between gap-3 text-[10px] text-slate-500 pt-0.5">
+                <span className="shrink-0">Dispatch Slot:</span>
+                <span className="font-semibold text-[#16834A] text-right">{order.deliverySlot}</span>
               </div>
             </div>
 
@@ -255,15 +255,15 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({ order, onClose }) =>
 
             {/* Payment & Status */}
             <div className="py-3 border-b border-dashed border-slate-300 text-[11px] space-y-1 bg-slate-50/80 p-3 rounded-xl my-2">
-              <div className="flex justify-between">
-                <span className="font-semibold text-slate-600">Payment Status:</span>
-                <span className={`font-bold ${order.paymentStatus === 'Paid' ? 'text-[#16834A]' : 'text-amber-700'}`}>
+              <div className="flex justify-between gap-2">
+                <span className="font-semibold text-slate-600 shrink-0">Payment Status:</span>
+                <span className={`font-bold text-right ${order.paymentStatus === 'Paid' ? 'text-[#16834A]' : 'text-amber-700'}`}>
                   {order.paymentStatus}
                 </span>
               </div>
-              <div className="flex justify-between">
-                <span className="font-semibold text-slate-600">Vegetable Payment Method:</span>
-                <span className="font-medium text-slate-800">{order.paymentMethod}</span>
+              <div className="flex justify-between gap-2">
+                <span className="font-semibold text-slate-600 shrink-0">Vegetable Payment Method:</span>
+                <span className="font-medium text-slate-800 text-right">{order.paymentMethod}</span>
               </div>
               <div className="pt-2 text-[10px] text-slate-600 border-t border-slate-200/60 mt-1">
                 <p className="font-bold text-[#16834A]">Dogar Sabzi Post-Delivery Policy:</p>

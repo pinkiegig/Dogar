@@ -413,24 +413,24 @@ export const AdminBulkPricingModule: React.FC<AdminBulkPricingModuleProps> = ({
           {/* Step 2: Calculation Base, Category Scope, Rounding */}
           <div className="flex flex-wrap items-center gap-2.5 pt-2 border-t border-slate-200/70 dark:border-white/10 text-[11px]">
             {/* Calculation Base */}
-            <div className={`inline-flex items-center p-0.5 rounded-xl border ${
+            <div className={`w-full sm:w-auto flex flex-wrap sm:inline-flex items-center p-0.5 rounded-xl border gap-0.5 ${
               darkMode ? 'bg-[#121B15] border-[#223328]' : 'bg-white border-slate-200'
             }`}>
               <button
                 type="button"
                 onClick={() => setBaseMode('selling')}
-                className={`px-2.5 py-1.5 rounded-lg font-bold cursor-pointer transition-all ${
+                className={`flex-1 sm:flex-initial px-2.5 py-1.5 rounded-lg font-bold cursor-pointer transition-all text-center ${
                   baseMode === 'selling'
                     ? 'bg-[#22C55E] text-[#051209] font-black'
                     : 'text-slate-500 dark:text-slate-400'
                 }`}
               >
-                Increase Current Selling Price
+                Increase Selling Price
               </button>
               <button
                 type="button"
                 onClick={() => setBaseMode('buying')}
-                className={`px-2.5 py-1.5 rounded-lg font-bold cursor-pointer transition-all ${
+                className={`flex-1 sm:flex-initial px-2.5 py-1.5 rounded-lg font-bold cursor-pointer transition-all text-center ${
                   baseMode === 'buying'
                     ? 'bg-[#22C55E] text-[#051209] font-black'
                     : 'text-slate-500 dark:text-slate-400'
@@ -441,12 +441,12 @@ export const AdminBulkPricingModule: React.FC<AdminBulkPricingModuleProps> = ({
             </div>
 
             {/* Category Scope */}
-            <div className="flex items-center gap-1.5">
-              <Tag size={13} className="text-[#22C55E]" />
+            <div className="flex items-center gap-1.5 w-full sm:w-auto">
+              <Tag size={13} className="text-[#22C55E] shrink-0" />
               <select
                 value={targetCategory}
                 onChange={e => setTargetCategory(e.target.value)}
-                className={`px-2.5 py-1.5 min-h-[34px] rounded-xl border text-xs font-bold focus:outline-none cursor-pointer ${
+                className={`flex-1 sm:flex-initial px-2.5 py-1.5 min-h-[36px] rounded-xl border text-xs font-bold focus:outline-none cursor-pointer ${
                   darkMode
                     ? 'bg-[#121B15] border-[#223328] text-slate-200'
                     : 'bg-white border-slate-200 text-slate-800'
@@ -461,13 +461,13 @@ export const AdminBulkPricingModule: React.FC<AdminBulkPricingModuleProps> = ({
             </div>
 
             {/* Rounding */}
-            <div className={`inline-flex items-center p-0.5 rounded-xl border ${
+            <div className={`w-full sm:w-auto flex flex-wrap sm:inline-flex items-center p-0.5 rounded-xl border gap-0.5 ${
               darkMode ? 'bg-[#121B15] border-[#223328]' : 'bg-white border-slate-200'
             }`}>
               <button
                 type="button"
                 onClick={() => setRoundingMode('1')}
-                className={`px-2.5 py-1.5 rounded-lg font-bold cursor-pointer transition-all ${
+                className={`flex-1 sm:flex-initial px-2.5 py-1.5 rounded-lg font-bold cursor-pointer transition-all text-center ${
                   roundingMode === '1'
                     ? 'bg-[#22C55E] text-[#051209] font-black'
                     : 'text-slate-500 dark:text-slate-400'
@@ -478,7 +478,7 @@ export const AdminBulkPricingModule: React.FC<AdminBulkPricingModuleProps> = ({
               <button
                 type="button"
                 onClick={() => setRoundingMode('5')}
-                className={`px-2.5 py-1.5 rounded-lg font-bold cursor-pointer transition-all ${
+                className={`flex-1 sm:flex-initial px-2.5 py-1.5 rounded-lg font-bold cursor-pointer transition-all text-center ${
                   roundingMode === '5'
                     ? 'bg-[#22C55E] text-[#051209] font-black'
                     : 'text-slate-500 dark:text-slate-400'
@@ -563,15 +563,15 @@ export const AdminBulkPricingModule: React.FC<AdminBulkPricingModuleProps> = ({
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
-            <div className="relative">
+          <div className="flex flex-col sm:flex-row sm:items-center gap-2 w-full sm:w-auto shrink-0">
+            <div className="relative flex-1 sm:flex-initial">
               <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
               <input
                 type="text"
                 value={searchQuery}
                 onChange={e => setSearchQuery(e.target.value)}
                 placeholder="Search item..."
-                className={`pl-8 pr-3 py-1.5 min-h-[36px] rounded-xl border text-xs focus:outline-none focus:border-[#22C55E] w-44 sm:w-52 ${
+                className={`pl-8 pr-3 py-1.5 min-h-[38px] rounded-xl border text-xs focus:outline-none focus:border-[#22C55E] w-full sm:w-52 ${
                   darkMode
                     ? 'bg-[#0C140F] border-[#223328] text-white placeholder-slate-500'
                     : 'bg-slate-50 border-slate-200 text-slate-900'
@@ -582,7 +582,7 @@ export const AdminBulkPricingModule: React.FC<AdminBulkPricingModuleProps> = ({
             <button
               type="button"
               onClick={() => setShowPreviewOnlyChanged(prev => !prev)}
-              className={`px-3 min-h-[36px] rounded-xl border text-xs font-bold cursor-pointer transition-all ${
+              className={`px-3 min-h-[38px] rounded-xl border text-xs font-bold cursor-pointer transition-all whitespace-nowrap ${
                 showPreviewOnlyChanged
                   ? 'bg-[#22C55E] border-[#22C55E] text-[#051209] font-black'
                   : darkMode
@@ -631,14 +631,102 @@ export const AdminBulkPricingModule: React.FC<AdminBulkPricingModuleProps> = ({
           </div>
         )}
 
-        {/* Responsive Preview Table / Rows */}
+        {/* Responsive Preview Table / Mobile Cards */}
         {filteredPreviewRows.length === 0 ? (
           <div className="p-10 text-center text-xs text-slate-400">
             No products matched your current filter.
           </div>
         ) : (
-          <div className="overflow-x-auto max-h-[540px] overflow-y-auto">
-            <table className="w-full text-left border-collapse text-xs">
+          <>
+            {/* Mobile Preview Cards (< 640px) */}
+            <div className="sm:hidden divide-y divide-slate-200/70 dark:divide-white/10 max-h-[540px] overflow-y-auto tabular-nums">
+              {filteredPreviewRows.map(row => {
+                const p = row.product;
+                return (
+                  <div
+                    key={p.id}
+                    className={`p-3.5 space-y-2.5 ${
+                      row.isExcluded
+                        ? 'opacity-45'
+                        : row.isChanged
+                          ? darkMode
+                            ? 'bg-[#16271C]/60'
+                            : 'bg-emerald-50/50'
+                          : ''
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2.5">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <input
+                          type="checkbox"
+                          checked={!row.isExcluded}
+                          onChange={() => handleToggleExclude(p.id)}
+                          className="w-4 h-4 accent-[#22C55E] cursor-pointer shrink-0"
+                        />
+                        <img
+                          src={getProductImageUrl(p.image)}
+                          alt={p.name}
+                          onError={handleImageFallback}
+                          referrerPolicy="no-referrer"
+                          className="w-10 h-10 rounded-xl object-cover shrink-0 border border-white/10"
+                        />
+                        <div className="min-w-0">
+                          <div className="font-bold text-xs truncate">{p.name}</div>
+                          <div className="text-[10px] text-slate-400">
+                            {p.category} · /{p.baseUnit}
+                          </div>
+                        </div>
+                      </div>
+
+                      {row.isChanged && (
+                        <span
+                          className={`px-2 py-0.5 rounded-md text-[10px] font-bold shrink-0 ${
+                            row.diffAmount > 0
+                              ? 'bg-[#22C55E]/15 text-[#16A34A] dark:text-[#22C55E]'
+                              : 'bg-rose-500/15 text-rose-500 dark:text-rose-400'
+                          }`}
+                        >
+                          {row.diffAmount > 0 ? `+Rs. ${row.diffAmount}` : `-Rs. ${Math.abs(row.diffAmount)}`}
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2 text-xs pl-6">
+                      <div>
+                        <div className="text-[10px] text-slate-400">Current Rate</div>
+                        <div className="font-bold text-slate-400">{formatPKR(row.currentSell)}</div>
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-[11px] text-slate-400">New: Rs.</span>
+                        <input
+                          type="number"
+                          min="0"
+                          disabled={row.isExcluded}
+                          value={row.newSell}
+                          onChange={e => {
+                            const val = Math.max(0, Number(e.target.value));
+                            setManualOverrides(prev => ({ ...prev, [p.id]: val }));
+                          }}
+                          className={`w-22 px-2.5 py-1.5 rounded-xl border text-right font-mono font-black text-xs focus:outline-none focus:border-[#22C55E] ${
+                            row.isChanged
+                              ? darkMode
+                                ? 'bg-[#102016] border-[#22C55E]/60 text-[#22C55E]'
+                                : 'bg-white border-emerald-400 text-[#16834A]'
+                              : darkMode
+                                ? 'bg-[#0C140F] border-[#223328] text-slate-300'
+                                : 'bg-slate-50 border-slate-200 text-slate-700'
+                          }`}
+                        />
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Tablet & Desktop Table (640px+) */}
+            <div className="hidden sm:block overflow-x-auto max-h-[540px] overflow-y-auto">
+              <table className="w-full text-left border-collapse text-xs">
               <thead className={`sticky top-0 z-10 border-b text-[11px] font-bold uppercase tracking-wider ${
                 darkMode
                   ? 'bg-[#0F1812] border-[#223328] text-slate-400'
@@ -763,8 +851,9 @@ export const AdminBulkPricingModule: React.FC<AdminBulkPricingModuleProps> = ({
                   );
                 })}
               </tbody>
-            </table>
-          </div>
+              </table>
+            </div>
+          </>
         )}
       </div>
     </div>

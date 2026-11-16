@@ -75,7 +75,13 @@ export const DailyRateListModal: React.FC<DailyRateListModalProps> = ({ isOpen, 
 
   const handleShareWhatsAppText = () => {
     const url = `https://wa.me/?text=${encodeURIComponent(buildWhatsAppRateText())}`;
-    window.open(url, '_blank', 'noopener,noreferrer');
+    const link = document.createElement('a');
+    link.href = url;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
   };
 
   const handleDownloadOrShareImage = async (shareDirectly: boolean) => {
@@ -216,8 +222,8 @@ export const DailyRateListModal: React.FC<DailyRateListModalProps> = ({ isOpen, 
                 {activeProducts.map((p, idx) => {
                   const displayName = !p.name.includes('(') && p.urduName ? `${p.name} (${p.urduName})` : p.name;
                   return (
-                    <div key={p.id} className="py-2 flex items-center justify-between gap-3 text-xs">
-                      <div className="flex items-center gap-2.5 min-w-0">
+                    <div key={p.id} className="py-2 flex items-center justify-between gap-2 sm:gap-3 text-xs">
+                      <div className="flex items-center gap-2 min-w-0">
                         <span className="text-[11px] font-bold text-slate-400 tabular-nums w-5 shrink-0">
                           {idx + 1}.
                         </span>
@@ -232,11 +238,11 @@ export const DailyRateListModal: React.FC<DailyRateListModalProps> = ({ isOpen, 
                         </div>
                         <span className="font-bold text-slate-900 truncate">{displayName}</span>
                       </div>
-                      <div className="flex items-center gap-3 shrink-0">
-                        <span className="text-[11px] text-slate-500">
+                      <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+                        <span className="text-[10px] sm:text-[11px] text-slate-500">
                           {p.baseUnit === 'KG' ? '1 KG' : p.baseUnit}
                         </span>
-                        <span className="font-black text-[#16834A] tabular-nums min-w-[68px] text-right">
+                        <span className="font-black text-[#16834A] tabular-nums min-w-[60px] sm:min-w-[68px] text-right">
                           Rs. {Number(p.sellingPrice || 0).toLocaleString('en-PK')}
                         </span>
                       </div>

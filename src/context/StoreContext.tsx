@@ -47,11 +47,13 @@ import {
   deleteDoc, 
   writeBatch,
   getDocFromServer,
+  getDocsFromServer,
   getDoc,
   getDocs
 } from 'firebase/firestore';
 import { db } from '../lib/firebase';
 import { getProductImageUrl } from '../utils/imageUtils';
+import { isCustomUploadedProductImage } from '../data/mandiDemandCatalog';
 
 export interface ToastMessage {
   id: string;
@@ -265,6 +267,25 @@ function cleanForFirestore<T>(data: T): any {
   );
 }
 
+function mergeProductsPreservingCustomImages(incoming: Product[], existing: Product[]): Product[] {
+  const existingById = new Map(existing.map(p => [p.id, p]));
+  const merged = incoming.map(p => {
+    const normalizedImg = getProductImageUrl(p.image);
+    const prev = existingById.get(p.id);
+    if (prev && isCustomUploadedProductImage(prev.image) && !isCustomUploadedProductImage(normalizedImg)) {
+      return { ...p, image: getProductImageUrl(prev.image) };
+    }
+    return { ...p, image: normalizedImg };
+  });
+  const incomingIds = new Set(incoming.map(p => p.id));
+  existing.forEach(prev => {
+    if (!incomingIds.has(prev.id) && isCustomUploadedProductImage(prev.image)) {
+      merged.push(prev);
+    }
+  });
+  return merged;
+}
+
 function getOrCreateDeviceId(): string {
   try {
     let id = localStorage.getItem('dogar_staff_device_id');
@@ -298,7 +319,21 @@ function detectBrowserInfo(): string {
 }
 
 export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [products, setProducts] = useState<Product[]>(INITIAL_PRODUCTS);
+  const [products, setProducts] = useState<Product[]>(() => {
+    try {
+      const saved = localStorage.getItem(LOCAL_STORAGE_KEY) || localStorage.getItem(LEGACY_STORAGE_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed?.products) && parsed.products.length > 0) {
+          return parsed.products.map((p: Product) => ({
+            ...p,
+            image: getProductImageUrl(p.image)
+          }));
+        }
+      }
+    } catch {}
+    return INITIAL_PRODUCTS;
+  });
   const [customers, setCustomers] = useState<Customer[]>(INITIAL_CUSTOMERS);
   const [suppliers, setSuppliers] = useState<Supplier[]>(INITIAL_SUPPLIERS);
   const [orders, setOrders] = useState<Order[]>([]);
@@ -594,6 +629,8 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   };
 
   const isInitialLoad = useRef(true);
+  const hasFirestoreProductsRef = useRef(false);
+  const hasFirestoreConnectedRef = useRef(false);
 
   // Synchronous refs to prevent race conditions during async operations
   const productsRef = useRef(products);
@@ -878,16 +915,37 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         }
       })();
 
-      // 1. Initial cached / server load for fast first render
+      const cachedLocalProducts = (() => {
+        try {
+          const cached = localStorage.getItem(LOCAL_STORAGE_KEY) || localStorage.getItem(LEGACY_STORAGE_KEY);
+          if (cached) {
+            const parsed = JSON.parse(cached);
+            if (Array.isArray(parsed?.products) && parsed.products.length > 0) {
+              return parsed.products.map((p: Product) => ({
+                ...p,
+                image: getProductImageUrl(p.image)
+              })) as Product[];
+            }
+          }
+        } catch {}
+        return null;
+      })();
+
+      // 1. Initial cached / server load for fast first render (never overwrite custom uploaded images from seed JSON)
       try {
         const res = await fetch('/api/db');
         if (res.ok) {
           const serverDb = await res.json();
-          if (serverDb.products && Array.isArray(serverDb.products) && serverDb.products.length > 0) {
-            setProducts(serverDb.products.map((p: Product) => ({
+          if (!hasFirestoreProductsRef.current && serverDb.products && Array.isArray(serverDb.products) && serverDb.products.length > 0) {
+            const serverProds = serverDb.products.map((p: Product) => ({
               ...p,
               image: getProductImageUrl(p.image)
-            })));
+            }));
+            const nextProds = cachedLocalProducts
+              ? mergeProductsPreservingCustomImages(cachedLocalProducts, serverProds)
+              : mergeProductsPreservingCustomImages(serverProds, productsRef.current);
+            productsRef.current = nextProds;
+            setProducts(nextProds);
           }
           if (serverDb.customers && Array.isArray(serverDb.customers) && serverDb.customers.length > 0) setCustomers(serverDb.customers);
           if (serverDb.suppliers && Array.isArray(serverDb.suppliers) && serverDb.suppliers.length > 0) setSuppliers(serverDb.suppliers);
@@ -902,11 +960,13 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         if (cached) {
           try {
             const parsed = JSON.parse(cached);
-            if (parsed.products) {
-              setProducts(parsed.products.map((p: Product) => ({
+            if (!hasFirestoreProductsRef.current && parsed.products) {
+              const nextProds = parsed.products.map((p: Product) => ({
                 ...p,
                 image: getProductImageUrl(p.image)
-              })));
+              }));
+              productsRef.current = nextProds;
+              setProducts(nextProds);
             }
             if (parsed.customers) setCustomers(parsed.customers);
             if (Array.isArray(parsed.orders)) setOrders(hasLocalSalesReset ? parsed.orders : []);
@@ -918,6 +978,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       // 2. Connect to Cloud Firestore with live listeners
       try {
         await getDocFromServer(doc(db, 'settings', 'store_config')).catch(() => null);
+        hasFirestoreConnectedRef.current = true;
         setIsFirestoreConnected(true);
 
         // One-time live reset of all pre-existing dummy sales/orders in Firestore
@@ -945,9 +1006,13 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           } catch {}
         }
 
+        const productsAlreadySeeded = Boolean(migDoc?.exists() && migDoc.data()?.productsSeeded === true);
+        let didCheckInitialProductSeed = false;
+
         // Real-time Products
         const unsubProd = onSnapshot(collection(db, 'products'), (snapshot) => {
           if (!snapshot.empty) {
+            hasFirestoreProductsRef.current = true;
             const list: Product[] = [];
             snapshot.forEach(d => {
               const p = d.data() as Product;
@@ -963,15 +1028,26 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
               const parsed = prev ? JSON.parse(prev) : {};
               localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify({ ...parsed, products: list }));
             } catch {}
-          } else {
-            // Seed Firestore only if collection is completely empty
-            const sourceProducts = productsRef.current.length > 0 ? productsRef.current : INITIAL_PRODUCTS;
-            const batch = writeBatch(db);
-            sourceProducts.forEach(p => batch.set(doc(db, 'products', p.id), cleanForFirestore({
-              ...p,
-              image: getProductImageUrl(p.image)
-            })));
-            batch.commit().catch(e => console.warn('Firestore seed products error:', e));
+            if (!productsAlreadySeeded) {
+              setDoc(doc(db, 'settings', 'data_migrations'), { productsSeeded: true }, { merge: true }).catch(() => {});
+            }
+          } else if (!snapshot.metadata.fromCache && !productsAlreadySeeded && !didCheckInitialProductSeed) {
+            didCheckInitialProductSeed = true;
+            // Double-check directly against Firestore server before ever seeding defaults
+            getDocsFromServer(collection(db, 'products'))
+              .then(serverSnap => {
+                if (!serverSnap.empty) return;
+                const sourceProducts = productsRef.current.length > 0 ? productsRef.current : INITIAL_PRODUCTS;
+                const batch = writeBatch(db);
+                sourceProducts.forEach(p => batch.set(doc(db, 'products', p.id), cleanForFirestore({
+                  ...p,
+                  image: getProductImageUrl(p.image)
+                })));
+                batch.commit()
+                  .then(() => setDoc(doc(db, 'settings', 'data_migrations'), { productsSeeded: true }, { merge: true }).catch(() => {}))
+                  .catch(e => console.warn('Firestore seed products error:', e));
+              })
+              .catch(() => {});
           }
         }, (err) => console.warn('Firestore products listener:', err));
         unsubs.push(unsubProd);
@@ -997,11 +1073,16 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             const list: Customer[] = [];
             snapshot.forEach(d => list.push(d.data() as Customer));
             setCustomers(list);
-          } else {
-            const sourceCustomers = customersRef.current.length > 0 ? customersRef.current : INITIAL_CUSTOMERS;
-            const batch = writeBatch(db);
-            sourceCustomers.forEach(c => batch.set(doc(db, 'customers', c.id), cleanForFirestore(c)));
-            batch.commit().catch(e => console.warn('Firestore seed customers error:', e));
+          } else if (!snapshot.metadata.fromCache) {
+            getDocsFromServer(collection(db, 'customers'))
+              .then(serverSnap => {
+                if (!serverSnap.empty) return;
+                const sourceCustomers = customersRef.current.length > 0 ? customersRef.current : INITIAL_CUSTOMERS;
+                const batch = writeBatch(db);
+                sourceCustomers.forEach(c => batch.set(doc(db, 'customers', c.id), cleanForFirestore(c)));
+                batch.commit().catch(e => console.warn('Firestore seed customers error:', e));
+              })
+              .catch(() => {});
           }
         }, (err) => console.warn('Firestore customers listener:', err));
         unsubs.push(unsubCust);
@@ -1184,11 +1265,16 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
                 }
               }
             }
-          } else {
-            const batch = writeBatch(db);
-            const seedSource = registeredUsersRef.current.length > 0 ? registeredUsersRef.current : DEFAULT_SYSTEM_USERS;
-            seedSource.forEach(u => batch.set(doc(db, 'users', u.id), cleanForFirestore(u)));
-            batch.commit().catch(e => console.warn('Firestore seed users error:', e));
+          } else if (!snapshot.metadata.fromCache) {
+            getDocsFromServer(collection(db, 'users'))
+              .then(serverSnap => {
+                if (!serverSnap.empty) return;
+                const batch = writeBatch(db);
+                const seedSource = registeredUsersRef.current.length > 0 ? registeredUsersRef.current : DEFAULT_SYSTEM_USERS;
+                seedSource.forEach(u => batch.set(doc(db, 'users', u.id), cleanForFirestore(u)));
+                batch.commit().catch(e => console.warn('Firestore seed users error:', e));
+              })
+              .catch(() => {});
           }
         }, (err) => console.warn('Firestore users listener:', err));
         unsubs.push(unsubUsers);
@@ -1311,6 +1397,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   // Periodic and debounced auto-sync of full state to backend DB and local cache
   useEffect(() => {
     if (isInitialLoad.current) return;
+    if (hasFirestoreConnectedRef.current && !hasFirestoreProductsRef.current) return;
 
     const timeout = setTimeout(() => {
       syncToLocalAndServer();
@@ -2335,8 +2422,10 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const updateProduct = (id: string, updates: Partial<Product>) => {
     const nowIso = new Date().toISOString();
     const cleanUpdates = { ...updates };
-    if (cleanUpdates.image) {
+    if (typeof cleanUpdates.image === 'string' && cleanUpdates.image.trim()) {
       cleanUpdates.image = getProductImageUrl(cleanUpdates.image);
+    } else {
+      delete cleanUpdates.image;
     }
     const source = (productsRef.current && productsRef.current.length > 0) ? productsRef.current : products;
     const originalProduct = source.find(p => p.id === id);

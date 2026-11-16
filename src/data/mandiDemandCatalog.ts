@@ -19,6 +19,7 @@ interface StandardMandiItem {
   key: string;
   matchIds?: string[];
   matchKeywords: string[];
+  excludeKeywords?: string[];
   name: string;
   urduName: string;
   smartGroup: 'Root' | 'Leafy' | 'Fruit' | 'Vegetable';
@@ -33,6 +34,20 @@ const IMG_TOMATO = '/images/fresh_lahore_tomatoes_1793434098553.jpg';
 const IMG_SPINACH = '/images/farm_leafy_spinach_1793434098872.jpg';
 const IMG_POTATO_ONION = '/images/fresh_potatoes_onions_1793434099256.jpg';
 
+const DEFAULT_STOCK_IMAGES = new Set([
+  IMG_BASKET,
+  IMG_TOMATO,
+  IMG_SPINACH,
+  IMG_POTATO_ONION
+]);
+
+export const isCustomUploadedProductImage = (img?: string): boolean => {
+  if (!img || typeof img !== 'string') return false;
+  const trimmed = img.trim();
+  if (!trimmed) return false;
+  return !DEFAULT_STOCK_IMAGES.has(trimmed);
+};
+
 /**
  * Complete Pakistani Sabzi Mandi Procurement Catalog (45+ daily & seasonal items).
  * Merges seamlessly with live Firestore products while ensuring clean English + Urdu names,
@@ -44,6 +59,7 @@ export const STANDARD_MANDI_CATALOG: StandardMandiItem[] = [
     key: 'mandi-potato',
     matchIds: ['prod-aloo'],
     matchKeywords: ['aloo', 'potato'],
+    excludeKeywords: ['bukhara', 'bokhara', 'sweet potato', 'shakarkandi'],
     name: 'Potato',
     urduName: 'آلو',
     smartGroup: 'Root',
@@ -56,6 +72,7 @@ export const STANDARD_MANDI_CATALOG: StandardMandiItem[] = [
     key: 'mandi-onion',
     matchIds: ['prod-pyaz'],
     matchKeywords: ['pyaz', 'onion'],
+    excludeKeywords: ['hara pyaz', 'spring onion', 'green onion', 'sabz pyaz'],
     name: 'Onion',
     urduName: 'پیاز',
     smartGroup: 'Root',
@@ -103,7 +120,8 @@ export const STANDARD_MANDI_CATALOG: StandardMandiItem[] = [
   {
     key: 'mandi-green-chilli',
     matchIds: ['prod-hari-mirch'],
-    matchKeywords: ['hari mirch', 'green chilli', 'sabz mirch'],
+    matchKeywords: ['hari mirch', 'green chilli', 'sabz mirch', 'barik mirch', 'moti mirch', 'pakora mirch'],
+    excludeKeywords: ['shimla', 'lal', 'red'],
     name: 'Green Chilli',
     urduName: 'ہری مرچ',
     smartGroup: 'Vegetable',
@@ -128,6 +146,7 @@ export const STANDARD_MANDI_CATALOG: StandardMandiItem[] = [
     key: 'mandi-cabbage',
     matchIds: ['prod-band-gobhi'],
     matchKeywords: ['band gobhi', 'cabbage'],
+    excludeKeywords: ['lal', 'red', 'purple'],
     name: 'Cabbage',
     urduName: 'بند گوبھی',
     smartGroup: 'Leafy',
@@ -187,7 +206,7 @@ export const STANDARD_MANDI_CATALOG: StandardMandiItem[] = [
   {
     key: 'mandi-mint',
     matchIds: ['prod-pudina'],
-    matchKeywords: ['pudina', 'mint'],
+    matchKeywords: ['pudina', 'podina', 'mint'],
     name: 'Mint',
     urduName: 'پودینہ',
     smartGroup: 'Leafy',
@@ -269,7 +288,8 @@ export const STANDARD_MANDI_CATALOG: StandardMandiItem[] = [
   },
   {
     key: 'mandi-bottle-gourd',
-    matchKeywords: ['kaddu', 'lauki', 'bottle gourd', 'ghiya'],
+    matchKeywords: ['lamba kaddu', 'lauki', 'bottle gourd', 'ghiya', 'kaddu'],
+    excludeKeywords: ['gol', 'halwa', 'petha', 'chappan'],
     name: 'Bottle Gourd',
     urduName: 'کدو / لوکی',
     smartGroup: 'Vegetable',
@@ -280,7 +300,7 @@ export const STANDARD_MANDI_CATALOG: StandardMandiItem[] = [
   },
   {
     key: 'mandi-tinda',
-    matchKeywords: ['tinda', 'apple gourd'],
+    matchKeywords: ['desi tinda', 'tinda', 'tinday', 'apple gourd'],
     name: 'Apple Gourd (Tinda)',
     urduName: 'ٹینڈا',
     smartGroup: 'Vegetable',
@@ -302,18 +322,19 @@ export const STANDARD_MANDI_CATALOG: StandardMandiItem[] = [
   },
   {
     key: 'mandi-turnip',
-    matchKeywords: ['shaljam', 'turnip', 'gonglu'],
+    matchKeywords: ['shaljam', 'shalgam', 'turnip', 'gonglu'],
     name: 'Turnip',
     urduName: 'شلجم',
     smartGroup: 'Root',
     isEssential: false,
     unitType: 'kg',
     image: IMG_BASKET,
-    aliases: 'shaljam gonglu turnip شلجم'
+    aliases: 'shaljam shalgam gonglu turnip شلجم'
   },
   {
     key: 'mandi-radish',
     matchKeywords: ['mooli', 'radish'],
+    excludeKeywords: ['lal mooli', 'red radish'],
     name: 'Radish',
     urduName: 'مولی',
     smartGroup: 'Root',
@@ -413,6 +434,7 @@ export const STANDARD_MANDI_CATALOG: StandardMandiItem[] = [
   {
     key: 'mandi-red-chilli',
     matchKeywords: ['lal mirch', 'red chilli'],
+    excludeKeywords: ['shimla'],
     name: 'Fresh Red Chilli',
     urduName: 'لال مرچ',
     smartGroup: 'Vegetable',
@@ -479,14 +501,14 @@ export const STANDARD_MANDI_CATALOG: StandardMandiItem[] = [
   },
   {
     key: 'mandi-mongray',
-    matchKeywords: ['mongray', 'mungre'],
+    matchKeywords: ['mongray', 'mungre', 'mogri'],
     name: 'Radish Pods (Mongray)',
     urduName: 'مونگرے',
     smartGroup: 'Vegetable',
     isEssential: false,
     unitType: 'kg',
     image: IMG_BASKET,
-    aliases: 'mongray mungre radish pods مونگرے'
+    aliases: 'mongray mungre mogri radish pods مونگرے'
   },
   {
     key: 'mandi-chappan-kaddu',
@@ -635,11 +657,29 @@ export function buildMandiDemandCatalog(
   const catalog: MandiCatalogEntry[] = [];
 
   STANDARD_MANDI_CATALOG.forEach((std, idx) => {
-    const matchedProd = activeProducts.find((p) => {
-      if (std.matchIds?.includes(p.id)) return true;
-      const hay = `${p.name} ${p.urduName || ''}`.toLowerCase();
-      return std.matchKeywords.some((kw) => hay.includes(kw));
-    });
+    const candidates = activeProducts
+      .map((p) => {
+        const hay = `${p.name} ${p.urduName || ''}`.toLowerCase();
+        if (std.excludeKeywords?.some((ex) => hay.includes(ex))) {
+          return null;
+        }
+        const idMatch = Boolean(std.matchIds?.includes(p.id));
+        const kwIndex = std.matchKeywords.findIndex((kw) => hay.includes(kw));
+        if (!idMatch && kwIndex === -1) return null;
+
+        let score = 0;
+        if (isCustomUploadedProductImage(p.image)) score += 200;
+        if (idMatch) score += 120;
+        if (kwIndex === 0) score += 60;
+        else if (kwIndex > 0) score += 30;
+        // Slightly prefer unmatched products so duplicates don't collapse two entries
+        if (!matchedProductIds.has(p.id)) score += 10;
+        return { p, score };
+      })
+      .filter((entry): entry is { p: Product; score: number } => entry !== null)
+      .sort((a, b) => b.score - a.score);
+
+    const matchedProd = candidates[0]?.p;
 
     if (matchedProd) {
       matchedProductIds.add(matchedProd.id);

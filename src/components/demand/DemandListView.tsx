@@ -17,7 +17,7 @@ import { DemandListItem, DemandUnitType } from '../../types';
 import { useStore } from '../../context/StoreContext';
 import { getProductImageUrl, handleImageFallback } from '../../utils/imageUtils';
 import { generateDemandSheetImage } from '../../lib/receiptCanvas';
-import { buildMandiDemandCatalog } from '../../data/mandiDemandCatalog';
+import { buildMandiDemandCatalog, isCustomUploadedProductImage } from '../../data/mandiDemandCatalog';
 import { DemandSelectorModal } from './DemandSelectorModal';
 import {
   getQuickPackOptions,
@@ -52,34 +52,59 @@ export const DemandListView: React.FC = () => {
   const [editNoteText, setEditNoteText] = useState('');
   const [editUnitType, setEditUnitType] = useState<DemandUnitType>('kg');
 
-  const catalogCount = useMemo(
-    () => buildMandiDemandCatalog(products, activeDemandItems).length,
+  const demandCatalog = useMemo(
+    () => buildMandiDemandCatalog(products, activeDemandItems),
     [products, activeDemandItems]
   );
+  const catalogCount = demandCatalog.length;
+
+  // Keep Demand List items paired with the latest uploaded product photos from live catalog
+  const resolvedDemandItems = useMemo(() => {
+    return activeDemandItems.map((item) => {
+      const byName = demandCatalog.find(
+        (c) => c.name.trim().toLowerCase() === item.name.trim().toLowerCase()
+      );
+      const byId = demandCatalog.find(
+        (c) => (item.productId && c.productId === item.productId) || c.key === item.id
+      );
+      const matched = byName || byId;
+      if (!matched) return item;
+
+      // Upgrade generic stock placeholder or previously cross-matched name mismatch (e.g. Onion vs Hara Pyaz)
+      const itemHasCustom = isCustomUploadedProductImage(item.image);
+      const catalogHasCustom = isCustomUploadedProductImage(matched.image);
+      const idMismatchedByName = Boolean(byName && byName.productId && item.productId && byName.productId !== item.productId);
+
+      if ((!itemHasCustom && catalogHasCustom) || (idMismatchedByName && catalogHasCustom)) {
+        return { ...item, image: matched.image };
+      }
+      return item;
+    });
+  }, [activeDemandItems, demandCatalog]);
 
   // Compute Summary KPIs
   const metrics = useMemo(() => {
-    const totalVegetables = activeDemandItems.length;
-    const totalPacks = activeDemandItems.reduce((sum, it) => sum + (it.packs?.length || 0), 0);
+    const totalVegetables = resolvedDemandItems.length;
+    const totalPacks = resolvedDemandItems.reduce((sum, it) => sum + (it.packs?.length || 0), 0);
     const totalKg = Number(
-      activeDemandItems
+      resolvedDemandItems
         .filter((it) => it.unitType === 'kg')
         .reduce((sum, it) => sum + (it.totalQty || 0), 0)
         .toFixed(2)
     );
     const totalPcs = Number(
-      activeDemandItems
+      resolvedDemandItems
         .filter((it) => it.unitType !== 'kg')
         .reduce((sum, it) => sum + (it.totalQty || 0), 0)
         .toFixed(2)
     );
     return { totalVegetables, totalPacks, totalKg, totalPcs };
-  }, [activeDemandItems]);
+  }, [resolvedDemandItems]);
 
   // Filter & Sort visible rows
   const visibleItems = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    const list = activeDemandItems
+    const list = resolvedDemandItems
       .map((item, index) => ({ ...item, _serial: item.serialOrder || index + 1 }))
       .filter((item) => {
         if (!q) return true;
@@ -101,7 +126,7 @@ export const DemandListView: React.FC = () => {
       list.sort((a, b) => a._serial - b._serial);
     }
     return list;
-  }, [activeDemandItems, searchQuery, sortBy]);
+  }, [resolvedDemandItems, searchQuery, sortBy]);
 
   const handleRemoveSinglePack = (itemId: string, packIndex: number) => {
     const next = activeDemandItems
@@ -176,13 +201,13 @@ export const DemandListView: React.FC = () => {
   };
 
   const handleDownloadDemandImage = async () => {
-    if (activeDemandItems.length === 0) {
+    if (resolvedDemandItems.length === 0) {
       showToast('Open Demand Selector and select vegetables first before downloading.', 'error');
       return;
     }
     try {
       setIsDownloading(true);
-      const res = await generateDemandSheetImage(activeDemandItems, settings, 'jpeg');
+      const res = await generateDemandSheetImage(resolvedDemandItems, settings, 'jpeg');
       const dateSlug = new Date().toISOString().slice(0, 10);
       const fileName = `Dogar_Sabzi_Demand_List_${dateSlug}.jpg`;
       const link = document.createElement('a');

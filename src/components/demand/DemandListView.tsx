@@ -18,15 +18,14 @@ import { getProductImageUrl, handleImageFallback } from '../../utils/imageUtils'
 import { generateDemandSheetImage } from '../../lib/receiptCanvas';
 import { buildMandiDemandCatalog } from '../../data/mandiDemandCatalog';
 import { DemandSelectorModal } from './DemandSelectorModal';
-
-const formatPackNum = (n: number): string =>
-  Number.isInteger(n) ? String(n) : String(Number(n.toFixed(3)));
-
-const parsePacksString = (raw: string): number[] =>
-  raw
-    .split(/[,\s]+/)
-    .map((p) => parseFloat(p.trim()))
-    .filter((n) => Number.isFinite(n) && n > 0 && n <= 10000);
+import {
+  getQuickPackOptions,
+  formatQuickPackButtonLabel,
+  formatDemandInputToken,
+  formatDemandPackLabel,
+  formatDemandTotalLabel,
+  parseDemandPacksInput
+} from '../../utils/demandFormat';
 
 export const DemandListView: React.FC = () => {
   const {
@@ -117,22 +116,23 @@ export const DemandListView: React.FC = () => {
   };
 
   const openQuickQtyEditor = (item: DemandListItem) => {
+    const unit = item.unitType || 'kg';
     setEditingQtyItem(item);
-    setEditPacksText((item.packs || []).map(formatPackNum).join(', '));
+    setEditPacksText((item.packs || []).map((p) => formatDemandInputToken(p, unit)).join(', '));
     setEditNoteText(item.note || '');
-    setEditUnitType(item.unitType || 'kg');
+    setEditUnitType(unit);
   };
 
   const handleQuickAddChipInEditor = (amount: number) => {
-    const current = parsePacksString(editPacksText);
+    const current = parseDemandPacksInput(editPacksText, editUnitType);
     const next = [...current, amount];
-    setEditPacksText(next.map(formatPackNum).join(', '));
+    setEditPacksText(next.map((p) => formatDemandInputToken(p, editUnitType)).join(', '));
   };
 
   const handleSaveQuickQtyEditor = (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingQtyItem) return;
-    const parsed = parsePacksString(editPacksText);
+    const parsed = parseDemandPacksInput(editPacksText, editUnitType);
     if (parsed.length === 0) {
       showToast('Enter at least one valid positive pack weight/qty.', 'error');
       return;
@@ -430,7 +430,7 @@ export const DemandListView: React.FC = () => {
                           Total
                         </div>
                         <div className="text-lg font-black tabular-nums text-[#22C55E] leading-tight whitespace-nowrap">
-                          {formatPackNum(item.totalQty)} {item.unitType}
+                          {formatDemandTotalLabel(item.totalQty, item.unitType)}
                         </div>
                       </div>
                     </div>
@@ -452,7 +452,7 @@ export const DemandListView: React.FC = () => {
                           }`}
                         >
                           <span>
-                            {formatPackNum(packVal)} {item.unitType}
+                            {formatDemandPackLabel(packVal, item.unitType)}
                           </span>
                           <button
                             type="button"
@@ -559,7 +559,7 @@ export const DemandListView: React.FC = () => {
                               }`}
                             >
                               <span>
-                                {formatPackNum(packVal)} {item.unitType}
+                                {formatDemandPackLabel(packVal, item.unitType)}
                               </span>
                               <button
                                 type="button"
@@ -577,7 +577,7 @@ export const DemandListView: React.FC = () => {
 
                       <td className="py-3.5 px-3 sm:px-4 text-right align-middle whitespace-nowrap">
                         <span className="text-base sm:text-lg font-black tabular-nums text-[#22C55E]">
-                          {formatPackNum(item.totalQty)} {item.unitType}
+                          {formatDemandTotalLabel(item.totalQty, item.unitType)}
                         </span>
                       </td>
 
@@ -630,7 +630,7 @@ export const DemandListView: React.FC = () => {
                   Update Packs — {editingQtyItem.name} {editingQtyItem.urduName || ''}
                 </h4>
                 <p className="text-xs text-slate-400">
-                  Separate packs with commas (e.g. 5, 10, 2)
+                  Separate packs with commas (e.g. 250g, 500g, 1, 2)
                 </p>
               </div>
               <button
@@ -664,24 +664,24 @@ export const DemandListView: React.FC = () => {
                 type="text"
                 value={editPacksText}
                 onChange={(e) => setEditPacksText(e.target.value)}
-                placeholder="5, 2, 10"
-                className={`w-full px-3 py-2.5 rounded-xl border text-sm font-mono font-bold focus:outline-none focus:border-[#22C55E] ${
+                placeholder={editUnitType === 'kg' ? '250g, 500g, 1, 2' : '5, 2, 10'}
+                className={`w-full px-3 py-2.5 rounded-xl border text-base sm:text-sm font-mono font-bold focus:outline-none focus:border-[#22C55E] ${
                   darkMode ? 'bg-[#0A110D] border-[#23392B] text-white' : 'bg-slate-50 border-slate-200 text-slate-900'
                 }`}
               />
               <div className="flex flex-wrap gap-1.5">
-                {(editUnitType === 'pcs' ? [1, 2, 5, 10, 12] : [1, 2, 3, 5, 10]).map((amt) => (
+                {getQuickPackOptions(editUnitType).map((amt) => (
                   <button
                     key={amt}
                     type="button"
                     onClick={() => handleQuickAddChipInEditor(amt)}
-                    className={`px-2.5 py-1 rounded-lg border text-xs font-bold cursor-pointer ${
+                    className={`px-2.5 py-1.5 min-h-[34px] rounded-lg border text-xs font-bold cursor-pointer tabular-nums ${
                       darkMode
                         ? 'bg-[#17261D] border-[#253C2E] text-emerald-300 hover:border-[#22C55E]'
                         : 'bg-emerald-50 border-emerald-200 text-emerald-700'
                     }`}
                   >
-                    +{amt} {editUnitType}
+                    {formatQuickPackButtonLabel(amt, editUnitType)}
                   </button>
                 ))}
               </div>

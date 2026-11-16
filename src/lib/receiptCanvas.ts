@@ -675,11 +675,13 @@ export async function generateDemandSheetImage(
     rowHeight: number;
   }
 
-  const formatPackNum = (n: number) => (Number.isInteger(n) ? String(n) : String(Number(n.toFixed(2))));
+  const formatPackNum = (n: number) => (Number.isInteger(n) ? String(n) : String(Number(n.toFixed(3))));
+  const formatDemandChip = (n: number, unit: string) =>
+    unit === 'kg' && n > 0 && n < 1 ? `${Math.round(n * 1000)} g` : `${formatPackNum(n)} ${unit}`;
 
   const computedRows: ComputedRow[] = items.map((item) => {
     const unitLabel = item.unitType || 'kg';
-    const labels = (item.packs || []).map((p) => `${formatPackNum(p)} ${unitLabel}`);
+    const labels = (item.packs || []).map((p) => formatDemandChip(p, unitLabel));
     const rows: string[][] = [];
     let currentLine: string[] = [];
     let lineW = 0;
@@ -930,7 +932,7 @@ export async function generateDemandSheetImage(
       ctx.textAlign = 'right';
       ctx.fillStyle = '#0f172a';
       ctx.font = `bold 18px ${fontStack}`;
-      ctx.fillText(`${formatPackNum(item.totalQty)} ${item.unitType || 'kg'}`, width - 48, midY + 6);
+      ctx.fillText(formatDemandChip(item.totalQty, item.unitType || 'kg'), width - 48, midY + 6);
 
       // Row divider
       ctx.strokeStyle = '#e2e8f0';

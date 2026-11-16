@@ -12,6 +12,14 @@ import { DemandListItem, DemandUnitType } from '../../types';
 import { useStore } from '../../context/StoreContext';
 import { getProductImageUrl, handleImageFallback } from '../../utils/imageUtils';
 import { buildMandiDemandCatalog, MandiCatalogEntry } from '../../data/mandiDemandCatalog';
+import {
+  getQuickPackOptions,
+  formatQuickPackButtonLabel,
+  formatDemandInputToken,
+  formatDemandPackLabel,
+  formatDemandTotalLabel,
+  parseDemandPacksInput
+} from '../../utils/demandFormat';
 
 interface DemandSelectorModalProps {
   isOpen: boolean;
@@ -29,24 +37,6 @@ interface DraftEntry {
   note: string;
   unitType: DemandUnitType;
 }
-
-const getQuickPackButtons = (unitType: DemandUnitType): number[] => {
-  if (unitType === 'pcs') return [1, 2, 5, 10, 12];
-  if (unitType === 'dozen') return [1, 2, 3, 5, 10];
-  if (unitType === 'bundle') return [1, 2, 5, 10, 20];
-  if (unitType === 'pack') return [1, 2, 5, 10, 20];
-  return [1, 2, 3, 5, 10];
-};
-
-const formatPackNum = (n: number): string =>
-  Number.isInteger(n) ? String(n) : String(Number(n.toFixed(3)));
-
-const parsePacksInput = (raw: string): number[] => {
-  return raw
-    .split(/[,\s]+/)
-    .map((part) => parseFloat(part.trim()))
-    .filter((num) => Number.isFinite(num) && num > 0 && num <= 10000);
-};
 
 const FILTER_TABS: SelectorFilterTab[] = [
   'All',
@@ -85,12 +75,13 @@ export const DemandSelectorModal: React.FC<DemandSelectorModalProps> = ({
           ex.name.toLowerCase() === entry.name.toLowerCase()
       );
       const packs = match?.packs ? [...match.packs] : [];
+      const resolvedUnit = match?.unitType || entry.unitType;
       nextDrafts[entry.key] = {
         selected: Boolean(match && (packs.length > 0 || match.totalQty > 0)),
         packs,
-        rawText: packs.map(formatPackNum).join(', '),
+        rawText: packs.map((p) => formatDemandInputToken(p, resolvedUnit)).join(', '),
         note: match?.note || '',
-        unitType: match?.unitType || entry.unitType
+        unitType: resolvedUnit
       };
     });
     setDrafts(nextDrafts);
@@ -166,18 +157,24 @@ export const DemandSelectorModal: React.FC<DemandSelectorModalProps> = ({
     updateDraft(key, (curr) => {
       const idx = order.indexOf(curr.unitType);
       const nextUnit = order[(idx + 1) % order.length];
-      return { ...curr, unitType: nextUnit };
+      return {
+        ...curr,
+        unitType: nextUnit,
+        rawText: curr.packs.map((p) => formatDemandInputToken(p, nextUnit)).join(', ')
+      };
     });
   };
 
   const handleRawPacksChange = (key: string, val: string) => {
-    const parsed = parsePacksInput(val);
-    updateDraft(key, (curr) => ({
-      ...curr,
-      rawText: val,
-      packs: parsed,
-      selected: parsed.length > 0 ? true : val.trim() === '' ? false : curr.selected
-    }));
+    updateDraft(key, (curr) => {
+      const parsed = parseDemandPacksInput(val, curr.unitType);
+      return {
+        ...curr,
+        rawText: val,
+        packs: parsed,
+        selected: parsed.length > 0 ? true : val.trim() === '' ? false : curr.selected
+      };
+    });
   };
 
   const handleAddQuickPack = (key: string, amount: number) => {
@@ -187,7 +184,7 @@ export const DemandSelectorModal: React.FC<DemandSelectorModalProps> = ({
         ...curr,
         selected: true,
         packs: nextPacks,
-        rawText: nextPacks.map(formatPackNum).join(', ')
+        rawText: nextPacks.map((p) => formatDemandInputToken(p, curr.unitType)).join(', ')
       };
     });
   };
@@ -199,7 +196,7 @@ export const DemandSelectorModal: React.FC<DemandSelectorModalProps> = ({
         ...curr,
         selected: nextPacks.length > 0,
         packs: nextPacks,
-        rawText: nextPacks.map(formatPackNum).join(', ')
+        rawText: nextPacks.map((p) => formatDemandInputToken(p, curr.unitType)).join(', ')
       };
     });
   };
@@ -223,7 +220,7 @@ export const DemandSelectorModal: React.FC<DemandSelectorModalProps> = ({
           ...curr,
           selected: true,
           packs,
-          rawText: packs.map(formatPackNum).join(', ')
+          rawText: packs.map((p) => formatDemandInputToken(p, curr.unitType)).join(', ')
         };
         addedCount += 1;
       });
@@ -308,7 +305,7 @@ export const DemandSelectorModal: React.FC<DemandSelectorModalProps> = ({
                 </span>
               </div>
               <p className="text-[11px] sm:text-xs text-emerald-50/90 mt-0.5 leading-snug">
-                علیحدہ علیحدہ پیکنگ / کلوگرام درج کریں (جیسے 5, 10, 2) تاکہ منڈی میں پیک کرنے والے کے لیے ہر پیکٹ واضح ہو
+                علیحدہ علیحدہ پیکنگ / وزن درج کریں (جیسے 250g, 500g, 1, 5, 10) تاکہ منڈی میں پیک کرنے والے کے لیے ہر پیکٹ واضح ہو
               </p>
             </div>
           </div>
@@ -429,8 +426,8 @@ export const DemandSelectorModal: React.FC<DemandSelectorModalProps> = ({
                   note: '',
                   unitType: item.unitType
                 };
-                const total = Number(draft.packs.reduce((s, n) => s + n, 0).toFixed(2));
-                const quickButtons = getQuickPackButtons(draft.unitType);
+                const total = Number(draft.packs.reduce((s, n) => s + n, 0).toFixed(3));
+                const quickButtons = getQuickPackOptions(draft.unitType);
 
                 return (
                   <div
@@ -505,7 +502,7 @@ export const DemandSelectorModal: React.FC<DemandSelectorModalProps> = ({
                         علیحدہ پیکنگ (Separate Packs):
                       </span>
                       <span className="font-black text-[#22C55E] tabular-nums">
-                        ٹوٹل: {total} {draft.unitType}
+                        ٹوٹل: {total > 0 ? formatDemandTotalLabel(total, draft.unitType) : `0 ${draft.unitType}`}
                       </span>
                     </div>
 
@@ -517,8 +514,12 @@ export const DemandSelectorModal: React.FC<DemandSelectorModalProps> = ({
                         type="text"
                         value={draft.rawText}
                         onChange={(e) => handleRawPacksChange(item.key, e.target.value)}
-                        placeholder={`e.g. ${quickButtons.slice(0, 3).join(', ')}`}
-                        className="flex-1 min-w-0 px-3 py-2 text-xs font-mono font-bold bg-transparent focus:outline-none tabular-nums"
+                        placeholder={
+                          draft.unitType === 'kg'
+                            ? 'e.g. 250g, 500g, 1, 2, 5'
+                            : `e.g. ${quickButtons.slice(0, 3).join(', ')}`
+                        }
+                        className="flex-1 min-w-0 px-3 py-2 text-base sm:text-xs font-mono font-bold bg-transparent focus:outline-none tabular-nums"
                       />
                       <button
                         type="button"
@@ -544,13 +545,13 @@ export const DemandSelectorModal: React.FC<DemandSelectorModalProps> = ({
                           key={amt}
                           type="button"
                           onClick={() => handleAddQuickPack(item.key, amt)}
-                          className={`px-2 py-1 rounded-lg border text-[11px] font-bold cursor-pointer transition-all tabular-nums ${
+                          className={`px-2 py-1 min-h-[30px] rounded-lg border text-[11px] font-bold cursor-pointer transition-all tabular-nums ${
                             darkMode
                               ? 'bg-[#17261D] border-[#253C2E] text-slate-200 hover:border-[#22C55E]/60 hover:text-[#22C55E]'
                               : 'bg-slate-100 border-slate-200 text-slate-700 hover:bg-emerald-50 hover:text-emerald-700'
                           }`}
                         >
-                          +{amt}{draft.unitType === 'kg' ? 'kg' : ''}
+                          {formatQuickPackButtonLabel(amt, draft.unitType)}
                         </button>
                       ))}
                     </div>
@@ -570,7 +571,7 @@ export const DemandSelectorModal: React.FC<DemandSelectorModalProps> = ({
                                 : 'bg-slate-50 border-slate-200 text-slate-700 hover:border-rose-300 hover:text-rose-600'
                             }`}
                           >
-                            <span>{formatPackNum(packVal)} {draft.unitType}</span>
+                            <span>{formatDemandPackLabel(packVal, draft.unitType)}</span>
                             <X size={11} className="text-slate-400" />
                           </button>
                         ))}

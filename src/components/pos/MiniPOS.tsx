@@ -20,7 +20,7 @@ import {
 } from 'lucide-react';
 import { useStore } from '../../context/StoreContext';
 import { Product, UnitType, PaymentMethod, PaymentStatus } from '../../types';
-import { getProductImageUrl, handleImageFallback } from '../../utils/imageUtils';
+import { resolveProductImage, resolveProductFallbackImage, handleImageFallback } from '../../utils/imageUtils';
 import { sortProductsBySales } from '../../utils/productUtils';
 
 export const MiniPOS: React.FC = () => {
@@ -178,9 +178,10 @@ export const MiniPOS: React.FC = () => {
                     <div className="space-y-2">
                       <div className="w-full aspect-video rounded-xl overflow-hidden bg-black/5 relative">
                         <img 
-                          src={getProductImageUrl(p.image)} 
+                          src={resolveProductImage(p)} 
                           alt={p.name} 
-                          onError={handleImageFallback}
+                          referrerPolicy="no-referrer"
+                          onError={(e) => handleImageFallback(e, resolveProductFallbackImage(p))}
                           className="w-full h-full object-cover group-hover:scale-105 transition-transform" 
                         />
                         <span className="absolute bottom-1 right-1 px-1.5 py-0.5 rounded-md bg-black/60 text-white text-[9px] font-mono">
@@ -392,7 +393,7 @@ export const MiniPOS: React.FC = () => {
                         <td className="py-3">
                           <div className="flex items-center gap-2.5">
                             <div className="w-9 h-9 rounded-xl overflow-hidden bg-black/10 shrink-0">
-                              <img src={getProductImageUrl(product.image)} alt={product.name} className="w-full h-full object-cover" />
+                              <img src={resolveProductImage(product)} alt={product.name} referrerPolicy="no-referrer" onError={(e) => handleImageFallback(e, resolveProductFallbackImage(product))} className="w-full h-full object-cover" />
                             </div>
                             <div>
                               <p className="font-bold">{product.name}</p>

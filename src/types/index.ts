@@ -42,7 +42,9 @@ export interface Product {
   baseUnit: BaseUnitType;
   currentStock: number; // in base units (e.g. 50 kg)
   minStockAlert: number;
-  image: string;
+  image: string; // Primary uploaded image or default asset
+  imageUrl?: string; // First-priority external image URL link
+  uploadedImage?: string; // Explicit backup of uploaded/local image
   description: string;
   isActive: boolean;
   updatedAt: string;
@@ -66,6 +68,7 @@ export interface CartItem {
   subtotal: number;
   originalSubtotal?: number; // slashed original subtotal
   image: string;
+  fallbackImage?: string;
 }
 
 export type OrderStatus = 
@@ -349,6 +352,8 @@ export interface DemandListItem {
   urduName?: string;
   category: string;
   image?: string;
+  imageUrl?: string;
+  fallbackImage?: string;
   unitType: DemandUnitType;
   packs: number[];
   totalQty: number;

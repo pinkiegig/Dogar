@@ -9,6 +9,13 @@ export const PRESET_IMAGE_OPTIONS = [
   { label: 'Potato & Onion (آلو پیاز)', path: '/images/fresh_potatoes_onions_1793434099256.jpg' },
 ];
 
+export interface ProductImageSource {
+  imageUrl?: string;
+  uploadedImage?: string;
+  fallbackImage?: string;
+  image?: string;
+}
+
 /**
  * Normalizes any image URL or legacy path (e.g. /src/assets/images/...)
  * into a valid production URL path.
@@ -46,15 +53,58 @@ export function getProductImageUrl(src?: string): string {
 }
 
 /**
- * Safe image error handler that falls back to DEFAULT_PRODUCT_IMAGE
- * without looping infinitely.
+ * First-priority URL resolver:
+ * 1) `imageUrl` (external link provided by user)
+ * 2) `uploadedImage` / `fallbackImage` / `image` (uploaded photo)
+ * 3) DEFAULT_PRODUCT_IMAGE
  */
-export function handleImageFallback(e: React.SyntheticEvent<HTMLImageElement, Event>) {
+export function resolveProductImage(source?: ProductImageSource | string | null): string {
+  if (!source) return DEFAULT_PRODUCT_IMAGE;
+  if (typeof source === 'string') return getProductImageUrl(source);
+
+  const link = typeof source.imageUrl === 'string' ? source.imageUrl.trim() : '';
+  if (link) {
+    return getProductImageUrl(link);
+  }
+  return getProductImageUrl(source.uploadedImage || source.fallbackImage || source.image);
+}
+
+/**
+ * Returns the backup uploaded/local image path for when a primary `imageUrl` link fails or is unavailable.
+ */
+export function resolveProductFallbackImage(source?: ProductImageSource | null): string {
+  if (!source) return DEFAULT_PRODUCT_IMAGE;
+  return getProductImageUrl(source.uploadedImage || source.fallbackImage || source.image);
+}
+
+/**
+ * Safe image error handler:
+ * 1) If a primary `imageUrl` failed and a distinct uploaded `fallbackSrc` exists, falls back to the uploaded image first.
+ * 2) Otherwise falls back cleanly to DEFAULT_PRODUCT_IMAGE without looping infinitely.
+ */
+export function handleImageFallback(
+  e: React.SyntheticEvent<HTMLImageElement, Event>,
+  fallbackSrc?: string
+) {
   const target = e.currentTarget;
   if (!target) return;
 
-  const currentSrc = target.src || '';
-  if (!currentSrc.includes('fresh_vegetables_basket_1793434096925.jpg')) {
+  const normalizedFallback = fallbackSrc ? getProductImageUrl(fallbackSrc) : '';
+  const currentSrc = target.getAttribute('src') || target.src || '';
+
+  if (
+    target.dataset.triedFallback !== '1' &&
+    normalizedFallback &&
+    normalizedFallback !== DEFAULT_PRODUCT_IMAGE &&
+    currentSrc !== normalizedFallback &&
+    !target.src.endsWith(normalizedFallback)
+  ) {
+    target.dataset.triedFallback = '1';
+    target.src = normalizedFallback;
+    return;
+  }
+
+  if (!target.src.includes('fresh_vegetables_basket_1793434096925.jpg')) {
     target.src = DEFAULT_PRODUCT_IMAGE;
   }
 }

@@ -12,7 +12,7 @@ import {
   Tag
 } from 'lucide-react';
 import { useStore } from '../../context/StoreContext';
-import { getProductImageUrl, handleImageFallback } from '../../utils/imageUtils';
+import { resolveProductImage, resolveProductFallbackImage, handleImageFallback } from '../../utils/imageUtils';
 
 interface AdminBulkPricingModuleProps {
   onBackToOverview: () => void;
@@ -664,9 +664,9 @@ export const AdminBulkPricingModule: React.FC<AdminBulkPricingModuleProps> = ({
                           className="w-4 h-4 accent-[#22C55E] cursor-pointer shrink-0"
                         />
                         <img
-                          src={getProductImageUrl(p.image)}
+                          src={resolveProductImage(p)}
                           alt={p.name}
-                          onError={handleImageFallback}
+                          onError={(e) => handleImageFallback(e, resolveProductFallbackImage(p))}
                           referrerPolicy="no-referrer"
                           className="w-10 h-10 rounded-xl object-cover shrink-0 border border-white/10"
                         />
@@ -771,9 +771,9 @@ export const AdminBulkPricingModule: React.FC<AdminBulkPricingModuleProps> = ({
                       <td className="py-2.5 px-3">
                         <div className="flex items-center gap-2.5 min-w-0">
                           <img
-                            src={getProductImageUrl(p.image)}
+                            src={resolveProductImage(p)}
                             alt={p.name}
-                            onError={handleImageFallback}
+                            onError={(e) => handleImageFallback(e, resolveProductFallbackImage(p))}
                             referrerPolicy="no-referrer"
                             className="w-8 h-8 rounded-lg object-cover shrink-0 border border-white/10"
                           />

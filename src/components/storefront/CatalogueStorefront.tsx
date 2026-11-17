@@ -8,7 +8,7 @@ import {
 } from 'lucide-react';
 import { useStore } from '../../context/StoreContext';
 import { UnitType } from '../../types';
-import { getProductImageUrl, handleImageFallback } from '../../utils/imageUtils';
+import { resolveProductImage, resolveProductFallbackImage, handleImageFallback } from '../../utils/imageUtils';
 import { sortProductsBySales, getProductSalesCount, formatSalesLabel } from '../../utils/productUtils';
 import { CartCheckoutModal } from './CartCheckoutModal';
 
@@ -167,10 +167,10 @@ export const CatalogueStorefront: React.FC<CatalogueStorefrontProps> = () => {
                   {/* Product Thumbnail */}
                   <div className="w-16 h-16 sm:w-18 sm:h-18 rounded-xl overflow-hidden shrink-0 bg-white/5 border border-white/10 flex items-center justify-center">
                     <img 
-                      src={getProductImageUrl(product.image)} 
+                      src={resolveProductImage(product)} 
                       alt={product.name} 
                       referrerPolicy="no-referrer"
-                      onError={handleImageFallback}
+                      onError={(e) => handleImageFallback(e, resolveProductFallbackImage(product))}
                       className="w-full h-full object-cover"
                     />
                   </div>

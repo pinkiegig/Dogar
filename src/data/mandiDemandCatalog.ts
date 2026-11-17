@@ -1,4 +1,5 @@
 import { DemandListItem, DemandUnitType, Product } from '../types';
+import { resolveProductImage, resolveProductFallbackImage } from '../utils/imageUtils';
 
 export interface MandiCatalogEntry {
   key: string;
@@ -9,6 +10,8 @@ export interface MandiCatalogEntry {
   smartGroup: 'Root' | 'Leafy' | 'Fruit' | 'Vegetable';
   isEssential: boolean;
   image: string;
+  imageUrl?: string;
+  fallbackImage?: string;
   unitType: DemandUnitType;
   searchAliases: string;
   isCustom?: boolean;
@@ -668,7 +671,7 @@ export function buildMandiDemandCatalog(
         if (!idMatch && kwIndex === -1) return null;
 
         let score = 0;
-        if (isCustomUploadedProductImage(p.image)) score += 200;
+        if (isCustomUploadedProductImage(p.imageUrl) || isCustomUploadedProductImage(p.uploadedImage) || isCustomUploadedProductImage(p.image)) score += 200;
         if (idMatch) score += 120;
         if (kwIndex === 0) score += 60;
         else if (kwIndex > 0) score += 30;
@@ -685,6 +688,10 @@ export function buildMandiDemandCatalog(
       matchedProductIds.add(matchedProd.id);
     }
 
+    const matchedLink = matchedProd?.imageUrl?.trim() || undefined;
+    const matchedBackup = matchedProd ? resolveProductFallbackImage(matchedProd) : undefined;
+    const matchedPrimary = matchedProd ? resolveProductImage(matchedProd) : std.image;
+
     catalog.push({
       key: matchedProd ? matchedProd.id : std.key,
       productId: matchedProd?.id,
@@ -693,7 +700,9 @@ export function buildMandiDemandCatalog(
       category: std.smartGroup === 'Fruit' ? 'Fruits' : 'Vegetables',
       smartGroup: std.smartGroup,
       isEssential: std.isEssential,
-      image: matchedProd?.image || std.image,
+      image: matchedPrimary,
+      imageUrl: matchedLink,
+      fallbackImage: matchedBackup,
       unitType: std.key === 'mandi-lemon' ? 'pcs' : matchedProd ? mapBaseUnitToDemandUnit(matchedProd.baseUnit) : std.unitType,
       searchAliases: `${std.name} ${std.urduName} ${std.aliases} ${matchedProd?.name || ''}`.toLowerCase(),
       isCustom: false,
@@ -719,7 +728,9 @@ export function buildMandiDemandCatalog(
       category: p.category || 'Vegetables',
       smartGroup,
       isEssential: false,
-      image: p.image || IMG_BASKET,
+      image: resolveProductImage(p) || IMG_BASKET,
+      imageUrl: p.imageUrl?.trim() || undefined,
+      fallbackImage: resolveProductFallbackImage(p),
       unitType: mapBaseUnitToDemandUnit(p.baseUnit),
       searchAliases: `${p.name} ${cleanName} ${urduMatch} ${p.category || ''}`.toLowerCase(),
       isCustom: false,
@@ -741,7 +752,9 @@ export function buildMandiDemandCatalog(
         category: it.category || 'Vegetables',
         smartGroup: 'Vegetable',
         isEssential: false,
-        image: it.image || IMG_BASKET,
+        image: resolveProductImage(it) || IMG_BASKET,
+        imageUrl: it.imageUrl?.trim() || undefined,
+        fallbackImage: it.fallbackImage || it.image,
         unitType: it.unitType || 'kg',
         searchAliases: `${it.name} ${it.urduName || ''} ${it.category || ''}`.toLowerCase(),
         isCustom: true,

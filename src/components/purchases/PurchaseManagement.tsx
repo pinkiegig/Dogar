@@ -31,7 +31,7 @@ import {
 } from 'lucide-react';
 import { useStore } from '../../context/StoreContext';
 import { PurchaseItem, PaymentMethod, Product } from '../../types';
-import { getProductImageUrl, handleImageFallback } from '../../utils/imageUtils';
+import { resolveProductImage, resolveProductFallbackImage, handleImageFallback } from '../../utils/imageUtils';
 
 interface MandiRowData {
   product: Product;
@@ -679,10 +679,11 @@ export const PurchaseManagement: React.FC = () => {
                         <td className="py-4 px-3 text-center">
                           <div className="w-12 h-12 rounded-xl overflow-hidden bg-slate-100 border border-slate-200 mx-auto shadow-2xs flex items-center justify-center">
                             <img
-                              src={getProductImageUrl(row.product.image)}
+                              src={resolveProductImage(row.product)}
                               alt={row.product.name}
+                              referrerPolicy="no-referrer"
                               className="w-full h-full object-cover"
-                              onError={handleImageFallback}
+                              onError={(e) => handleImageFallback(e, resolveProductFallbackImage(row.product))}
                             />
                           </div>
                         </td>

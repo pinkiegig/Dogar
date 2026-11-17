@@ -20,7 +20,9 @@ import {
 import { useStore } from '../../context/StoreContext';
 import { Product, ProductCategory, BaseUnitType } from '../../types';
 import { 
-  getProductImageUrl, 
+  getProductImageUrl,
+  resolveProductImage,
+  resolveProductFallbackImage,
   handleImageFallback, 
   compressImageFile, 
   PRESET_IMAGE_OPTIONS 
@@ -64,6 +66,7 @@ export const ProductManagement: React.FC = () => {
   const [currentStock, setCurrentStock] = useState<number>(50);
   const [minStockAlert, setMinStockAlert] = useState<number>(15);
   const [image, setImage] = useState('');
+  const [imageUrl, setImageUrl] = useState('');
   const [description, setDescription] = useState('');
   const [isActive, setIsActive] = useState<boolean>(true);
 
@@ -79,6 +82,7 @@ export const ProductManagement: React.FC = () => {
     setCurrentStock(50);
     setMinStockAlert(15);
     setImage(PRESET_IMAGES[0].path);
+    setImageUrl('');
     setDescription('');
     setIsActive(true);
     setIsModalOpen(true);
@@ -95,7 +99,8 @@ export const ProductManagement: React.FC = () => {
     setBaseUnit(p.baseUnit);
     setCurrentStock(p.currentStock);
     setMinStockAlert(p.minStockAlert);
-    setImage(p.image);
+    setImage(p.uploadedImage || p.image || PRESET_IMAGES[0].path);
+    setImageUrl(p.imageUrl || '');
     setDescription(p.description);
     setIsActive(p.isActive !== false);
     setIsModalOpen(true);
@@ -128,6 +133,8 @@ export const ProductManagement: React.FC = () => {
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    const uploadedBackup = image || PRESET_IMAGES[0].path;
+    const cleanLink = imageUrl.trim();
     if (editingProduct) {
       updateProduct(editingProduct.id, {
         name,
@@ -139,7 +146,9 @@ export const ProductManagement: React.FC = () => {
         baseUnit,
         currentStock,
         minStockAlert,
-        image: image || PRESET_IMAGES[0].path,
+        imageUrl: cleanLink,
+        image: uploadedBackup,
+        uploadedImage: uploadedBackup,
         description,
         isActive
       });
@@ -154,7 +163,9 @@ export const ProductManagement: React.FC = () => {
         baseUnit,
         currentStock,
         minStockAlert,
-        image: image || PRESET_IMAGES[0].path,
+        imageUrl: cleanLink,
+        image: uploadedBackup,
+        uploadedImage: uploadedBackup,
         description,
         isActive
       });
@@ -282,11 +293,11 @@ export const ProductManagement: React.FC = () => {
                     <td className="py-3 px-4">
                       <div className="flex items-center gap-3">
                         <img 
-                          src={getProductImageUrl(prod.image)} 
+                          src={resolveProductImage(prod)} 
                           alt={prod.name} 
                           referrerPolicy="no-referrer"
                           className="w-10 h-10 rounded-xl object-cover bg-slate-100 shrink-0" 
-                          onError={handleImageFallback}
+                          onError={(e) => handleImageFallback(e, resolveProductFallbackImage(prod))}
                         />
                         <div>
                           <div className="font-bold text-[#202923]">{prod.name}</div>
@@ -497,31 +508,63 @@ export const ProductManagement: React.FC = () => {
                 </div>
               </div>
 
-              {/* Produce Photo: Custom Upload, Presets & URL */}
-              <div className="space-y-2.5">
+              {/* Produce Photo: 1st Priority URL Link, 2nd Uploaded Backup, 3rd Presets */}
+              <div className="space-y-3">
                 <div className="flex items-center justify-between">
                   <label className="block text-slate-700 font-bold">
                     Produce Photo / سبزی یا پروڈکٹ کی تصویر
                   </label>
-                  {image && (
-                    <span className="text-[10px] text-emerald-700 font-semibold bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200">
-                      ✓ Photo Selected
+                  {imageUrl.trim() ? (
+                    <span className="text-[10px] text-emerald-700 font-bold bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200">
+                      1st Priority: URL Link Active
                     </span>
-                  )}
+                  ) : image ? (
+                    <span className="text-[10px] text-slate-600 font-semibold bg-slate-100 px-2 py-0.5 rounded-full border border-slate-200">
+                      ✓ Uploaded Backup Selected
+                    </span>
+                  ) : null}
                 </div>
 
-                {/* 1. Custom Image Upload Box */}
+                {/* 1. First Priority External URL Link */}
+                <div className="bg-emerald-50/70 border border-emerald-200 rounded-2xl p-3 space-y-1.5">
+                  <div className="flex items-center justify-between">
+                    <label className="text-[11px] font-bold text-[#16834A]">
+                      1st Priority: Image URL Link (اول ترجیح لنک)
+                    </label>
+                    {imageUrl.trim() && (
+                      <button
+                        type="button"
+                        onClick={() => setImageUrl('')}
+                        className="text-[10px] font-bold text-rose-600 hover:underline cursor-pointer"
+                      >
+                        Clear Link
+                      </button>
+                    )}
+                  </div>
+                  <input
+                    type="url"
+                    placeholder="https://example.com/your-image.jpg"
+                    value={imageUrl}
+                    onChange={(e) => setImageUrl(e.target.value)}
+                    className="w-full bg-white border border-emerald-300 focus:border-[#16834A] rounded-xl px-3 py-2 text-slate-800 outline-none font-mono text-xs"
+                  />
+                  <p className="text-[10px] text-slate-500">
+                    اگر لنک دیا گیا ہو تو سب سے پہلے یہی تصویر دکھائی جائے گی؛ لنک نہ ہونے یا ناکام ہونے پر اپلوڈ شدہ تصویر خودکار شو ہوگی۔
+                  </p>
+                </div>
+
+                {/* 2. Backup Uploaded Image Box */}
                 <div className="bg-[#F4F7F5] border border-dashed border-[#16834A]/40 hover:border-[#16834A] rounded-2xl p-3.5 transition-colors">
                   <div className="flex flex-col sm:flex-row items-center gap-3.5">
                     {/* Live Preview Thumbnail */}
                     <div className="relative w-20 h-20 rounded-xl overflow-hidden bg-white border border-[#E2E8E5] shrink-0 shadow-2xs flex items-center justify-center">
-                      {image ? (
+                      {imageUrl.trim() || image ? (
                         <img 
-                          src={getProductImageUrl(image)} 
+                          src={resolveProductImage({ imageUrl, image })} 
                           alt="Product preview" 
                           referrerPolicy="no-referrer"
                           className="w-full h-full object-cover"
-                          onError={handleImageFallback}
+                          onError={(e) => handleImageFallback(e, getProductImageUrl(image))}
                         />
                       ) : (
                         <ImageIcon size={24} className="text-slate-300" />
@@ -536,7 +579,7 @@ export const ProductManagement: React.FC = () => {
                           className="px-3.5 py-1.5 rounded-xl bg-[#16834A] hover:bg-[#126B3C] text-white font-bold text-xs flex items-center gap-1.5 cursor-pointer shadow-xs transition-colors"
                         >
                           <Upload size={14} />
-                          <span>کسٹم تصویر اپلوڈ کریں (Upload Image)</span>
+                          <span>2nd Priority Backup: Upload Image (اپلوڈ کریں)</span>
                         </label>
                         <input
                           id="product-image-upload"
@@ -552,21 +595,21 @@ export const ProductManagement: React.FC = () => {
                             onClick={() => setImage(PRESET_IMAGES[0].path)}
                             className="px-2.5 py-1.5 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-700 text-xs font-semibold cursor-pointer"
                           >
-                            Reset
+                            Reset Backup
                           </button>
                         )}
                       </div>
                       <p className="text-[11px] text-slate-500">
-                        موبائل یا کمپیوٹر سے کوئی بھی تصویر منتخب کریں (JPG, PNG, WebP)
+                        موبائل یا کمپیوٹر سے بیک اپ تصویر منتخب کریں (JPG, PNG, WebP)
                       </p>
                     </div>
                   </div>
                 </div>
 
-                {/* 2. Preset High-Res Photos */}
+                {/* 3. Preset High-Res Photos */}
                 <div>
                   <span className="text-[11px] font-semibold text-slate-500 mb-1.5 block">
-                    Or pick from Dogar Sabzi catalog presets:
+                    Or pick backup from Dogar Sabzi catalog presets:
                   </span>
                   <div className="grid grid-cols-4 gap-2 mb-2">
                     {PRESET_IMAGES.map((preset) => (
@@ -583,21 +626,6 @@ export const ProductManagement: React.FC = () => {
                       </button>
                     ))}
                   </div>
-                </div>
-
-                {/* 3. Custom Image URL / Path */}
-                <div>
-                  <input
-                    type="text"
-                    placeholder="Or enter image URL (https://... or /src/assets/...)"
-                    value={image.startsWith('data:') ? '[Custom Uploaded Image Data]' : image}
-                    onChange={(e) => {
-                      if (!e.target.value.startsWith('[Custom')) {
-                        setImage(e.target.value);
-                      }
-                    }}
-                    className="w-full bg-[#F4F7F5] border border-[#E2E8E5] focus:border-[#16834A] rounded-xl px-3 py-2 text-slate-800 outline-none font-mono text-[11px]"
-                  />
                 </div>
               </div>
 

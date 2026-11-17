@@ -14,7 +14,7 @@ import {
 } from 'lucide-react';
 import { useStore } from '../../context/StoreContext';
 import { Product } from '../../types';
-import { getProductImageUrl, handleImageFallback } from '../../utils/imageUtils';
+import { resolveProductImage, resolveProductFallbackImage, handleImageFallback } from '../../utils/imageUtils';
 import { sortProductsBySales } from '../../utils/productUtils';
 
 export const DailyPriceUpdate: React.FC = () => {
@@ -239,11 +239,11 @@ export const DailyPriceUpdate: React.FC = () => {
                     <td className="py-3.5 px-4">
                       <div className="flex items-center gap-3">
                         <img 
-                          src={getProductImageUrl(prod.image)} 
+                          src={resolveProductImage(prod)} 
                           alt={prod.name} 
                           referrerPolicy="no-referrer"
                           className="w-9 h-9 rounded-lg object-cover bg-slate-100 shrink-0" 
-                          onError={handleImageFallback}
+                          onError={(e) => handleImageFallback(e, resolveProductFallbackImage(prod))}
                         />
                         <div>
                           <div className="font-bold text-[#202923]">{prod.name}</div>

@@ -11,7 +11,7 @@ import {
 } from 'lucide-react';
 import { useStore } from '../../context/StoreContext';
 import { sortProductsBySales } from '../../utils/productUtils';
-import { getProductImageUrl, handleImageFallback } from '../../utils/imageUtils';
+import { resolveProductImage, resolveProductFallbackImage, handleImageFallback } from '../../utils/imageUtils';
 import { generateRateListImage } from '../../lib/receiptCanvas';
 
 interface DailyRateListModalProps {
@@ -229,9 +229,9 @@ export const DailyRateListModal: React.FC<DailyRateListModalProps> = ({ isOpen, 
                         </span>
                         <div className="w-9 h-9 rounded-lg overflow-hidden border border-slate-200 bg-slate-100 shrink-0">
                           <img
-                            src={getProductImageUrl(p.image)}
+                            src={resolveProductImage(p)}
                             alt={displayName}
-                            onError={handleImageFallback}
+                            onError={(e) => handleImageFallback(e, resolveProductFallbackImage(p))}
                             referrerPolicy="no-referrer"
                             className="w-full h-full object-cover"
                           />

@@ -10,7 +10,7 @@ import {
 } from 'lucide-react';
 import { DemandListItem, DemandUnitType } from '../../types';
 import { useStore } from '../../context/StoreContext';
-import { getProductImageUrl, handleImageFallback } from '../../utils/imageUtils';
+import { resolveProductImage, resolveProductFallbackImage, handleImageFallback } from '../../utils/imageUtils';
 import { buildMandiDemandCatalog, MandiCatalogEntry } from '../../data/mandiDemandCatalog';
 import {
   getQuickPackOptions,
@@ -259,7 +259,9 @@ export const DemandSelectorModal: React.FC<DemandSelectorModalProps> = ({
         name: item.name,
         urduName: item.urduName,
         category: item.smartGroup,
+        imageUrl: item.imageUrl,
         image: item.image,
+        fallbackImage: item.fallbackImage,
         unitType: d.unitType,
         packs: cleanPacks,
         totalQty,
@@ -449,9 +451,9 @@ export const DemandSelectorModal: React.FC<DemandSelectorModalProps> = ({
                           darkMode ? 'border-[#2E4D3A] bg-[#0B120E]' : 'border-emerald-200 bg-white'
                         }`}>
                           <img
-                            src={getProductImageUrl(item.image)}
+                            src={resolveProductImage(item)}
                             alt={item.name}
-                            onError={handleImageFallback}
+                            onError={(e) => handleImageFallback(e, resolveProductFallbackImage(item))}
                             referrerPolicy="no-referrer"
                             className="w-full h-full object-cover"
                           />

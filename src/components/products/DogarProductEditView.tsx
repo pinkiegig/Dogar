@@ -26,7 +26,9 @@ import { DailyRateListModal } from './DailyRateListModal';
 import { useStore } from '../../context/StoreContext';
 import { Product, ProductCategory, BaseUnitType } from '../../types';
 import { 
-  getProductImageUrl, 
+  getProductImageUrl,
+  resolveProductImage,
+  resolveProductFallbackImage,
   handleImageFallback, 
   compressImageFile, 
   PRESET_IMAGE_OPTIONS 
@@ -169,9 +171,9 @@ export const DogarProductEditView: React.FC = () => {
     setFormBaseUnit(p.baseUnit);
     setFormSellingPrice(p.sellingPrice);
     setFormPurchasePrice(p.purchasePrice || Math.round(p.sellingPrice * 0.8));
-    setFormImage(p.image || PRESET_IMAGE_OPTIONS[0].path);
+    setFormImage(p.uploadedImage || p.image || PRESET_IMAGE_OPTIONS[0].path);
     setFormIsActive(p.isActive !== false);
-    setCustomImageUrl('');
+    setCustomImageUrl(p.imageUrl || '');
     setIsEditModalOpen(true);
   };
 
@@ -207,7 +209,8 @@ export const DogarProductEditView: React.FC = () => {
       return;
     }
 
-    const finalImage = customImageUrl.trim() || formImage || PRESET_IMAGE_OPTIONS[0].path;
+    const trimmedLink = customImageUrl.trim();
+    const uploadedBackup = formImage || PRESET_IMAGE_OPTIONS[0].path;
     const standardizedName = formName.trim();
 
     if (editingProduct) {
@@ -218,7 +221,9 @@ export const DogarProductEditView: React.FC = () => {
         baseUnit: formBaseUnit,
         sellingPrice: Number(formSellingPrice) || 0,
         purchasePrice: Number(formPurchasePrice) || 0,
-        image: finalImage,
+        imageUrl: trimmedLink,
+        image: uploadedBackup,
+        uploadedImage: uploadedBackup,
         isActive: formIsActive
       });
       showToast(`${standardizedName} updated successfully!`);
@@ -235,7 +240,9 @@ export const DogarProductEditView: React.FC = () => {
         purchasePrice: Number(formPurchasePrice) || 0,
         currentStock: 50,
         minStockAlert: 10,
-        image: finalImage,
+        imageUrl: trimmedLink,
+        image: uploadedBackup,
+        uploadedImage: uploadedBackup,
         description: `${standardizedName} fresh mandi quality from Dogar Sabzi`,
         isActive: formIsActive
       });
@@ -1005,9 +1012,9 @@ export const DogarProductEditView: React.FC = () => {
                 <div className="flex items-start gap-3">
                   <div className="w-13 h-13 rounded-xl overflow-hidden bg-black/10 shrink-0 border border-white/10 flex items-center justify-center">
                     <img
-                      src={getProductImageUrl(prod.image)}
+                      src={resolveProductImage(prod)}
                       alt={prod.name}
-                      onError={handleImageFallback}
+                      onError={(e) => handleImageFallback(e, resolveProductFallbackImage(prod))}
                       referrerPolicy="no-referrer"
                       className="w-full h-full object-cover"
                     />
@@ -1424,37 +1431,79 @@ export const DogarProductEditView: React.FC = () => {
                 </div>
               </div>
 
-              {/* 4. Product Image Selection */}
-              <div>
-                <label className="block font-bold mb-1 opacity-90 text-[11px]">
-                  Vegetable Image
-                </label>
-                
-                <div className="flex items-center gap-3">
-                  <div className="w-14 h-14 rounded-xl overflow-hidden bg-black/20 border border-white/10 shrink-0 flex items-center justify-center">
-                    <img
-                      src={getProductImageUrl(formImage)}
-                      alt="Preview"
-                      onError={handleImageFallback}
-                      className="w-full h-full object-cover"
-                    />
-                  </div>
-
-                  <div className="flex-1">
-                    <label className={`
-                      inline-flex items-center gap-1.5 px-3.5 min-h-[40px] py-2 rounded-xl border text-xs sm:text-[11px] font-semibold cursor-pointer transition-all
-                      ${darkMode ? 'bg-[#18261D] border-[#273B2C] hover:bg-[#203327]' : 'bg-slate-100 border-slate-200 hover:bg-slate-200'}
-                    `}>
-                      <Upload size={13} />
-                      <span>{isUploadingImage ? 'Uploading...' : 'Upload Image'}</span>
-                      <input
-                        type="file"
-                        accept="image/*"
-                        onChange={handleImageUpload}
-                        disabled={isUploadingImage}
-                        className="hidden"
-                      />
+              {/* 4. Product Image Selection: 1st Priority URL Link + Uploaded Backup */}
+              <div className="space-y-3">
+                {/* 1st Priority: External Image URL Link */}
+                <div>
+                  <div className="flex items-center justify-between gap-2 mb-1">
+                    <label className="font-bold text-[11px] text-[#16834A] dark:text-[#22C55E]">
+                      1st Priority: Image URL Link (اول ترجیح لنک)
                     </label>
+                    {customImageUrl.trim() && (
+                      <button
+                        type="button"
+                        onClick={() => setCustomImageUrl('')}
+                        className="text-[10px] font-bold text-rose-500 hover:underline cursor-pointer"
+                      >
+                        Clear Link
+                      </button>
+                    )}
+                  </div>
+                  <input
+                    type="url"
+                    placeholder="https://example.com/vegetable-photo.jpg"
+                    value={customImageUrl}
+                    onChange={(e) => setCustomImageUrl(e.target.value)}
+                    className={`w-full px-3 py-2 min-h-[42px] rounded-xl border text-base sm:text-xs font-mono focus:outline-none focus:border-[#22C55E] ${
+                      darkMode ? 'bg-[#142018] border-[#223327] text-emerald-300' : 'bg-white border-slate-300 text-slate-800'
+                    }`}
+                  />
+                  <p className="text-[10px] opacity-70 mt-1">
+                    جب لنک موجود ہوگا تو سب سے پہلے یہی تصویر نظر آئے گی؛ لنک خالی یا ناکام ہونے پر اپلوڈ شدہ تصویر دکھائی جائے گی۔
+                  </p>
+                </div>
+
+                {/* 2nd Priority: Uploaded Photo Backup */}
+                <div>
+                  <label className="block font-bold mb-1 opacity-90 text-[11px]">
+                    2nd Priority (Backup): Upload Image (بیک اپ تصویر)
+                  </label>
+                  <div className="flex items-center gap-3">
+                    <div className="w-14 h-14 rounded-xl overflow-hidden bg-black/20 border border-white/10 shrink-0 flex items-center justify-center">
+                      <img
+                        src={resolveProductImage({ imageUrl: customImageUrl, image: formImage })}
+                        alt="Preview"
+                        referrerPolicy="no-referrer"
+                        onError={(e) => handleImageFallback(e, getProductImageUrl(formImage))}
+                        className="w-full h-full object-cover"
+                      />
+                    </div>
+
+                    <div className="flex-1 flex flex-wrap items-center gap-2">
+                      <label className={`
+                        inline-flex items-center gap-1.5 px-3.5 min-h-[40px] py-2 rounded-xl border text-xs sm:text-[11px] font-semibold cursor-pointer transition-all
+                        ${darkMode ? 'bg-[#18261D] border-[#273B2C] hover:bg-[#203327]' : 'bg-slate-100 border-slate-200 hover:bg-slate-200'}
+                      `}>
+                        <Upload size={13} />
+                        <span>{isUploadingImage ? 'Uploading...' : 'Upload Image'}</span>
+                        <input
+                          type="file"
+                          accept="image/*"
+                          onChange={handleImageUpload}
+                          disabled={isUploadingImage}
+                          className="hidden"
+                        />
+                      </label>
+                      {customImageUrl.trim() ? (
+                        <span className="text-[10px] font-bold px-2 py-1 rounded-lg bg-[#22C55E]/15 text-[#16834A] dark:text-[#22C55E]">
+                          Active: URL Link (1st Priority)
+                        </span>
+                      ) : (
+                        <span className="text-[10px] font-semibold opacity-70">
+                          Active: Uploaded Photo
+                        </span>
+                      )}
+                    </div>
                   </div>
                 </div>
               </div>

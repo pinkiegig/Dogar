@@ -15,7 +15,7 @@ import {
 } from 'lucide-react';
 import { DemandListItem, DemandUnitType } from '../../types';
 import { useStore } from '../../context/StoreContext';
-import { getProductImageUrl, handleImageFallback } from '../../utils/imageUtils';
+import { resolveProductImage, resolveProductFallbackImage, handleImageFallback } from '../../utils/imageUtils';
 import { generateDemandSheetImage } from '../../lib/receiptCanvas';
 import { buildMandiDemandCatalog, isCustomUploadedProductImage } from '../../data/mandiDemandCatalog';
 import { DemandSelectorModal } from './DemandSelectorModal';
@@ -58,7 +58,7 @@ export const DemandListView: React.FC = () => {
   );
   const catalogCount = demandCatalog.length;
 
-  // Keep Demand List items paired with the latest uploaded product photos from live catalog
+  // Keep Demand List items paired with the latest 1st-priority URL link & uploaded backup photo from live catalog
   const resolvedDemandItems = useMemo(() => {
     return activeDemandItems.map((item) => {
       const byName = demandCatalog.find(
@@ -70,15 +70,24 @@ export const DemandListView: React.FC = () => {
       const matched = byName || byId;
       if (!matched) return item;
 
-      // Upgrade generic stock placeholder or previously cross-matched name mismatch (e.g. Onion vs Hara Pyaz)
-      const itemHasCustom = isCustomUploadedProductImage(item.image);
-      const catalogHasCustom = isCustomUploadedProductImage(matched.image);
+      // Upgrade generic stock placeholder, sync 1st-priority imageUrl link, or fix previously cross-matched name mismatch
+      const catalogHasLink = Boolean(matched.imageUrl?.trim());
+      const itemHasCustom = isCustomUploadedProductImage(item.imageUrl || item.fallbackImage || item.image);
+      const catalogHasCustom = isCustomUploadedProductImage(matched.imageUrl || matched.fallbackImage || matched.image);
       const idMismatchedByName = Boolean(byName && byName.productId && item.productId && byName.productId !== item.productId);
 
-      if ((!itemHasCustom && catalogHasCustom) || (idMismatchedByName && catalogHasCustom)) {
-        return { ...item, image: matched.image };
+      if (catalogHasLink || (!itemHasCustom && catalogHasCustom) || (idMismatchedByName && catalogHasCustom)) {
+        return {
+          ...item,
+          imageUrl: matched.imageUrl,
+          image: matched.image,
+          fallbackImage: matched.fallbackImage || item.fallbackImage || item.image
+        };
       }
-      return item;
+      return {
+        ...item,
+        fallbackImage: item.fallbackImage || matched.fallbackImage
+      };
     });
   }, [activeDemandItems, demandCatalog]);
 
@@ -449,9 +458,9 @@ export const DemandListView: React.FC = () => {
                       darkMode ? 'border-[#2E4D3A] bg-[#0B120E]' : 'border-emerald-200 bg-white'
                     }`}>
                       <img
-                        src={getProductImageUrl(item.image)}
+                        src={resolveProductImage(item)}
                         alt={item.name}
-                        onError={handleImageFallback}
+                        onError={(e) => handleImageFallback(e, resolveProductFallbackImage(item))}
                         referrerPolicy="no-referrer"
                         className="w-full h-full object-cover"
                       />
@@ -610,9 +619,9 @@ export const DemandListView: React.FC = () => {
                           darkMode ? 'border-[#2E4D3A] bg-[#0B120E]' : 'border-emerald-200 bg-white'
                         }`}>
                           <img
-                            src={getProductImageUrl(item.image)}
+                            src={resolveProductImage(item)}
                             alt={item.name}
-                            onError={handleImageFallback}
+                            onError={(e) => handleImageFallback(e, resolveProductFallbackImage(item))}
                             referrerPolicy="no-referrer"
                             className="w-full h-full object-cover"
                           />

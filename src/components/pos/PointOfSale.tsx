@@ -24,7 +24,7 @@ import {
 import { useStore } from '../../context/StoreContext';
 import { ProductCategory, UnitType, PaymentStatus, PaymentMethod, DeliveryPartner, Product } from '../../types';
 import { LAHORE_AREAS } from '../../data/initialData';
-import { getProductImageUrl, handleImageFallback } from '../../utils/imageUtils';
+import { resolveProductImage, resolveProductFallbackImage, handleImageFallback } from '../../utils/imageUtils';
 import { sortProductsBySales } from '../../utils/productUtils';
 
 const UNIT_OPTIONS: UnitType[] = [
@@ -276,11 +276,11 @@ export const PointOfSale: React.FC = () => {
                     {/* Product Image */}
                     <div className="relative aspect-4/3 w-full rounded-xl overflow-hidden bg-slate-100 mb-2.5">
                       <img
-                        src={getProductImageUrl(product.image)}
+                        src={resolveProductImage(product)}
                         alt={product.name}
                         referrerPolicy="no-referrer"
                         className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                        onError={handleImageFallback}
+                        onError={(e) => handleImageFallback(e, resolveProductFallbackImage(product))}
                       />
                       {/* Stock badge */}
                       <div className="absolute top-2 left-2 flex items-center gap-1">

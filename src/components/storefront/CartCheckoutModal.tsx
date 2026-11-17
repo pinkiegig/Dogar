@@ -19,7 +19,7 @@ import {
 } from 'lucide-react';
 import { useStore } from '../../context/StoreContext';
 import { Customer, PaymentStatus } from '../../types';
-import { getProductImageUrl, handleImageFallback } from '../../utils/imageUtils';
+import { resolveProductImage, resolveProductFallbackImage, handleImageFallback } from '../../utils/imageUtils';
 
 interface CartCheckoutModalProps {
   isOpen: boolean;
@@ -334,9 +334,10 @@ export const CartCheckoutModal: React.FC<CartCheckoutModalProps> = ({
                       {/* Left: Product Thumbnail */}
                       <div className="w-14 h-14 rounded-xl overflow-hidden shrink-0 bg-black/10 flex items-center justify-center border border-white/5">
                         <img 
-                          src={getProductImageUrl(item.image)} 
+                          src={resolveProductImage(item)} 
                           alt={item.productName} 
-                          onError={handleImageFallback}
+                          referrerPolicy="no-referrer"
+                          onError={(e) => handleImageFallback(e, resolveProductFallbackImage(item))}
                           className="w-full h-full object-cover" 
                         />
                       </div>

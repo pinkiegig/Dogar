@@ -55,10 +55,15 @@ import {
   db,
   OperationType,
   isFirestoreQuotaError,
+  isFirestorePermissionError,
   buildFirestoreErrorInfo,
   FIRESTORE_QUOTA_UPGRADE_URL
 } from '../lib/firebase';
-import { getProductImageUrl } from '../utils/imageUtils';
+import {
+  getProductImageUrl,
+  resolveProductImage,
+  resolveProductFallbackImage
+} from '../utils/imageUtils';
 import { loadCachedProductsFromIdb, saveCachedProductsToIdb } from '../utils/idbCache';
 import { isCustomUploadedProductImage } from '../data/mandiDemandCatalog';
 
@@ -280,15 +285,32 @@ function mergeProductsPreservingCustomImages(incoming: Product[], existing: Prod
   const existingById = new Map(existing.map(p => [p.id, p]));
   const merged = incoming.map(p => {
     const normalizedImg = getProductImageUrl(p.image);
+    const normalizedLink = typeof p.imageUrl === 'string' && p.imageUrl.trim() ? p.imageUrl.trim() : undefined;
+    const normalizedUploaded = typeof p.uploadedImage === 'string' && p.uploadedImage.trim() ? getProductImageUrl(p.uploadedImage) : undefined;
     const prev = existingById.get(p.id);
+    const preservedLink = normalizedLink || (prev?.imageUrl?.trim() ? prev.imageUrl.trim() : undefined);
+    const preservedUploaded =
+      normalizedUploaded ||
+      (prev?.uploadedImage && isCustomUploadedProductImage(prev.uploadedImage) ? getProductImageUrl(prev.uploadedImage) : undefined);
+
     if (prev && isCustomUploadedProductImage(prev.image) && !isCustomUploadedProductImage(normalizedImg)) {
-      return { ...p, image: getProductImageUrl(prev.image) };
+      return {
+        ...p,
+        image: getProductImageUrl(prev.image),
+        ...(preservedLink ? { imageUrl: preservedLink } : {}),
+        ...(preservedUploaded ? { uploadedImage: preservedUploaded } : {})
+      };
     }
-    return { ...p, image: normalizedImg };
+    return {
+      ...p,
+      image: normalizedImg,
+      ...(preservedLink ? { imageUrl: preservedLink } : {}),
+      ...(preservedUploaded ? { uploadedImage: preservedUploaded } : {})
+    };
   });
   const incomingIds = new Set(incoming.map(p => p.id));
   existing.forEach(prev => {
-    if (!incomingIds.has(prev.id) && isCustomUploadedProductImage(prev.image)) {
+    if (!incomingIds.has(prev.id) && (isCustomUploadedProductImage(prev.image) || isCustomUploadedProductImage(prev.imageUrl))) {
       merged.push(prev);
     }
   });
@@ -676,15 +698,26 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setToasts(prev => prev.filter(t => t.id !== id));
   };
 
+  const hasLoggedQuotaWarnRef = useRef(false);
   const dismissFirestoreQuotaError = () => setFirestoreQuotaError(null);
 
   const reportFirestoreError = (error: unknown, operationType: OperationType, path: string | null) => {
-    const errInfo = buildFirestoreErrorInfo(error, operationType, path);
-    console.error('Firestore Error: ', JSON.stringify(errInfo));
     if (isFirestoreQuotaError(error)) {
+      if (!hasLoggedQuotaWarnRef.current) {
+        hasLoggedQuotaWarnRef.current = true;
+        console.warn(`[Firestore Quota] Daily free read/write quota exceeded on ${path || 'firestore'}. Using cached data.`);
+      }
       setFirestoreQuotaError(
         `Firestore daily free read/write quota reached. Saved prices and images remain protected in local cache and will sync once quota resets tomorrow. (${FIRESTORE_QUOTA_UPGRADE_URL})`
       );
+      return;
+    }
+
+    const errInfo = buildFirestoreErrorInfo(error, operationType, path);
+    if (isFirestorePermissionError(error)) {
+      console.error('Firestore Error: ', JSON.stringify(errInfo));
+    } else {
+      console.warn('Firestore Warning: ', JSON.stringify(errInfo));
     }
   };
 
@@ -1016,14 +1049,16 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       // 2. Connect to Cloud Firestore with live listeners
       try {
         let serverConnectionOk = false;
+        let quotaExceededOnBoot = false;
         try {
           await getDocFromServer(doc(db, 'settings', 'store_config'));
           serverConnectionOk = true;
         } catch (connErr) {
           if (isFirestoreQuotaError(connErr)) {
+            quotaExceededOnBoot = true;
             reportFirestoreError(connErr, OperationType.GET, 'settings/store_config');
           } else if (connErr instanceof Error && connErr.message.includes('the client is offline')) {
-            console.error('Please check your Firebase configuration (client is offline).');
+            console.warn('Firestore client is offline; serving cached data.');
           } else {
             // Document might not exist yet or transient error; allow listeners to test connectivity
             serverConnectionOk = true;
@@ -1036,6 +1071,10 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         } else {
           hasFirestoreConnectedRef.current = false;
           setIsFirestoreConnected(false);
+        }
+
+        if (quotaExceededOnBoot) {
+          return;
         }
 
         // One-time live reset of all pre-existing dummy sales/orders in Firestore (only if server check succeeded)
@@ -1583,7 +1622,8 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           originalUnitPrice,
           subtotal: unitPrice,
           originalSubtotal: originalUnitPrice,
-          image: product.image
+          image: resolveProductImage(product),
+          fallbackImage: resolveProductFallbackImage(product)
         };
         return [...prev, newItem];
       }
@@ -1706,7 +1746,8 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           itemDiscount: discount,
           unitPrice,
           subtotal: Math.max(0, (unitPrice * qty) - discount),
-          image: prod.image
+          image: resolveProductImage(prod),
+          fallbackImage: resolveProductFallbackImage(prod)
         });
       }
     });
@@ -2457,9 +2498,14 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     const nowIso = new Date().toISOString();
     const markup = product.purchasePrice > 0 ? Math.round(((product.sellingPrice - product.purchasePrice) / product.purchasePrice) * 100) : 0;
     
+    const cleanLink = typeof product.imageUrl === 'string' ? product.imageUrl.trim() : '';
+    const cleanUploaded = getProductImageUrl(product.uploadedImage || product.image);
+
     const newProduct: Product = {
       ...product,
-      image: getProductImageUrl(product.image),
+      image: cleanUploaded,
+      uploadedImage: cleanUploaded,
+      ...(cleanLink ? { imageUrl: cleanLink } : {}),
       id,
       previousPurchasePrice: product.purchasePrice,
       previousSellingPrice: product.sellingPrice,
@@ -2506,11 +2552,17 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const updateProduct = (id: string, updates: Partial<Product>) => {
     const nowIso = new Date().toISOString();
-    const cleanUpdates = { ...updates };
+    const cleanUpdates: Partial<Product> = { ...updates };
     if (typeof cleanUpdates.image === 'string' && cleanUpdates.image.trim()) {
       cleanUpdates.image = getProductImageUrl(cleanUpdates.image);
+      if (cleanUpdates.image.startsWith('data:image/') || !cleanUpdates.uploadedImage) {
+        cleanUpdates.uploadedImage = cleanUpdates.image;
+      }
     } else {
       delete cleanUpdates.image;
+    }
+    if (updates.imageUrl !== undefined) {
+      cleanUpdates.imageUrl = typeof updates.imageUrl === 'string' ? updates.imageUrl.trim() : '';
     }
     const source = (productsRef.current && productsRef.current.length > 0) ? productsRef.current : products;
     const originalProduct = source.find(p => p.id === id);

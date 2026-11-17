@@ -1,5 +1,5 @@
 import { DemandListItem, Order, Product, SystemSettings } from '../types';
-import { DEFAULT_PRODUCT_IMAGE, getProductImageUrl } from '../utils/imageUtils';
+import { DEFAULT_PRODUCT_IMAGE, resolveProductImage, resolveProductFallbackImage } from '../utils/imageUtils';
 
 /**
  * Clean phone number to Pakistani international standard (e.g., 923001234567)
@@ -392,7 +392,8 @@ function loadCanvasImage(src: string): Promise<HTMLImageElement | null> {
 async function preloadRateListImages(products: Product[]): Promise<Map<string, HTMLImageElement>> {
   const uniqueUrls = new Set<string>([DEFAULT_PRODUCT_IMAGE]);
   products.forEach((p) => {
-    uniqueUrls.add(getProductImageUrl(p.image));
+    uniqueUrls.add(resolveProductImage(p));
+    uniqueUrls.add(resolveProductFallbackImage(p));
   });
 
   const entries = await Promise.all(
@@ -561,8 +562,9 @@ export function drawRateListToCanvas(
 
       // Draw crisp rounded product photo
       const thumbY = y + (rowH - thumbSize) / 2;
-      const imgUrl = getProductImageUrl(p.image);
-      const loadedImg = imageMap?.get(imgUrl) || fallbackImg;
+      const primaryUrl = resolveProductImage(p);
+      const backupUrl = resolveProductFallbackImage(p);
+      const loadedImg = imageMap?.get(primaryUrl) || imageMap?.get(backupUrl) || fallbackImg;
       if (loadedImg) {
         drawRoundedCoverImage(ctx, loadedImg, thumbX, thumbY, thumbSize, 8);
       } else {
@@ -645,7 +647,10 @@ export async function generateDemandSheetImage(
   sheetTitle = 'Daily Mandi Demand Sheet'
 ): Promise<{ blob: Blob; dataUrl: string }> {
   const imageUrls = Array.from(
-    new Set([DEFAULT_PRODUCT_IMAGE, ...items.map((it) => getProductImageUrl(it.image))])
+    new Set([
+      DEFAULT_PRODUCT_IMAGE,
+      ...items.flatMap((it) => [resolveProductImage(it), resolveProductFallbackImage(it)])
+    ])
   );
   const entries = await Promise.all(
     imageUrls.map(async (url) => {
@@ -882,8 +887,9 @@ export async function generateDemandSheetImage(
       const thumbSize = 86;
       const thumbX = 316;
       const thumbY = y + (rowHeight - thumbSize) / 2;
-      const imgUrl = getProductImageUrl(item.image);
-      const loadedImg = imageMap.get(imgUrl) || fallbackImg;
+      const primaryUrl = resolveProductImage(item);
+      const backupUrl = resolveProductFallbackImage(item);
+      const loadedImg = imageMap.get(primaryUrl) || imageMap.get(backupUrl) || fallbackImg;
       if (loadedImg) {
         drawRoundedCoverImage(ctx, loadedImg, thumbX, thumbY, thumbSize, 14);
       } else {

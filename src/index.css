@@ -11,9 +11,15 @@
     --brand-text: #202923;
   }
 
-  html, body {
+  html, body, #root {
+    max-width: 100%;
     overflow-x: hidden;
     -webkit-tap-highlight-color: transparent;
+  }
+
+  main {
+    max-width: 100%;
+    overflow-x: hidden;
   }
 
   body {

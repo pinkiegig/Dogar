@@ -286,7 +286,7 @@ export const DemandSelectorModal: React.FC<DemandSelectorModalProps> = ({
       onClick={onClose}
     >
       <div
-        className={`w-full max-w-5xl max-h-[95vh] sm:max-h-[92vh] rounded-t-3xl sm:rounded-3xl border shadow-2xl overflow-hidden flex flex-col ${
+        className={`w-full max-w-5xl min-w-0 overflow-x-hidden max-h-[95vh] sm:max-h-[92vh] rounded-t-3xl sm:rounded-3xl border shadow-2xl overflow-hidden flex flex-col ${
           darkMode ? 'bg-[#0E1712] border-[#1F3427] text-white' : 'bg-white border-slate-200 text-slate-900'
         }`}
         onClick={(e) => e.stopPropagation()}
@@ -351,36 +351,36 @@ export const DemandSelectorModal: React.FC<DemandSelectorModalProps> = ({
               )}
             </div>
 
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="flex flex-wrap items-center gap-2 shrink-0 min-w-0">
               <button
                 type="button"
                 onClick={handleSelectDailyEssentials}
-                className={`inline-flex items-center justify-center gap-1.5 px-3 min-h-[40px] rounded-xl border text-xs font-bold cursor-pointer transition-all whitespace-nowrap ${
+                className={`flex-1 sm:flex-none min-w-0 inline-flex items-center justify-center gap-1.5 px-3 min-h-[40px] rounded-xl border text-xs font-bold cursor-pointer transition-all ${
                   darkMode
                     ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300 hover:bg-emerald-500/25'
                     : 'bg-emerald-50 border-emerald-200 text-emerald-700 hover:bg-emerald-100'
                 }`}
               >
-                <Sparkles size={14} />
-                <span>Select Daily Essentials</span>
+                <Sparkles size={14} className="shrink-0" />
+                <span className="truncate">Select Daily Essentials</span>
               </button>
 
               <button
                 type="button"
                 onClick={handleClearAll}
-                className={`inline-flex items-center justify-center gap-1.5 px-3 min-h-[40px] rounded-xl border text-xs font-bold cursor-pointer transition-all whitespace-nowrap ${
+                className={`flex-1 sm:flex-none min-w-0 inline-flex items-center justify-center gap-1.5 px-3 min-h-[40px] rounded-xl border text-xs font-bold cursor-pointer transition-all ${
                   darkMode
                     ? 'bg-[#17241C] border-[#253B2E] text-slate-300 hover:bg-[#1E2E24]'
                     : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-100'
                 }`}
               >
-                <RotateCcw size={13} />
-                <span>Clear All</span>
+                <RotateCcw size={13} className="shrink-0" />
+                <span className="truncate">Clear All</span>
               </button>
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none pb-0.5">
+          <div className="max-w-full flex items-center gap-1.5 overflow-x-auto scrollbar-none pb-0.5">
             {FILTER_TABS.map((tab) => (
               <button
                 key={tab}
@@ -401,9 +401,9 @@ export const DemandSelectorModal: React.FC<DemandSelectorModalProps> = ({
         </div>
 
         {/* 2-Column Product Selection Grid */}
-        <div className="flex-1 overflow-y-auto p-3 sm:p-5">
+        <div className="flex-1 overflow-y-auto overflow-x-hidden min-w-0 p-3 sm:p-5">
           {filteredCatalog.length === 0 ? (
-            <div className={`py-14 rounded-2xl border text-center space-y-2 ${
+            <div className={`w-full max-w-full overflow-x-hidden min-w-0 py-14 rounded-2xl border text-center space-y-2 ${
               darkMode ? 'bg-[#121D16] border-[#1F3427]' : 'bg-slate-50 border-slate-200'
             }`}>
               <p className="text-sm font-bold text-slate-300">No matching items found in catalog</p>
@@ -419,7 +419,7 @@ export const DemandSelectorModal: React.FC<DemandSelectorModalProps> = ({
               </button>
             </div>
           ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 sm:gap-4">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 sm:gap-4 min-w-0">
               {filteredCatalog.map((item) => {
                 const draft: DraftEntry = drafts[item.key] || {
                   selected: false,
@@ -434,7 +434,7 @@ export const DemandSelectorModal: React.FC<DemandSelectorModalProps> = ({
                 return (
                   <div
                     key={item.key}
-                    className={`rounded-2xl p-3.5 sm:p-4 border transition-all space-y-2.5 ${
+                    className={`w-full max-w-full overflow-x-hidden min-w-0 rounded-2xl p-3.5 sm:p-4 border transition-all space-y-2.5 ${
                       draft.selected
                         ? darkMode
                           ? 'bg-[#132219] border-[#22C55E]/70 shadow-sm shadow-emerald-950/30'
@@ -625,7 +625,7 @@ export const DemandSelectorModal: React.FC<DemandSelectorModalProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center justify-end gap-2 w-full sm:w-auto shrink-0">
+          <div className="flex items-center justify-end gap-2 w-full sm:w-auto shrink-0 min-w-0">
             <button
               type="button"
               onClick={onClose}
@@ -640,7 +640,7 @@ export const DemandSelectorModal: React.FC<DemandSelectorModalProps> = ({
             <button
               type="button"
               onClick={handleGenerateSheet}
-              className="flex-1 sm:flex-initial px-3 sm:px-5 min-h-[42px] rounded-xl bg-[#22C55E] hover:bg-[#16A34A] text-[#051209] font-black text-xs cursor-pointer transition-all shadow-sm tabular-nums text-center leading-tight"
+              className="flex-1 sm:flex-initial min-w-0 px-3 sm:px-5 min-h-[42px] rounded-xl bg-[#22C55E] hover:bg-[#16A34A] text-[#051209] font-black text-xs cursor-pointer transition-all shadow-sm tabular-nums text-center leading-tight truncate"
             >
               Generate Sheet ({summary.selectedCount} Items · {summary.totalPacks} Packs)
             </button>

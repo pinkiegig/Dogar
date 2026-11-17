@@ -858,10 +858,10 @@ export const DogarAdminPanel: React.FC = () => {
   };
 
   return (
-    <div className="w-full max-w-7xl mx-auto overflow-x-hidden p-3 sm:p-5 lg:p-7 space-y-4 sm:space-y-5 box-border">
+    <div className="w-full max-w-7xl mx-auto overflow-x-hidden min-w-0 p-3 sm:p-5 lg:p-7 space-y-4 sm:space-y-5 box-border">
       {/* Top Banner — Two-Row Executive Command Bar (Fits Cleanly Within Frame on All Viewports) */}
       <div className={`
-        rounded-2xl sm:rounded-3xl p-4 sm:p-5 lg:p-6 border flex flex-col gap-4 transition-all
+        max-w-full overflow-x-hidden min-w-0 rounded-2xl sm:rounded-3xl p-4 sm:p-5 lg:p-6 border flex flex-col gap-4 transition-all
         ${darkMode
           ? 'bg-linear-to-b from-[#132018] to-[#0E1712] border-[#22372A] text-white shadow-md shadow-black/20'
           : 'bg-white border-slate-200/90 text-slate-900 shadow-xs'}
@@ -1162,14 +1162,14 @@ export const DogarAdminPanel: React.FC = () => {
 
       {/* Pending Device Approval Alert (Admin Only) */}
       {isOwner && pendingDevices.length > 0 && (
-        <div className="p-4 rounded-2xl bg-amber-500/10 border border-amber-500/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="flex items-start gap-3">
+        <div className="max-w-full overflow-x-hidden p-4 rounded-2xl bg-amber-500/10 border border-amber-500/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-start gap-3 min-w-0 flex-1">
             <ShieldAlert size={20} className="text-amber-400 shrink-0 mt-0.5" />
-            <div className="text-xs">
+            <div className="text-xs min-w-0 flex-1">
               <div className="font-black text-amber-400 text-sm">
                 {pendingDevices.length} New Staff Device Approval {pendingDevices.length === 1 ? 'Request' : 'Requests'} Waiting
               </div>
-              <p className="text-slate-300 mt-0.5">
+              <p className="text-slate-300 mt-0.5 break-words">
                 {pendingDevices.map(d => `${d.deviceName} (${d.requestedByName || 'Staff'})`).join(', ')}
               </p>
             </div>
@@ -1185,11 +1185,11 @@ export const DogarAdminPanel: React.FC = () => {
 
       {/* ADMIN REAL-TIME ACTIVITY LOG VIEW */}
       {isOwner && activeAdminView === 'activity' ? (
-        <div className="space-y-4 sm:space-y-5">
+        <div className="space-y-4 sm:space-y-5 min-w-0 max-w-full overflow-x-hidden">
           {/* Summary Metric Cards */}
           <div className="grid grid-cols-1 min-[360px]:grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-4">
-            <div className="p-3.5 sm:p-5 rounded-2xl sm:rounded-3xl border bg-[#121B15] border-[#223328] flex items-center justify-between gap-2">
-              <div>
+            <div className="max-w-full overflow-x-hidden min-w-0 p-3.5 sm:p-5 rounded-2xl sm:rounded-3xl border bg-[#121B15] border-[#223328] flex items-center justify-between gap-2">
+              <div className="min-w-0">
                 <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Total Events</div>
                 <div className="text-xl sm:text-2xl font-black text-white tabular-nums mt-0.5">{activityLogs.length}</div>
               </div>
@@ -1198,8 +1198,8 @@ export const DogarAdminPanel: React.FC = () => {
               </div>
             </div>
 
-            <div className="p-3.5 sm:p-5 rounded-2xl sm:rounded-3xl border bg-[#121B15] border-[#223328] flex items-center justify-between gap-2">
-              <div>
+            <div className="max-w-full overflow-x-hidden min-w-0 p-3.5 sm:p-5 rounded-2xl sm:rounded-3xl border bg-[#121B15] border-[#223328] flex items-center justify-between gap-2">
+              <div className="min-w-0">
                 <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Staff Logins</div>
                 <div className="text-xl sm:text-2xl font-black text-emerald-400 tabular-nums mt-0.5">{authLogsCount}</div>
               </div>
@@ -1208,8 +1208,8 @@ export const DogarAdminPanel: React.FC = () => {
               </div>
             </div>
 
-            <div className="p-3.5 sm:p-5 rounded-2xl sm:rounded-3xl border bg-[#121B15] border-[#223328] flex items-center justify-between gap-2">
-              <div>
+            <div className="max-w-full overflow-x-hidden min-w-0 p-3.5 sm:p-5 rounded-2xl sm:rounded-3xl border bg-[#121B15] border-[#223328] flex items-center justify-between gap-2">
+              <div className="min-w-0">
                 <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Order Processing</div>
                 <div className="text-xl sm:text-2xl font-black text-white tabular-nums mt-0.5">{orderLogsCount}</div>
               </div>
@@ -1218,8 +1218,8 @@ export const DogarAdminPanel: React.FC = () => {
               </div>
             </div>
 
-            <div className="p-3.5 sm:p-5 rounded-2xl sm:rounded-3xl border bg-[#121B15] border-[#223328] flex items-center justify-between gap-2">
-              <div>
+            <div className="max-w-full overflow-x-hidden min-w-0 p-3.5 sm:p-5 rounded-2xl sm:rounded-3xl border bg-[#121B15] border-[#223328] flex items-center justify-between gap-2">
+              <div className="min-w-0">
                 <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Price Changes</div>
                 <div className="text-xl sm:text-2xl font-black text-amber-400 tabular-nums mt-0.5">{priceLogsCount}</div>
               </div>
@@ -1230,7 +1230,7 @@ export const DogarAdminPanel: React.FC = () => {
           </div>
 
           {/* Filter & Real-Time Feed Container */}
-          <div className="rounded-2xl sm:rounded-3xl p-4 sm:p-6 border bg-[#121B15] border-[#223328] space-y-4">
+          <div className="max-w-full overflow-x-hidden min-w-0 rounded-2xl sm:rounded-3xl p-4 sm:p-6 border bg-[#121B15] border-[#223328] space-y-4">
             <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
               <div>
                 <div className="flex items-center gap-2 flex-wrap">
@@ -1321,7 +1321,7 @@ export const DogarAdminPanel: React.FC = () => {
                   return (
                     <div
                       key={log.id}
-                      className="p-3.5 rounded-2xl border border-[#1F3325] bg-[#0F1913] hover:border-[#2C4734] transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                      className="max-w-full overflow-x-hidden p-3.5 rounded-2xl border border-[#1F3325] bg-[#0F1913] hover:border-[#2C4734] transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-3"
                     >
                       <div className="flex items-start gap-3 min-w-0 flex-1">
                         <div className={`w-9 h-9 rounded-xl border flex items-center justify-center shrink-0 mt-0.5 ${meta.bg} ${meta.text} ${meta.border}`}>
@@ -1343,20 +1343,20 @@ export const DogarAdminPanel: React.FC = () => {
                             )}
                           </div>
 
-                          <p className="text-xs text-slate-300 leading-relaxed">
+                          <p className="text-xs text-slate-300 leading-relaxed break-words">
                             {log.details}
                           </p>
 
                           {(log.previousValue || log.newValue) && (
-                            <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#152319] border border-[#223828] text-[11px] font-bold">
+                            <div className="inline-flex flex-wrap max-w-full items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#152319] border border-[#223828] text-[11px] font-bold">
                               {log.previousValue && (
-                                <span className="text-slate-400 line-through">{log.previousValue}</span>
+                                <span className="text-slate-400 line-through break-all">{log.previousValue}</span>
                               )}
                               {log.previousValue && log.newValue && (
-                                <ArrowRight size={12} className="text-[#22C55E]" />
+                                <ArrowRight size={12} className="text-[#22C55E] shrink-0" />
                               )}
                               {log.newValue && (
-                                <span className="text-[#22C55E]">{log.newValue}</span>
+                                <span className="text-[#22C55E] break-all">{log.newValue}</span>
                               )}
                             </div>
                           )}
@@ -1422,7 +1422,7 @@ export const DogarAdminPanel: React.FC = () => {
       {/* ADMIN-ONLY SMART MANDI RATE ALERT BANNER */}
       {isOwner && !isStaff && (lossRateProducts.length > 0 || lowMarginProducts.length > 0) && (
         <div
-          className={`p-4 rounded-2xl border flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+          className={`max-w-full overflow-x-hidden p-4 rounded-2xl border flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
             lossRateProducts.length > 0
               ? darkMode
                 ? 'bg-red-950/35 border-red-500/40 text-red-100'
@@ -1470,7 +1470,7 @@ export const DogarAdminPanel: React.FC = () => {
       {canViewDailySummary && (
         <section
           aria-label="Daily Business Summary"
-          className={`rounded-2xl sm:rounded-3xl border overflow-hidden transition-all ${
+          className={`max-w-full overflow-x-hidden rounded-2xl sm:rounded-3xl border overflow-hidden transition-all ${
             darkMode ? 'bg-[#121B15] border-[#223328] text-white' : 'bg-white border-slate-200 text-slate-900 shadow-xs'
           }`}
         >
@@ -1656,7 +1656,7 @@ export const DogarAdminPanel: React.FC = () => {
           ].map(({ title, metrics, Icon }) => (
             <div
               key={title}
-              className={`p-3.5 sm:p-5 rounded-2xl sm:rounded-3xl border transition-all flex flex-col justify-between min-w-0 ${
+              className={`max-w-full overflow-x-hidden p-3.5 sm:p-5 rounded-2xl sm:rounded-3xl border transition-all flex flex-col justify-between min-w-0 ${
                 darkMode ? 'bg-[#121B15] border-[#223328]' : 'bg-white border-slate-200 shadow-xs'
               }`}
             >
@@ -1714,7 +1714,7 @@ export const DogarAdminPanel: React.FC = () => {
           ].map(({ title, metrics, Icon }) => (
             <div
               key={title}
-              className={`p-3.5 sm:p-5 rounded-2xl sm:rounded-3xl border transition-all flex flex-col justify-between min-w-0 ${
+              className={`max-w-full overflow-x-hidden p-3.5 sm:p-5 rounded-2xl sm:rounded-3xl border transition-all flex flex-col justify-between min-w-0 ${
                 darkMode ? 'bg-[#121B15] border-[#223328]' : 'bg-white border-slate-200 shadow-xs'
               }`}
             >
@@ -1742,7 +1742,7 @@ export const DogarAdminPanel: React.FC = () => {
       ) : (
         /* STAFF LIMITED WORK SUMMARY (Zero Profit Numbers) */
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          <div className={`p-4 rounded-2xl border flex items-center justify-between gap-3 ${
+          <div className={`max-w-full overflow-x-hidden min-w-0 p-4 rounded-2xl border flex items-center justify-between gap-3 ${
             darkMode ? 'bg-[#121B15] border-[#223328]' : 'bg-white border-slate-200 shadow-xs'
           }`}>
             <div className="min-w-0">
@@ -1756,10 +1756,10 @@ export const DogarAdminPanel: React.FC = () => {
             </div>
           </div>
 
-          <div className={`p-4 rounded-2xl border flex items-center justify-between gap-3 ${
+          <div className={`max-w-full overflow-x-hidden min-w-0 p-4 rounded-2xl border flex items-center justify-between gap-3 ${
             darkMode ? 'bg-[#121B15] border-[#223328]' : 'bg-white border-slate-200 shadow-xs'
           }`}>
-            <div>
+            <div className="min-w-0">
               <div className="text-[11px] font-bold text-slate-500 dark:text-slate-400">Today&apos;s Orders</div>
               <div className="text-xl font-black text-slate-900 dark:text-white tabular-nums mt-0.5">{todayOrders.length}</div>
             </div>
@@ -1770,10 +1770,10 @@ export const DogarAdminPanel: React.FC = () => {
             </div>
           </div>
 
-          <div className={`p-4 rounded-2xl border flex items-center justify-between gap-3 ${
+          <div className={`max-w-full overflow-x-hidden min-w-0 p-4 rounded-2xl border flex items-center justify-between gap-3 ${
             darkMode ? 'bg-[#121B15] border-[#223328]' : 'bg-white border-slate-200 shadow-xs'
           }`}>
-            <div>
+            <div className="min-w-0">
               <div className="text-[11px] font-bold text-slate-500 dark:text-slate-400">Unpaid / Paid Bills</div>
               <div className="text-sm font-black text-amber-500 dark:text-amber-400 tabular-nums mt-0.5">
                 {unpaidOrdersCount} Unpaid · <span className="text-[#16A34A] dark:text-[#22C55E]">{paidOrdersCount} Paid</span>
@@ -1789,7 +1789,7 @@ export const DogarAdminPanel: React.FC = () => {
       {/* BUSINESS EXPENSES QUICK BAR (Shown to Owner or Staff Granted 'expenses') */}
       {canViewExpenses && (
         <div className={`
-          rounded-2xl sm:rounded-3xl px-4 py-3.5 sm:px-5 sm:py-4 border flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition-all
+          max-w-full overflow-x-hidden min-w-0 rounded-2xl sm:rounded-3xl px-4 py-3.5 sm:px-5 sm:py-4 border flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition-all
           ${darkMode ? 'bg-[#121B15] border-[#223328]' : 'bg-white border-slate-200 shadow-xs'}
         `}>
           <div className="flex items-start sm:items-center gap-3 min-w-0">
@@ -1846,7 +1846,7 @@ export const DogarAdminPanel: React.FC = () => {
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 min-w-0">
           {/* Chart 1: 7-Day Total Sales vs. Net Profit Trend (Recharts) */}
           <div className={`
-            lg:col-span-2 rounded-2xl sm:rounded-3xl p-3.5 sm:p-5 lg:p-6 border transition-all space-y-3.5 sm:space-y-4 min-w-0 overflow-hidden
+            lg:col-span-2 max-w-full overflow-x-hidden rounded-2xl sm:rounded-3xl p-3.5 sm:p-5 lg:p-6 border transition-all space-y-3.5 sm:space-y-4 min-w-0 overflow-hidden
             ${darkMode ? 'bg-[#121B15] border-[#223328]' : 'bg-white border-slate-200 shadow-xs'}
           `}>
             <div className="flex items-start justify-between gap-2.5 flex-wrap">
@@ -2065,7 +2065,7 @@ export const DogarAdminPanel: React.FC = () => {
 
           {/* Chart 2: Top Selling Vegetables Ranking Chart (Recharts) */}
           <div className={`
-            rounded-2xl sm:rounded-3xl p-3.5 sm:p-5 lg:p-6 border transition-all space-y-3.5 sm:space-y-4 min-w-0 overflow-hidden
+            max-w-full overflow-x-hidden rounded-2xl sm:rounded-3xl p-3.5 sm:p-5 lg:p-6 border transition-all space-y-3.5 sm:space-y-4 min-w-0 overflow-hidden
             ${darkMode ? 'bg-[#121B15] border-[#223328]' : 'bg-white border-slate-200 shadow-xs'}
           `}>
             <div>
@@ -2148,11 +2148,11 @@ export const DogarAdminPanel: React.FC = () => {
       <div
         id="recent-orders-section"
         className={`
-          rounded-2xl sm:rounded-3xl p-4 sm:p-5 lg:p-6 border transition-all
+          max-w-full overflow-x-hidden min-w-0 rounded-2xl sm:rounded-3xl p-4 sm:p-5 lg:p-6 border transition-all
           ${darkMode ? 'bg-[#121B15] border-[#223328]' : 'bg-white border-slate-200 shadow-xs'}
         `}>
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 mb-4">
-          <div>
+          <div className="min-w-0">
             <h3 className="text-sm sm:text-base font-bold">
               Recent Orders &amp; Bills
             </h3>
@@ -2191,7 +2191,7 @@ export const DogarAdminPanel: React.FC = () => {
 
         {/* Search, Date Filter Presets & Payment Status Bar */}
         {orders.length > 0 && (
-          <div className={`p-3 rounded-2xl border mb-4 space-y-2.5 ${
+          <div className={`max-w-full overflow-x-hidden p-3 rounded-2xl border mb-4 space-y-2.5 ${
             darkMode ? 'bg-[#0E1611] border-[#223328]' : 'bg-slate-50 border-slate-200'
           }`}>
             <div className="flex flex-col sm:flex-row gap-2">
@@ -2342,7 +2342,7 @@ export const DogarAdminPanel: React.FC = () => {
                 return (
                   <div
                     key={order.id}
-                    className={`p-3.5 rounded-2xl border space-y-2.5 ${
+                    className={`max-w-full overflow-x-hidden min-w-0 p-3.5 rounded-2xl border space-y-2.5 ${
                       darkMode ? 'bg-[#0F1913] border-[#1F3325]' : 'bg-slate-50 border-slate-200'
                     }`}
                   >
@@ -2525,7 +2525,7 @@ export const DogarAdminPanel: React.FC = () => {
       {isOwner && isDeviceModalOpen && (
         <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/70 backdrop-blur-xs">
           <div className={`
-            w-full max-w-2xl max-h-[92vh] sm:max-h-[90vh] rounded-t-3xl sm:rounded-3xl border shadow-2xl overflow-hidden flex flex-col transition-all
+            w-full max-w-2xl min-w-0 overflow-x-hidden max-h-[92vh] sm:max-h-[90vh] rounded-t-3xl sm:rounded-3xl border shadow-2xl overflow-hidden flex flex-col transition-all
             ${darkMode ? 'bg-[#121B15] border-[#223328] text-white' : 'bg-white border-slate-200 text-slate-900'}
           `}>
             {/* Pull Handle (Mobile) */}
@@ -2556,12 +2556,12 @@ export const DogarAdminPanel: React.FC = () => {
             </div>
 
             {/* Body */}
-            <div className="p-4 sm:p-6 overflow-y-auto space-y-6 flex-1">
+            <div className="p-4 sm:p-6 overflow-y-auto overflow-x-hidden space-y-6 flex-1 min-w-0">
               {/* Pending Approval Requests */}
               <div className="space-y-3">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <Clock size={16} className="text-amber-400" />
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <Clock size={16} className="text-amber-400 shrink-0" />
                     <span className="font-bold text-xs sm:text-sm">
                       New Device Approval Requests ({pendingDevices.length})
                     </span>
@@ -2649,9 +2649,9 @@ export const DogarAdminPanel: React.FC = () => {
 
               {/* Approved & Blocked Devices */}
               <div className="space-y-3">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <Laptop size={16} className="text-blue-400" />
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <Laptop size={16} className="text-blue-400 shrink-0" />
                     <span className="font-bold text-xs sm:text-sm">
                       Approved &amp; Blocked Devices ({approvedDevices.length + blockedDevices.length})
                     </span>
@@ -2804,7 +2804,7 @@ export const DogarAdminPanel: React.FC = () => {
       {isOwner && isStaffModalOpen && (
         <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/70 backdrop-blur-xs">
           <div className={`
-            w-full max-w-2xl max-h-[92vh] sm:max-h-[90vh] rounded-t-3xl sm:rounded-3xl border shadow-2xl overflow-hidden flex flex-col transition-all
+            w-full max-w-2xl min-w-0 overflow-x-hidden max-h-[92vh] sm:max-h-[90vh] rounded-t-3xl sm:rounded-3xl border shadow-2xl overflow-hidden flex flex-col transition-all
             ${darkMode ? 'bg-[#121B15] border-[#223328] text-white' : 'bg-white border-slate-200 text-slate-900'}
           `}>
             {/* Pull Handle (Mobile) */}
@@ -2835,9 +2835,9 @@ export const DogarAdminPanel: React.FC = () => {
             </div>
 
             {/* Body */}
-            <div className="p-4 sm:p-6 overflow-y-auto space-y-6 flex-1">
+            <div className="p-4 sm:p-6 overflow-y-auto overflow-x-hidden space-y-6 flex-1 min-w-0">
               {/* Create Staff Form */}
-              <form onSubmit={handleCreateStaffSubmit} className="p-4 rounded-2xl border border-[#1D2C22] bg-[#0F1812] space-y-3.5 text-xs">
+              <form onSubmit={handleCreateStaffSubmit} className="max-w-full overflow-x-hidden p-4 rounded-2xl border border-[#1D2C22] bg-[#0F1812] space-y-3.5 text-xs">
                 <div className="font-bold text-sm text-white flex items-center gap-2">
                   <UserPlus size={16} className="text-[#22C55E]" />
                   <span>Add New Staff Member</span>
@@ -2951,7 +2951,7 @@ export const DogarAdminPanel: React.FC = () => {
 
               {/* Existing Staff Accounts with Inline Edit Permissions */}
               <div className="space-y-3">
-                <div className="flex items-center justify-between">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="font-bold text-xs sm:text-sm text-slate-300">
                     Created Staff Accounts ({registeredStaffAccounts.length})
                   </span>
@@ -3197,7 +3197,7 @@ export const DogarAdminPanel: React.FC = () => {
       ======================================================================== */}
       {isOwner && isResetSalesModalOpen && (
         <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/75 backdrop-blur-xs">
-          <div className="w-full max-w-sm rounded-t-3xl sm:rounded-3xl border border-red-500/30 bg-[#121E16] text-white p-5 sm:p-6 shadow-2xl space-y-4">
+          <div className="w-full max-w-sm min-w-0 overflow-x-hidden rounded-t-3xl sm:rounded-3xl border border-red-500/30 bg-[#121E16] text-white p-5 sm:p-6 shadow-2xl space-y-4">
             <div className="w-12 h-1.5 rounded-full bg-slate-600/40 mx-auto sm:hidden" />
             <div className="w-12 h-12 rounded-2xl bg-red-500/15 text-red-400 mx-auto flex items-center justify-center">
               <RotateCcw size={24} />

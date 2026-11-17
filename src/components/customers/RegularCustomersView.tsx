@@ -89,10 +89,10 @@ export const RegularCustomersView: React.FC = () => {
   };
 
   return (
-    <div className="space-y-4">
+    <div className="w-full max-w-full overflow-x-hidden min-w-0 space-y-4">
       {/* Header & Add Action */}
       <div className={`
-        rounded-2xl sm:rounded-3xl p-4 sm:p-5 border flex flex-col sm:flex-row sm:items-center justify-between gap-3
+        w-full max-w-full overflow-x-hidden min-w-0 rounded-2xl sm:rounded-3xl p-4 sm:p-5 border flex flex-col sm:flex-row sm:items-center justify-between gap-3
         ${darkMode ? 'bg-[#121B15] border-[#223328] text-white' : 'bg-white border-slate-200 text-slate-900 shadow-xs'}
       `}>
         <div className="flex items-center gap-3 min-w-0">
@@ -135,17 +135,17 @@ export const RegularCustomersView: React.FC = () => {
 
       {/* Customer Cards Grid */}
       {filteredCustomers.length === 0 ? (
-        <div className={`p-10 rounded-2xl border text-center text-xs text-slate-400 ${
+        <div className={`w-full max-w-full overflow-x-hidden min-w-0 p-10 rounded-2xl border text-center text-xs text-slate-400 ${
           darkMode ? 'bg-[#121B15] border-[#223328]' : 'bg-white border-slate-200'
         }`}>
           No regular customers found. Click &quot;Add Regular Customer&quot; to save frequent hotels or clients.
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3 min-w-0">
           {filteredCustomers.map((cust) => (
             <div
               key={cust.id}
-              className={`p-4 rounded-2xl border flex flex-col justify-between gap-3 transition-all ${
+              className={`w-full max-w-full overflow-x-hidden min-w-0 p-4 rounded-2xl border flex flex-col justify-between gap-3 transition-all ${
                 darkMode ? 'bg-[#121B15] border-[#223328]' : 'bg-white border-slate-200 shadow-2xs'
               }`}
             >
@@ -218,7 +218,7 @@ export const RegularCustomersView: React.FC = () => {
           onClick={() => setIsFormOpen(false)}
         >
           <div
-            className={`w-full max-w-md rounded-t-3xl sm:rounded-3xl border shadow-2xl overflow-hidden ${
+            className={`w-full max-w-md min-w-0 overflow-x-hidden rounded-t-3xl sm:rounded-3xl border shadow-2xl overflow-hidden ${
               darkMode ? 'bg-[#121B15] border-[#223328] text-white' : 'bg-white border-slate-200 text-slate-900'
             }`}
             onClick={(e) => e.stopPropagation()}

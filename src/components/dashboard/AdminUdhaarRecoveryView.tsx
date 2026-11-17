@@ -434,19 +434,19 @@ export const AdminUdhaarRecoveryView: React.FC<AdminUdhaarRecoveryViewProps> = (
   };
 
   return (
-    <div className="space-y-4">
+    <div className="w-full max-w-full overflow-x-hidden space-y-4 min-w-0">
       {/* Header + Admin-Only Sub-View Switcher */}
       <div
-        className={`rounded-2xl sm:rounded-3xl p-4 sm:p-5 border flex flex-col lg:flex-row lg:items-center justify-between gap-3 no-print ${
+        className={`max-w-full overflow-x-hidden min-w-0 rounded-2xl sm:rounded-3xl p-4 sm:p-5 border flex flex-col lg:flex-row lg:items-center justify-between gap-3 no-print ${
           darkMode ? 'bg-[#121B15] border-[#223328] text-white' : 'bg-white border-slate-200 text-slate-900 shadow-xs'
         }`}
       >
         <div className="space-y-1 min-w-0">
           <div className="text-[11px] font-bold text-amber-400 flex items-center gap-1.5">
-            <Lock size={12} />
-            <span>Admin Only · Udhaar Recovery &amp; Monthly Billing</span>
+            <Lock size={12} className="shrink-0" />
+            <span className="truncate">Admin Only · Udhaar Recovery &amp; Monthly Billing</span>
           </div>
-          <h3 className="text-base sm:text-lg font-black tracking-tight">
+          <h3 className="text-base sm:text-lg font-black tracking-tight break-words">
             Udhaar Recovery &amp; Monthly Statements (ادھار وصولی اور ماہانہ بل)
           </h3>
           <p className="text-[11px] sm:text-xs text-slate-400">
@@ -455,48 +455,48 @@ export const AdminUdhaarRecoveryView: React.FC<AdminUdhaarRecoveryViewProps> = (
         </div>
 
         <div
-          className={`grid grid-cols-2 sm:inline-flex p-1 rounded-xl border gap-1 shrink-0 ${
+          className={`w-full sm:w-auto max-w-full grid grid-cols-2 sm:inline-flex p-1 rounded-xl border gap-1 shrink-0 ${
             darkMode ? 'bg-[#0A110D] border-[#1E3125]' : 'bg-slate-100 border-slate-200'
           }`}
         >
           <button
             type="button"
             onClick={() => setSubTab('recovery')}
-            className={`px-3.5 min-h-[40px] rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-all whitespace-nowrap ${
+            className={`min-w-0 px-2 sm:px-3.5 min-h-[40px] rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-all whitespace-nowrap ${
               subTab === 'recovery'
                 ? 'bg-[#22C55E] text-slate-950 font-black'
                 : 'text-slate-500 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
             }`}
           >
-            <Wallet size={14} />
-            <span>Udhaar List ({recoveryStats.debtorsCount})</span>
+            <Wallet size={14} className="shrink-0" />
+            <span className="truncate">Udhaar List ({recoveryStats.debtorsCount})</span>
           </button>
 
           <button
             type="button"
             onClick={() => setSubTab('statement')}
-            className={`px-3.5 min-h-[40px] rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-all whitespace-nowrap ${
+            className={`min-w-0 px-2 sm:px-3.5 min-h-[40px] rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-all whitespace-nowrap ${
               subTab === 'statement'
                 ? 'bg-[#22C55E] text-slate-950 font-black'
                 : 'text-slate-500 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
             }`}
           >
-            <FileText size={14} />
-            <span>Monthly Statement</span>
+            <FileText size={14} className="shrink-0" />
+            <span className="truncate">Monthly Statement</span>
           </button>
         </div>
       </div>
 
       {/* KPI Strip */}
-      <div className="grid grid-cols-1 min-[380px]:grid-cols-3 gap-2.5 sm:gap-4 no-print">
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 sm:gap-4 no-print">
         <div
-          className={`p-3.5 sm:p-5 rounded-2xl border flex items-center justify-between gap-2 ${
+          className={`max-w-full overflow-x-hidden min-w-0 p-3.5 sm:p-5 rounded-2xl border flex items-center justify-between gap-2 ${
             darkMode ? 'bg-[#121B15] border-[#223328]' : 'bg-white border-slate-200 shadow-2xs'
           }`}
         >
-          <div>
-            <div className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Total Udhaar Due</div>
-            <div className="text-lg sm:text-2xl font-black text-rose-500 dark:text-rose-400 tabular-nums mt-0.5">
+          <div className="min-w-0">
+            <div className="text-[11px] font-bold text-slate-400 uppercase tracking-wider truncate">Total Udhaar Due</div>
+            <div className="text-lg sm:text-2xl font-black text-rose-500 dark:text-rose-400 tabular-nums mt-0.5 truncate">
               Rs. {recoveryStats.totalPending.toLocaleString()}
             </div>
           </div>
@@ -506,12 +506,12 @@ export const AdminUdhaarRecoveryView: React.FC<AdminUdhaarRecoveryViewProps> = (
         </div>
 
         <div
-          className={`p-3.5 sm:p-5 rounded-2xl border flex items-center justify-between gap-2 ${
+          className={`max-w-full overflow-x-hidden min-w-0 p-3.5 sm:p-5 rounded-2xl border flex items-center justify-between gap-2 ${
             darkMode ? 'bg-[#121B15] border-[#223328]' : 'bg-white border-slate-200 shadow-2xs'
           }`}
         >
-          <div>
-            <div className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Pending Customers</div>
+          <div className="min-w-0">
+            <div className="text-[11px] font-bold text-slate-400 uppercase tracking-wider truncate">Pending Customers</div>
             <div className="text-lg sm:text-2xl font-black text-slate-900 dark:text-white tabular-nums mt-0.5">
               {recoveryStats.debtorsCount}
             </div>
@@ -522,12 +522,12 @@ export const AdminUdhaarRecoveryView: React.FC<AdminUdhaarRecoveryViewProps> = (
         </div>
 
         <div
-          className={`p-3.5 sm:p-5 rounded-2xl border flex items-center justify-between gap-2 ${
+          className={`max-w-full overflow-x-hidden min-w-0 p-3.5 sm:p-5 rounded-2xl border flex items-center justify-between gap-2 ${
             darkMode ? 'bg-[#121B15] border-[#223328]' : 'bg-white border-slate-200 shadow-2xs'
           }`}
         >
-          <div>
-            <div className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Overdue 7+ Days</div>
+          <div className="min-w-0">
+            <div className="text-[11px] font-bold text-slate-400 uppercase tracking-wider truncate">Overdue 7+ Days</div>
             <div className="text-lg sm:text-2xl font-black text-amber-400 tabular-nums mt-0.5">
               {recoveryStats.overdue7Days}
             </div>
@@ -602,14 +602,14 @@ export const AdminUdhaarRecoveryView: React.FC<AdminUdhaarRecoveryViewProps> = (
                 return (
                   <div
                     key={acc.key}
-                    className={`p-4 rounded-2xl border flex flex-col justify-between gap-3 ${
+                    className={`max-w-full overflow-x-hidden min-w-0 p-4 rounded-2xl border flex flex-col justify-between gap-3 ${
                       darkMode ? 'bg-[#121B15] border-[#223328]' : 'bg-white border-slate-200 shadow-2xs'
                     }`}
                   >
                     <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0 space-y-1">
                         <h4 className="font-black text-sm text-slate-900 dark:text-white truncate">{acc.name}</h4>
-                        <div className="text-xs text-slate-400 font-mono">
+                        <div className="text-xs text-slate-400 font-mono break-words">
                           {acc.phone || 'No phone'} · {acc.area}
                         </div>
                         <div className="text-[11px] flex flex-wrap items-center gap-x-2 gap-y-0.5 tabular-nums">
@@ -642,10 +642,10 @@ export const AdminUdhaarRecoveryView: React.FC<AdminUdhaarRecoveryViewProps> = (
                         href={buildWhatsAppReminderUrl(acc)}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="flex-1 min-w-[140px] inline-flex items-center justify-center gap-1.5 px-3 min-h-[40px] rounded-xl bg-[#22C55E] hover:bg-[#1fa950] text-slate-950 font-black text-xs transition-all cursor-pointer whitespace-nowrap"
+                        className="min-w-0 basis-full min-[400px]:basis-auto flex-1 inline-flex items-center justify-center gap-1.5 px-3 min-h-[40px] rounded-xl bg-[#22C55E] hover:bg-[#1fa950] text-slate-950 font-black text-xs transition-all cursor-pointer whitespace-nowrap"
                       >
-                        <MessageCircle size={14} />
-                        <span>WhatsApp Reminder</span>
+                        <MessageCircle size={14} className="shrink-0" />
+                        <span className="truncate">WhatsApp Reminder</span>
                       </a>
 
                       <button
@@ -686,18 +686,18 @@ export const AdminUdhaarRecoveryView: React.FC<AdminUdhaarRecoveryViewProps> = (
         <div className="space-y-4">
           {/* Controls Bar */}
           <div
-            className={`p-4 rounded-2xl border grid grid-cols-1 md:grid-cols-12 gap-3 items-end no-print ${
+            className={`max-w-full overflow-x-hidden min-w-0 p-4 rounded-2xl border grid grid-cols-1 md:grid-cols-12 gap-3 items-end no-print ${
               darkMode ? 'bg-[#121B15] border-[#223328]' : 'bg-white border-slate-200 shadow-2xs'
             }`}
           >
-            <div className="md:col-span-5">
+            <div className="md:col-span-5 min-w-0">
               <label className="block text-[11px] font-bold text-slate-400 mb-1">
                 Select Customer / Hotel Account
               </label>
               <select
                 value={statementAccount?.key || ''}
                 onChange={(e) => setSelectedAccountKey(e.target.value)}
-                className={`w-full min-h-[42px] px-3 rounded-xl border text-xs font-bold focus:outline-none focus:border-[#22C55E] ${
+                className={`w-full min-w-0 min-h-[42px] px-3 rounded-xl border text-xs font-bold focus:outline-none focus:border-[#22C55E] ${
                   darkMode ? 'bg-[#0E1611] border-[#223828] text-white' : 'bg-slate-50 border-slate-200 text-slate-900'
                 }`}
               >
@@ -713,7 +713,7 @@ export const AdminUdhaarRecoveryView: React.FC<AdminUdhaarRecoveryViewProps> = (
               </select>
             </div>
 
-            <div className="md:col-span-3">
+            <div className="md:col-span-3 min-w-0">
               <label className="block text-[11px] font-bold text-slate-400 mb-1">
                 Statement Month
               </label>
@@ -723,14 +723,14 @@ export const AdminUdhaarRecoveryView: React.FC<AdminUdhaarRecoveryViewProps> = (
                   type="month"
                   value={selectedMonth}
                   onChange={(e) => setSelectedMonth(e.target.value)}
-                  className={`w-full min-h-[42px] pl-9 pr-3 rounded-xl border text-xs font-bold focus:outline-none focus:border-[#22C55E] ${
+                  className={`w-full min-w-0 min-h-[42px] pl-9 pr-3 rounded-xl border text-xs font-bold focus:outline-none focus:border-[#22C55E] ${
                     darkMode ? 'bg-[#0E1611] border-[#223828] text-white' : 'bg-slate-50 border-slate-200 text-slate-900'
                   }`}
                 />
               </div>
             </div>
 
-            <div className="md:col-span-4 flex flex-wrap items-center justify-end gap-2">
+            <div className="md:col-span-4 min-w-0 flex flex-wrap items-center justify-end gap-2">
               <button
                 type="button"
                 disabled={!statementAccount || isDownloadingJpg}
@@ -773,11 +773,11 @@ export const AdminUdhaarRecoveryView: React.FC<AdminUdhaarRecoveryViewProps> = (
           {statementAccount ? (
             <div
               id="printable-statement"
-              className="rounded-2xl sm:rounded-3xl border border-slate-200 bg-white text-slate-900 shadow-sm overflow-hidden"
+              className="max-w-full overflow-x-hidden min-w-0 rounded-2xl sm:rounded-3xl border border-slate-200 bg-white text-slate-900 shadow-sm overflow-hidden"
             >
               {/* Statement Header */}
               <div className="bg-[#16834A] text-white p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div>
+                <div className="min-w-0">
                   <div className="text-[11px] font-bold uppercase tracking-wider text-emerald-100">
                     Dogar Sabzi · Multan Chungi Sabzi Mandi, Lahore
                   </div>
@@ -788,7 +788,7 @@ export const AdminUdhaarRecoveryView: React.FC<AdminUdhaarRecoveryViewProps> = (
                     WhatsApp / Call: {settings.phone || '0321-8823388'}
                   </div>
                 </div>
-                <div className="sm:text-right">
+                <div className="sm:text-right shrink-0">
                   <div className="text-sm font-black uppercase">{statementData.monthLabel}</div>
                   <div className="text-xs text-emerald-100">
                     Generated: {new Date().toLocaleDateString('en-PK')}
@@ -797,19 +797,19 @@ export const AdminUdhaarRecoveryView: React.FC<AdminUdhaarRecoveryViewProps> = (
               </div>
 
               {/* Customer Details & 4 Summary KPIs */}
-              <div className="p-4 sm:p-6 space-y-5">
-                <div className="p-3.5 sm:p-4 rounded-2xl bg-slate-50 border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                  <div>
+              <div className="p-4 sm:p-6 space-y-5 min-w-0">
+                <div className="max-w-full overflow-x-hidden min-w-0 p-3.5 sm:p-4 rounded-2xl bg-slate-50 border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div className="min-w-0">
                     <div className="text-[10px] font-bold uppercase text-slate-500">Customer / Hotel Account</div>
-                    <div className="text-base font-black text-slate-900">
+                    <div className="text-base font-black text-slate-900 break-words">
                       {statementAccount.name} ({statementAccount.phone || 'No Phone'})
                     </div>
-                    <div className="text-xs text-slate-600">
+                    <div className="text-xs text-slate-600 break-words">
                       {statementAccount.address}
                       {statementAccount.area ? ` · ${statementAccount.area}` : ''}
                     </div>
                   </div>
-                  <div className="sm:text-right tabular-nums">
+                  <div className="sm:text-right tabular-nums shrink-0">
                     <div className="text-[10px] font-bold uppercase text-slate-500">Current Closing Udhaar</div>
                     <div
                       className={`text-xl font-black ${
@@ -822,34 +822,34 @@ export const AdminUdhaarRecoveryView: React.FC<AdminUdhaarRecoveryViewProps> = (
                 </div>
 
                 <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3 tabular-nums">
-                  <div className="p-3 rounded-xl border border-slate-200 bg-slate-50">
-                    <div className="text-[10px] font-bold uppercase text-slate-500">Previous Balance</div>
-                    <div className="text-base font-black text-slate-800 mt-0.5">
+                  <div className="max-w-full overflow-x-hidden min-w-0 p-3 rounded-xl border border-slate-200 bg-slate-50">
+                    <div className="text-[10px] font-bold uppercase text-slate-500 truncate">Previous Balance</div>
+                    <div className="text-base font-black text-slate-800 mt-0.5 truncate">
                       Rs. {statementData.openingBalance.toLocaleString()}
                     </div>
                   </div>
-                  <div className="p-3 rounded-xl border border-slate-200 bg-slate-50">
-                    <div className="text-[10px] font-bold uppercase text-slate-500">Month Billed</div>
-                    <div className="text-base font-black text-slate-900 mt-0.5">
+                  <div className="max-w-full overflow-x-hidden min-w-0 p-3 rounded-xl border border-slate-200 bg-slate-50">
+                    <div className="text-[10px] font-bold uppercase text-slate-500 truncate">Month Billed</div>
+                    <div className="text-base font-black text-slate-900 mt-0.5 truncate">
                       Rs. {statementData.monthBilled.toLocaleString()}
                     </div>
                   </div>
-                  <div className="p-3 rounded-xl border border-slate-200 bg-slate-50">
-                    <div className="text-[10px] font-bold uppercase text-slate-500">Paid / Received</div>
-                    <div className="text-base font-black text-[#16834A] mt-0.5">
+                  <div className="max-w-full overflow-x-hidden min-w-0 p-3 rounded-xl border border-slate-200 bg-slate-50">
+                    <div className="text-[10px] font-bold uppercase text-slate-500 truncate">Paid / Received</div>
+                    <div className="text-base font-black text-[#16834A] mt-0.5 truncate">
                       Rs. {statementData.monthPaid.toLocaleString()}
                     </div>
                   </div>
                   <div
-                    className={`p-3 rounded-xl border ${
+                    className={`max-w-full overflow-x-hidden min-w-0 p-3 rounded-xl border ${
                       statementData.closingBalance > 0
                         ? 'border-rose-200 bg-rose-50'
                         : 'border-emerald-200 bg-emerald-50'
                     }`}
                   >
-                    <div className="text-[10px] font-bold uppercase text-slate-500">Closing Due</div>
+                    <div className="text-[10px] font-bold uppercase text-slate-500 truncate">Closing Due</div>
                     <div
-                      className={`text-base font-black mt-0.5 ${
+                      className={`text-base font-black mt-0.5 truncate ${
                         statementData.closingBalance > 0 ? 'text-rose-600' : 'text-[#16834A]'
                       }`}
                     >
@@ -859,7 +859,7 @@ export const AdminUdhaarRecoveryView: React.FC<AdminUdhaarRecoveryViewProps> = (
                 </div>
 
                 {/* Orders Table (Responsive scroll wrapper for narrow screens) */}
-                <div className="overflow-x-auto rounded-xl border border-slate-200">
+                <div className="max-w-full overflow-x-auto rounded-xl border border-slate-200">
                   <table className="w-full text-left text-xs min-w-[540px]">
                     <thead>
                       <tr className="bg-slate-900 text-white uppercase text-[10px]">
@@ -933,7 +933,7 @@ export const AdminUdhaarRecoveryView: React.FC<AdminUdhaarRecoveryViewProps> = (
           onClick={() => setSettlingAccount(null)}
         >
           <div
-            className={`w-full max-w-md rounded-t-3xl sm:rounded-3xl border shadow-2xl overflow-hidden ${
+            className={`w-full max-w-md min-w-0 overflow-x-hidden rounded-t-3xl sm:rounded-3xl border shadow-2xl overflow-hidden ${
               darkMode ? 'bg-[#121B15] border-[#223328] text-white' : 'bg-white border-slate-200 text-slate-900'
             }`}
             onClick={(e) => e.stopPropagation()}

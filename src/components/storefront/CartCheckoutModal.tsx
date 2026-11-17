@@ -236,7 +236,7 @@ export const CartCheckoutModal: React.FC<CartCheckoutModalProps> = ({
 
       {/* Main Drawer / Modal */}
       <div className={`
-        relative w-full max-w-lg rounded-t-3xl sm:rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[92vh] sm:max-h-[85vh] transition-colors
+        relative w-full max-w-lg min-w-0 overflow-x-hidden rounded-t-3xl sm:rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[92vh] sm:max-h-[85vh] transition-colors
         ${darkMode ? 'bg-[#101813] text-[#E7EFEA] border border-[#223328]' : 'bg-white text-slate-900 border border-slate-200'}
       `}>
         {/* Drawer Pull Handle (Mobile) */}
@@ -327,7 +327,7 @@ export const CartCheckoutModal: React.FC<CartCheckoutModalProps> = ({
                     <div 
                       key={`${item.productId}-${item.selectedUnit}`}
                       className={`
-                        flex items-center justify-between gap-3 p-2.5 rounded-2xl transition-all
+                        w-full max-w-full overflow-x-hidden flex items-center justify-between gap-2.5 sm:gap-3 p-2.5 rounded-2xl transition-all min-w-0
                         ${darkMode ? 'bg-[#152119]/80 border border-[#213326]' : 'bg-slate-50 border border-slate-100'}
                       `}
                     >
@@ -415,7 +415,7 @@ export const CartCheckoutModal: React.FC<CartCheckoutModalProps> = ({
             <div className="space-y-4 py-1 text-xs">
               {/* Saved Regular Customers / Hotels Quick-Pick */}
               {customers.length > 0 && (
-                <div className={`p-3 rounded-2xl border space-y-2.5 ${
+                <div className={`w-full max-w-full overflow-x-hidden p-3 rounded-2xl border space-y-2.5 ${
                   darkMode ? 'bg-[#142018] border-[#223327]' : 'bg-emerald-50/70 border-emerald-200'
                 }`}>
                   <div className="flex items-center justify-between gap-2">
@@ -621,7 +621,7 @@ export const CartCheckoutModal: React.FC<CartCheckoutModalProps> = ({
 
               {/* Save as Regular Customer Toggle */}
               {!selectedCustomerId && customerName.trim() && (
-                <label className={`flex items-center gap-2.5 p-3 rounded-2xl border cursor-pointer transition-all ${
+                <label className={`w-full max-w-full overflow-x-hidden flex items-center gap-2.5 p-3 rounded-2xl border cursor-pointer transition-all ${
                   saveAsRegularCustomer
                     ? 'border-[#22C55E]/50 bg-[#22C55E]/10'
                     : darkMode ? 'border-[#223327] bg-[#142018]' : 'border-slate-200 bg-slate-50'
@@ -630,9 +630,9 @@ export const CartCheckoutModal: React.FC<CartCheckoutModalProps> = ({
                     type="checkbox"
                     checked={saveAsRegularCustomer}
                     onChange={(e) => setSaveAsRegularCustomer(e.target.checked)}
-                    className="w-4 h-4 accent-[#22C55E] cursor-pointer"
+                    className="w-4 h-4 accent-[#22C55E] cursor-pointer shrink-0"
                   />
-                  <div className="text-xs leading-snug">
+                  <div className="text-xs leading-snug min-w-0">
                     <div className="font-bold text-slate-900 dark:text-white">
                       Save as Regular Customer / Hotel
                     </div>
@@ -644,7 +644,7 @@ export const CartCheckoutModal: React.FC<CartCheckoutModalProps> = ({
               )}
 
               {/* 4. Delivery Charges Option */}
-              <div className={`p-3.5 rounded-2xl border space-y-3 ${
+              <div className={`w-full max-w-full overflow-x-hidden p-3.5 rounded-2xl border space-y-3 ${
                 darkMode ? 'bg-[#142018] border-[#223327]' : 'bg-slate-50 border-slate-200'
               }`}>
                 <div className="flex items-center gap-2 text-xs font-bold text-[#16834A] dark:text-[#22C55E]">

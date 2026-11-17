@@ -46,7 +46,7 @@ export const PWAInstallButton: React.FC = () => {
           onClick={() => setShowGuideModal(false)}
         >
           <div
-            className={`w-full max-w-sm rounded-t-3xl sm:rounded-3xl border p-5 pb-safe shadow-2xl space-y-4 ${
+            className={`w-full max-w-sm min-w-0 overflow-x-hidden rounded-t-3xl sm:rounded-3xl border p-5 pb-safe shadow-2xl space-y-4 ${
               darkMode ? 'bg-[#121E16] border-[#1F3325] text-white' : 'bg-white border-slate-200 text-slate-900'
             }`}
             onClick={(e) => e.stopPropagation()}
@@ -73,11 +73,11 @@ export const PWAInstallButton: React.FC = () => {
             </div>
 
             {isIOS ? (
-              <div className={`p-3.5 rounded-2xl border text-xs space-y-2 ${
+              <div className={`max-w-full overflow-x-hidden min-w-0 p-3.5 rounded-2xl border text-xs space-y-2 ${
                 darkMode ? 'bg-[#0D1610] border-[#1F3325] text-slate-200' : 'bg-slate-50 border-slate-200 text-slate-700'
               }`}>
                 <p className="font-bold text-[#22C55E] flex items-center gap-1.5">
-                  <Share size={14} />
+                  <Share size={14} className="shrink-0" />
                   <span>iPhone / iPad (Safari):</span>
                 </p>
                 <p>1. Tap the <strong>Share</strong> icon at the bottom/top of Safari.</p>
@@ -85,11 +85,11 @@ export const PWAInstallButton: React.FC = () => {
                 <p>3. Tap <strong>Add</strong> — the DS icon will appear on your home screen.</p>
               </div>
             ) : (
-              <div className={`p-3.5 rounded-2xl border text-xs space-y-2 ${
+              <div className={`max-w-full overflow-x-hidden min-w-0 p-3.5 rounded-2xl border text-xs space-y-2 ${
                 darkMode ? 'bg-[#0D1610] border-[#1F3325] text-slate-200' : 'bg-slate-50 border-slate-200 text-slate-700'
               }`}>
                 <p className="font-bold text-[#22C55E] flex items-center gap-1.5">
-                  <Smartphone size={14} />
+                  <Smartphone size={14} className="shrink-0" />
                   <span>Android Chrome / Desktop:</span>
                 </p>
                 <p>1. Open the app in your mobile browser (outside preview frame if needed).</p>

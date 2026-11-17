@@ -24,7 +24,7 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({ order, onClose }) =>
   if (!currentUser) {
     return (
       <div className="fixed inset-0 bg-black/75 z-50 flex items-center justify-center p-4">
-        <div className="bg-[#121E16] text-white border border-[#1F3325] rounded-3xl max-w-sm w-full p-6 shadow-2xl text-center space-y-4">
+        <div className="bg-[#121E16] text-white border border-[#1F3325] rounded-3xl max-w-sm w-full min-w-0 overflow-x-hidden p-6 shadow-2xl text-center space-y-4">
           <div className="w-12 h-12 rounded-2xl bg-amber-500/15 text-amber-400 mx-auto flex items-center justify-center">
             <Lock size={24} />
           </div>
@@ -113,7 +113,7 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({ order, onClose }) =>
       onClick={onClose}
     >
       <div
-        className="bg-white rounded-t-3xl sm:rounded-2xl max-w-2xl w-full p-4 sm:p-6 pb-safe shadow-2xl border border-[#E2E8E5] space-y-3 sm:space-y-4 max-h-[94vh] sm:max-h-[90vh] flex flex-col"
+        className="bg-white rounded-t-3xl sm:rounded-2xl max-w-2xl w-full min-w-0 overflow-x-hidden p-4 sm:p-6 pb-safe shadow-2xl border border-[#E2E8E5] space-y-3 sm:space-y-4 max-h-[94vh] sm:max-h-[90vh] flex flex-col"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Mobile Pull Handle */}
@@ -142,10 +142,10 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({ order, onClose }) =>
         </div>
 
         {/* Classic Printable Receipt Container with Clean Bottom Spacing */}
-        <div className="flex-1 overflow-y-auto p-1 pb-2">
+        <div className="flex-1 overflow-y-auto overflow-x-hidden min-w-0 p-1 pb-2">
           <div
             id="printable-receipt"
-            className="mx-auto bg-white max-w-xl p-3.5 sm:p-7 pb-5 text-xs text-slate-800 border border-slate-200 rounded-2xl shadow-sm transition-all"
+            className="mx-auto w-full max-w-xl min-w-0 overflow-x-hidden bg-white p-3.5 sm:p-7 pb-5 text-xs text-slate-800 border border-slate-200 rounded-2xl shadow-sm transition-all"
           >
             {/* Header: Logo & Brand */}
             <div className="text-center pb-4 border-b border-dashed border-slate-300">

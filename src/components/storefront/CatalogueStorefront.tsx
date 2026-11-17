@@ -77,8 +77,8 @@ export const CatalogueStorefront: React.FC<CatalogueStorefrontProps> = () => {
       ${darkMode ? 'bg-[#0B130E] text-[#E7EFEA]' : 'bg-[#F4F7F5] text-[#202923]'}
     `}>
       {/* Search + Category Filter Strip */}
-      <div className="px-3 sm:px-6 pt-3 pb-2 max-w-5xl mx-auto w-full space-y-2.5">
-        <div className="flex items-center gap-2">
+      <div className="px-3 sm:px-6 pt-3 pb-2 max-w-5xl mx-auto w-full max-w-full overflow-x-hidden space-y-2.5 box-border">
+        <div className="flex items-center gap-2 min-w-0">
           <div className="relative flex-1 min-w-0">
             <Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
             <input
@@ -140,16 +140,16 @@ export const CatalogueStorefront: React.FC<CatalogueStorefrontProps> = () => {
       </div>
 
       {/* Product Grid: 1 column on mobile, 2 columns on tablet/desktop */}
-      <main className="px-3 sm:px-6 py-1.5 max-w-5xl mx-auto w-full flex-1 box-border">
+      <main className="px-3 sm:px-6 py-1.5 max-w-5xl mx-auto w-full max-w-full overflow-x-hidden min-w-0 flex-1 box-border">
         {filteredProducts.length === 0 ? (
-          <div className={`py-16 px-4 rounded-2xl border text-center space-y-2 ${
+          <div className={`w-full max-w-full overflow-x-hidden py-16 px-4 rounded-2xl border text-center space-y-2 ${
             darkMode ? 'bg-[#121E16] border-[#1F3325]' : 'bg-white border-slate-200'
           }`}>
             <p className="text-base font-bold">No items found</p>
             <p className="text-xs text-slate-400">Try searching with a different name or switch category.</p>
           </div>
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 sm:gap-3">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 sm:gap-3 min-w-0">
             {filteredProducts.map((product) => {
               const inCartQty = getProductCartQuantity(product.id);
               const defaultUnit = (product.baseUnit === 'KG' ? '1 KG' : product.baseUnit) as UnitType;
@@ -158,7 +158,7 @@ export const CatalogueStorefront: React.FC<CatalogueStorefrontProps> = () => {
                 <div 
                   key={product.id}
                   className={`
-                    p-3 sm:p-3.5 flex items-center justify-between gap-3 rounded-2xl border transition-colors min-w-0
+                    w-full max-w-full overflow-x-hidden p-3 sm:p-3.5 flex items-center justify-between gap-2.5 sm:gap-3 rounded-2xl border transition-colors min-w-0 box-border
                     ${darkMode
                       ? 'bg-[#121E16] border-[#1F3325] hover:border-[#2C4734]'
                       : 'bg-white border-slate-200 hover:border-slate-300 shadow-2xs'}

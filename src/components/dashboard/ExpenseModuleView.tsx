@@ -260,10 +260,10 @@ export const ExpenseModuleView: React.FC<ExpenseModuleViewProps> = ({
   }
 
   return (
-    <div className="space-y-4 sm:space-y-5 min-w-0">
+    <div className="w-full max-w-full overflow-x-hidden space-y-4 sm:space-y-5 min-w-0">
       {/* KPI Summary Cards */}
       <div className="grid grid-cols-1 min-[360px]:grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-4">
-        <div className={`p-3.5 sm:p-5 rounded-2xl sm:rounded-3xl border min-w-0 ${
+        <div className={`max-w-full overflow-x-hidden p-3.5 sm:p-5 rounded-2xl sm:rounded-3xl border min-w-0 ${
           darkMode ? 'bg-[#121B15] border-[#223328]' : 'bg-white border-slate-200 shadow-xs'
         }`}>
           <div className="flex items-center justify-between mb-1.5">
@@ -282,7 +282,7 @@ export const ExpenseModuleView: React.FC<ExpenseModuleViewProps> = ({
           </div>
         </div>
 
-        <div className={`p-3.5 sm:p-5 rounded-2xl sm:rounded-3xl border min-w-0 ${
+        <div className={`max-w-full overflow-x-hidden p-3.5 sm:p-5 rounded-2xl sm:rounded-3xl border min-w-0 ${
           darkMode ? 'bg-[#121B15] border-[#223328]' : 'bg-white border-slate-200 shadow-xs'
         }`}>
           <div className="flex items-center justify-between mb-1.5">
@@ -301,7 +301,7 @@ export const ExpenseModuleView: React.FC<ExpenseModuleViewProps> = ({
           </div>
         </div>
 
-        <div className={`p-3.5 sm:p-5 rounded-2xl sm:rounded-3xl border min-w-0 ${
+        <div className={`max-w-full overflow-x-hidden p-3.5 sm:p-5 rounded-2xl sm:rounded-3xl border min-w-0 ${
           darkMode ? 'bg-[#121B15] border-[#223328]' : 'bg-white border-slate-200 shadow-xs'
         }`}>
           <div className="flex items-center justify-between mb-1.5">
@@ -320,7 +320,7 @@ export const ExpenseModuleView: React.FC<ExpenseModuleViewProps> = ({
           </div>
         </div>
 
-        <div className={`p-3.5 sm:p-5 rounded-2xl sm:rounded-3xl border min-w-0 ${
+        <div className={`max-w-full overflow-x-hidden p-3.5 sm:p-5 rounded-2xl sm:rounded-3xl border min-w-0 ${
           darkMode ? 'bg-[#121B15] border-[#223328]' : 'bg-white border-slate-200 shadow-xs'
         }`}>
           <div className="flex items-center justify-between mb-1.5">
@@ -345,7 +345,7 @@ export const ExpenseModuleView: React.FC<ExpenseModuleViewProps> = ({
       </div>
 
       {/* Category Breakdown Chart + Action Header */}
-      <div className={`rounded-2xl sm:rounded-3xl p-4 sm:p-6 border space-y-4 min-w-0 overflow-hidden ${
+      <div className={`max-w-full rounded-2xl sm:rounded-3xl p-4 sm:p-6 border space-y-4 min-w-0 overflow-hidden ${
         darkMode ? 'bg-[#121E16] border-[#1F3325]' : 'bg-white border-slate-200 shadow-xs'
       }`}>
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -361,9 +361,9 @@ export const ExpenseModuleView: React.FC<ExpenseModuleViewProps> = ({
             </p>
           </div>
 
-          <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap shrink-0">
+          <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap shrink-0 max-w-full">
             {/* Period Filter Pills */}
-            <div className={`inline-flex items-center p-0.5 rounded-xl border text-[11px] font-bold ${
+            <div className={`max-w-full overflow-x-auto scrollbar-none inline-flex items-center p-0.5 rounded-xl border text-[11px] font-bold ${
               darkMode ? 'bg-[#0B140E] border-[#1F3325]' : 'bg-slate-100 border-slate-200'
             }`}>
               {([
@@ -490,7 +490,7 @@ export const ExpenseModuleView: React.FC<ExpenseModuleViewProps> = ({
       </div>
 
       {/* Expense Ledger (Filter + List) */}
-      <div className={`rounded-2xl sm:rounded-3xl p-4 sm:p-6 border space-y-4 min-w-0 ${
+      <div className={`max-w-full overflow-x-hidden rounded-2xl sm:rounded-3xl p-4 sm:p-6 border space-y-4 min-w-0 ${
         darkMode ? 'bg-[#121E16] border-[#1F3325]' : 'bg-white border-slate-200 shadow-xs'
       }`}>
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
@@ -576,7 +576,7 @@ export const ExpenseModuleView: React.FC<ExpenseModuleViewProps> = ({
                 return (
                   <div
                     key={exp.id}
-                    className={`p-3.5 rounded-2xl border space-y-2.5 ${
+                    className={`max-w-full overflow-x-hidden min-w-0 p-3.5 rounded-2xl border space-y-2.5 ${
                       darkMode ? 'bg-[#142018] border-[#223328]' : 'bg-slate-50 border-slate-200'
                     }`}
                   >
@@ -705,7 +705,7 @@ export const ExpenseModuleView: React.FC<ExpenseModuleViewProps> = ({
       {/* Add / Edit Expense Modal */}
       {isModalOpen && (
         <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/75 backdrop-blur-xs">
-          <div className={`w-full max-w-md rounded-t-3xl sm:rounded-3xl border overflow-hidden shadow-2xl ${
+          <div className={`w-full max-w-md min-w-0 overflow-x-hidden rounded-t-3xl sm:rounded-3xl border overflow-hidden shadow-2xl ${
             darkMode ? 'bg-[#121E16] border-[#243B2B] text-white' : 'bg-white border-slate-200 text-slate-900'
           }`}>
             <div className="p-4 sm:p-5 border-b border-white/10 flex items-center justify-between">
@@ -760,25 +760,25 @@ export const ExpenseModuleView: React.FC<ExpenseModuleViewProps> = ({
                 </div>
               )}
 
-              <div className="grid grid-cols-2 gap-2.5">
-                <div>
+              <div className="grid grid-cols-1 min-[360px]:grid-cols-2 gap-2.5">
+                <div className="min-w-0">
                   <label className="block font-bold mb-1 text-[11px] text-slate-400">Date *</label>
                   <input
                     type="date"
                     required
                     value={formDate}
                     onChange={(e) => setFormDate(e.target.value)}
-                    className={`w-full px-3 py-2 min-h-[42px] rounded-xl border text-base sm:text-xs focus:outline-none focus:border-[#22C55E] ${
+                    className={`w-full min-w-0 px-3 py-2 min-h-[42px] rounded-xl border text-base sm:text-xs focus:outline-none focus:border-[#22C55E] ${
                       darkMode ? 'bg-[#0E1611] border-[#223828] text-white' : 'bg-slate-50 border-slate-200 text-slate-900'
                     }`}
                   />
                 </div>
-                <div>
+                <div className="min-w-0">
                   <label className="block font-bold mb-1 text-[11px] text-slate-400">Category *</label>
                   <select
                     value={formCategory}
                     onChange={(e) => setFormCategory(e.target.value as ExpenseCategory)}
-                    className={`w-full px-3 py-2 min-h-[42px] rounded-xl border text-base sm:text-xs font-bold focus:outline-none focus:border-[#22C55E] ${
+                    className={`w-full min-w-0 px-3 py-2 min-h-[42px] rounded-xl border text-base sm:text-xs font-bold focus:outline-none focus:border-[#22C55E] ${
                       darkMode ? 'bg-[#0E1611] border-[#223828] text-white' : 'bg-slate-50 border-slate-200 text-slate-900'
                     }`}
                   >
@@ -797,14 +797,14 @@ export const ExpenseModuleView: React.FC<ExpenseModuleViewProps> = ({
                   placeholder="e.g. 500 Kraft bags or delivery petrol"
                   value={formDescription}
                   onChange={(e) => setFormDescription(e.target.value)}
-                  className={`w-full px-3 py-2 min-h-[42px] rounded-xl border text-base sm:text-xs focus:outline-none focus:border-[#22C55E] ${
+                  className={`w-full min-w-0 px-3 py-2 min-h-[42px] rounded-xl border text-base sm:text-xs focus:outline-none focus:border-[#22C55E] ${
                     darkMode ? 'bg-[#0E1611] border-[#223828] text-white' : 'bg-slate-50 border-slate-200 text-slate-900'
                   }`}
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-2.5">
-                <div>
+              <div className="grid grid-cols-1 min-[360px]:grid-cols-2 gap-2.5">
+                <div className="min-w-0">
                   <label className="block font-bold mb-1 text-[11px] text-slate-400">Amount (PKR) *</label>
                   <input
                     type="number"
@@ -814,17 +814,17 @@ export const ExpenseModuleView: React.FC<ExpenseModuleViewProps> = ({
                     placeholder="e.g. 1500"
                     value={formAmount}
                     onChange={(e) => setFormAmount(e.target.value)}
-                    className={`w-full px-3 py-2 min-h-[42px] rounded-xl border text-base sm:text-sm font-black tabular-nums focus:outline-none focus:border-[#22C55E] ${
+                    className={`w-full min-w-0 px-3 py-2 min-h-[42px] rounded-xl border text-base sm:text-sm font-black tabular-nums focus:outline-none focus:border-[#22C55E] ${
                       darkMode ? 'bg-[#0E1611] border-[#223828] text-white' : 'bg-slate-50 border-slate-200 text-slate-900'
                     }`}
                   />
                 </div>
-                <div>
+                <div className="min-w-0">
                   <label className="block font-bold mb-1 text-[11px] text-slate-400">Payment Method</label>
                   <select
                     value={formPaymentMethod}
                     onChange={(e) => setFormPaymentMethod(e.target.value as PaymentMethod)}
-                    className={`w-full px-3 py-2 min-h-[42px] rounded-xl border text-base sm:text-xs font-semibold focus:outline-none focus:border-[#22C55E] ${
+                    className={`w-full min-w-0 px-3 py-2 min-h-[42px] rounded-xl border text-base sm:text-xs font-semibold focus:outline-none focus:border-[#22C55E] ${
                       darkMode ? 'bg-[#0E1611] border-[#223828] text-white' : 'bg-slate-50 border-slate-200 text-slate-900'
                     }`}
                   >
@@ -874,7 +874,7 @@ export const ExpenseModuleView: React.FC<ExpenseModuleViewProps> = ({
       {/* Confirm Delete Modal */}
       {expenseToDelete && (
         <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/75 backdrop-blur-xs">
-          <div className={`w-full max-w-sm rounded-t-3xl sm:rounded-3xl border p-5 sm:p-6 shadow-2xl space-y-4 ${
+          <div className={`w-full max-w-sm min-w-0 overflow-x-hidden rounded-t-3xl sm:rounded-3xl border p-5 sm:p-6 shadow-2xl space-y-4 ${
             darkMode ? 'bg-[#121E16] border-red-500/30 text-white' : 'bg-white border-red-200 text-slate-900'
           }`}>
             <div className="w-12 h-12 rounded-2xl bg-red-500/15 text-red-400 mx-auto flex items-center justify-center">

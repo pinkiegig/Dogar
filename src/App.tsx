@@ -52,7 +52,7 @@ const MainLayout: React.FC = () => {
         sticky top-0 z-40 h-14 sm:h-16 border-b backdrop-blur-md transition-all w-full max-w-full box-border
         ${darkMode ? 'bg-[#0E1712]/95 border-[#1E2F24]' : 'bg-white/95 border-slate-200 shadow-2xs'}
       `}>
-        <div className="w-full max-w-7xl mx-auto h-full px-3 sm:px-5 lg:px-7 flex items-center justify-between gap-2 sm:gap-4 box-border">
+        <div className="w-full max-w-7xl mx-auto h-full px-3 sm:px-5 lg:px-7 flex items-center justify-between gap-2 sm:gap-4 box-border min-w-0">
         {/* Brand Info */}
         <button
           type="button"
@@ -209,11 +209,11 @@ const MainLayout: React.FC = () => {
 
       {/* Firestore Quota Alert Banner (shown only if daily free tier quota is exceeded) */}
       {firestoreQuotaError && (
-        <div className="bg-amber-500/15 border-b border-amber-500/30 px-3 sm:px-5 py-2.5">
-          <div className="max-w-7xl mx-auto flex items-start sm:items-center justify-between gap-3 text-xs">
-            <div className="flex items-start sm:items-center gap-2 text-amber-800 dark:text-amber-200">
+        <div className="w-full max-w-full overflow-x-hidden bg-amber-500/15 border-b border-amber-500/30 px-3 sm:px-5 py-2.5 box-border">
+          <div className="max-w-7xl mx-auto flex items-start sm:items-center justify-between gap-3 text-xs min-w-0">
+            <div className="flex items-start sm:items-center gap-2 text-amber-800 dark:text-amber-200 min-w-0 flex-1">
               <AlertTriangle size={16} className="shrink-0 mt-0.5 sm:mt-0 text-amber-600 dark:text-amber-400" />
-              <div>
+              <div className="min-w-0 break-words">
                 <span className="font-bold">Firestore Daily Quota Reached: </span>
                 <span>
                   Live cloud sync is temporarily paused until daily free quota resets tomorrow.{' '}
@@ -241,7 +241,7 @@ const MainLayout: React.FC = () => {
       )}
 
       {/* Main Content Area: Storefront OR Products Edit OR Protected Admin/Staff Portal */}
-      <main className="flex-1 flex flex-col pb-18 md:pb-4">
+      <main className="w-full max-w-full overflow-x-hidden min-w-0 flex-1 flex flex-col pb-18 md:pb-4 box-border">
         {activeTab === 'admin' ? (
           canAccessPortal ? (
             <DogarAdminPanel />
@@ -262,7 +262,7 @@ const MainLayout: React.FC = () => {
       {/* Mobile Fixed Thumb-Zone Bottom Tab Bar */}
       <nav
         aria-label="Mobile navigation"
-        className={`md:hidden fixed bottom-0 left-0 right-0 z-40 border-t backdrop-blur-md pb-safe-nav ${
+        className={`md:hidden fixed bottom-0 left-0 right-0 z-40 w-full max-w-full overflow-x-hidden border-t backdrop-blur-md pb-safe-nav ${
           darkMode ? 'bg-[#101913]/95 border-[#1D2C22]' : 'bg-white/95 border-slate-200'
         }`}
       >

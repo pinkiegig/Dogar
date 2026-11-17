@@ -141,7 +141,7 @@ export const DailyRateListModal: React.FC<DailyRateListModalProps> = ({ isOpen, 
       onClick={onClose}
     >
       <div
-        className={`w-full max-w-2xl max-h-[93vh] sm:max-h-[90vh] rounded-t-3xl sm:rounded-3xl border shadow-2xl overflow-hidden flex flex-col ${
+        className={`w-full max-w-2xl min-w-0 overflow-x-hidden max-h-[93vh] sm:max-h-[90vh] rounded-t-3xl sm:rounded-3xl border shadow-2xl overflow-hidden flex flex-col ${
           darkMode ? 'bg-[#121E16] border-[#1F3325] text-white' : 'bg-white border-slate-200 text-slate-900'
         }`}
         onClick={(e) => e.stopPropagation()}
@@ -177,7 +177,7 @@ export const DailyRateListModal: React.FC<DailyRateListModalProps> = ({ isOpen, 
         </div>
 
         {/* Category Filter Strip */}
-        <div className={`px-4 py-2.5 border-b flex items-center gap-1.5 overflow-x-auto scrollbar-none shrink-0 ${
+        <div className={`max-w-full px-4 py-2.5 border-b flex items-center gap-1.5 overflow-x-auto scrollbar-none shrink-0 ${
           darkMode ? 'border-[#1F3325] bg-[#0F1812]' : 'border-slate-200 bg-white'
         }`}>
           {availableCategories.map((cat) => (
@@ -199,8 +199,8 @@ export const DailyRateListModal: React.FC<DailyRateListModalProps> = ({ isOpen, 
         </div>
 
         {/* Live Preview List */}
-        <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-3">
-          <div className="bg-white text-slate-800 border border-slate-200 rounded-2xl p-4 sm:p-5 shadow-xs space-y-3">
+        <div className="flex-1 overflow-y-auto overflow-x-hidden min-w-0 p-4 sm:p-5 space-y-3">
+          <div className="w-full max-w-full overflow-x-hidden min-w-0 bg-white text-slate-800 border border-slate-200 rounded-2xl p-4 sm:p-5 shadow-xs space-y-3">
             <div className="text-center pb-3 border-b border-dashed border-slate-300">
               <div className="inline-flex items-center justify-center w-9 h-9 rounded-xl bg-[#16834A] text-white font-black text-base mb-1">
                 DS
@@ -255,49 +255,49 @@ export const DailyRateListModal: React.FC<DailyRateListModalProps> = ({ isOpen, 
         </div>
 
         {/* Footer Action Buttons */}
-        <div className={`p-4 pb-safe border-t grid grid-cols-2 sm:flex sm:items-center justify-end gap-2 shrink-0 ${
+        <div className={`min-w-0 p-4 pb-safe border-t grid grid-cols-2 sm:flex sm:items-center justify-end gap-2 shrink-0 ${
           darkMode ? 'border-[#1F3325] bg-[#142017]' : 'border-slate-200 bg-slate-50'
         }`}>
           <button
             type="button"
             onClick={handleCopyText}
-            className={`min-h-[42px] px-3.5 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-all ${
+            className={`min-w-0 min-h-[42px] px-3 sm:px-3.5 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-all ${
               darkMode
                 ? 'border-white/15 bg-white/5 hover:bg-white/10 text-white'
                 : 'border-slate-300 bg-white hover:bg-slate-100 text-slate-800'
             }`}
           >
-            {copiedText ? <Check size={14} className="text-[#22C55E]" /> : <Copy size={14} />}
-            <span>{copiedText ? 'Copied!' : 'Copy Text'}</span>
+            {copiedText ? <Check size={14} className="text-[#22C55E] shrink-0" /> : <Copy size={14} className="shrink-0" />}
+            <span className="truncate">{copiedText ? 'Copied!' : 'Copy Text'}</span>
           </button>
 
           <button
             type="button"
             onClick={handleShareWhatsAppText}
-            className="min-h-[42px] px-3.5 rounded-xl bg-[#25D366] hover:bg-[#1EBE5D] text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-all"
+            className="min-w-0 min-h-[42px] px-3 sm:px-3.5 rounded-xl bg-[#25D366] hover:bg-[#1EBE5D] text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-all"
           >
-            <MessageCircle size={14} />
-            <span>WhatsApp Text</span>
+            <MessageCircle size={14} className="shrink-0" />
+            <span className="truncate">WhatsApp Text</span>
           </button>
 
           <button
             type="button"
             onClick={() => handleDownloadOrShareImage(true)}
             disabled={isGeneratingImage}
-            className="min-h-[42px] px-3.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-all disabled:opacity-50"
+            className="min-w-0 min-h-[42px] px-3 sm:px-3.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-all disabled:opacity-50"
           >
-            {isGeneratingImage ? <Loader2 size={14} className="animate-spin" /> : <Share2 size={14} />}
-            <span>Share Image</span>
+            {isGeneratingImage ? <Loader2 size={14} className="animate-spin shrink-0" /> : <Share2 size={14} className="shrink-0" />}
+            <span className="truncate">Share Image</span>
           </button>
 
           <button
             type="button"
             onClick={() => handleDownloadOrShareImage(false)}
             disabled={isGeneratingImage}
-            className="min-h-[42px] px-3.5 rounded-xl bg-[#22C55E] hover:bg-[#1fa950] text-slate-950 text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer transition-all disabled:opacity-50"
+            className="min-w-0 min-h-[42px] px-3 sm:px-3.5 rounded-xl bg-[#22C55E] hover:bg-[#1fa950] text-slate-950 text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer transition-all disabled:opacity-50"
           >
-            {isGeneratingImage ? <Loader2 size={14} className="animate-spin" /> : <Camera size={14} />}
-            <span>Save PNG</span>
+            {isGeneratingImage ? <Loader2 size={14} className="animate-spin shrink-0" /> : <Camera size={14} className="shrink-0" />}
+            <span className="truncate">Save PNG</span>
           </button>
         </div>
       </div>

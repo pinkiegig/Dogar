@@ -327,19 +327,19 @@ export const AdminRiderDispatchView: React.FC<AdminRiderDispatchViewProps> = ({ 
   };
 
   return (
-    <div className="space-y-4">
+    <div className="w-full max-w-full overflow-x-hidden space-y-4 min-w-0">
       {/* Header & Top Actions */}
       <div
-        className={`rounded-2xl sm:rounded-3xl p-4 sm:p-5 border flex flex-col lg:flex-row lg:items-center justify-between gap-3 ${
+        className={`max-w-full overflow-x-hidden min-w-0 rounded-2xl sm:rounded-3xl p-4 sm:p-5 border flex flex-col lg:flex-row lg:items-center justify-between gap-3 ${
           darkMode ? 'bg-[#121B15] border-[#223328] text-white' : 'bg-white border-slate-200 text-slate-900 shadow-xs'
         }`}
       >
         <div className="space-y-1 min-w-0">
           <div className="text-[11px] font-bold text-amber-400 flex items-center gap-1.5">
-            <Lock size={12} />
-            <span>Admin Only · Rider Dispatch &amp; Cash Settlement</span>
+            <Lock size={12} className="shrink-0" />
+            <span className="truncate">Admin Only · Rider Dispatch &amp; Cash Settlement</span>
           </div>
-          <h3 className="text-base sm:text-lg font-black tracking-tight">
+          <h3 className="text-base sm:text-lg font-black tracking-tight break-words">
             Rider Delivery Sheet &amp; Cash Settlement (رائیڈر ڈیلیوری شیٹ اور کیش حساب)
           </h3>
           <p className="text-[11px] sm:text-xs text-slate-400">
@@ -374,49 +374,49 @@ export const AdminRiderDispatchView: React.FC<AdminRiderDispatchViewProps> = ({ 
       </div>
 
       {/* KPI Strip */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-4 tabular-nums">
+      <div className="grid grid-cols-1 min-[360px]:grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-4 tabular-nums">
         <div
-          className={`p-3.5 sm:p-4 rounded-2xl border ${
+          className={`max-w-full overflow-x-hidden min-w-0 p-3.5 sm:p-4 rounded-2xl border ${
             darkMode ? 'bg-[#121B15] border-[#223328]' : 'bg-white border-slate-200 shadow-2xs'
           }`}
         >
-          <div className="text-[10px] font-bold uppercase text-slate-400">Orders / Delivered</div>
-          <div className="text-lg sm:text-2xl font-black mt-0.5 text-slate-900 dark:text-white">
+          <div className="text-[10px] font-bold uppercase text-slate-400 truncate">Orders / Delivered</div>
+          <div className="text-lg sm:text-2xl font-black mt-0.5 text-slate-900 dark:text-white break-words">
             {kpiTotals.totalStops}{' '}
             <span className="text-xs font-bold text-[#22C55E]">({kpiTotals.deliveredCount} Deliv.)</span>
           </div>
         </div>
 
         <div
-          className={`p-3.5 sm:p-4 rounded-2xl border ${
+          className={`max-w-full overflow-x-hidden min-w-0 p-3.5 sm:p-4 rounded-2xl border ${
             darkMode ? 'bg-[#121B15] border-[#223328]' : 'bg-white border-slate-200 shadow-2xs'
           }`}
         >
-          <div className="text-[10px] font-bold uppercase text-slate-400">Expected COD Cash</div>
-          <div className="text-lg sm:text-2xl font-black mt-0.5 text-slate-900 dark:text-white">
+          <div className="text-[10px] font-bold uppercase text-slate-400 truncate">Expected COD Cash</div>
+          <div className="text-lg sm:text-2xl font-black mt-0.5 text-slate-900 dark:text-white truncate">
             Rs. {kpiTotals.totalExpectedCash.toLocaleString()}
           </div>
         </div>
 
         <div
-          className={`p-3.5 sm:p-4 rounded-2xl border ${
+          className={`max-w-full overflow-x-hidden min-w-0 p-3.5 sm:p-4 rounded-2xl border ${
             darkMode ? 'bg-[#121B15] border-[#223328]' : 'bg-white border-slate-200 shadow-2xs'
           }`}
         >
-          <div className="text-[10px] font-bold uppercase text-slate-400">Cash Settled to Admin</div>
-          <div className="text-lg sm:text-2xl font-black mt-0.5 text-[#22C55E]">
+          <div className="text-[10px] font-bold uppercase text-slate-400 truncate">Cash Settled to Admin</div>
+          <div className="text-lg sm:text-2xl font-black mt-0.5 text-[#22C55E] truncate">
             Rs. {kpiTotals.totalSettledCash.toLocaleString()}
           </div>
         </div>
 
         <div
-          className={`p-3.5 sm:p-4 rounded-2xl border ${
+          className={`max-w-full overflow-x-hidden min-w-0 p-3.5 sm:p-4 rounded-2xl border ${
             darkMode ? 'bg-[#121B15] border-[#223328]' : 'bg-white border-slate-200 shadow-2xs'
           }`}
         >
-          <div className="text-[10px] font-bold uppercase text-slate-400">Pending with Riders</div>
+          <div className="text-[10px] font-bold uppercase text-slate-400 truncate">Pending with Riders</div>
           <div
-            className={`text-lg sm:text-2xl font-black mt-0.5 ${
+            className={`text-lg sm:text-2xl font-black mt-0.5 truncate ${
               kpiTotals.pendingWithRiders > 0 ? 'text-amber-400' : 'text-[#22C55E]'
             }`}
           >
@@ -427,7 +427,7 @@ export const AdminRiderDispatchView: React.FC<AdminRiderDispatchViewProps> = ({ 
 
       {/* Filters Bar */}
       <div
-        className={`p-3.5 sm:p-4 rounded-2xl border space-y-2.5 ${
+        className={`max-w-full overflow-x-hidden min-w-0 p-3.5 sm:p-4 rounded-2xl border space-y-2.5 ${
           darkMode ? 'bg-[#121B15] border-[#223328]' : 'bg-white border-slate-200 shadow-2xs'
         }`}
       >
@@ -539,7 +539,7 @@ export const AdminRiderDispatchView: React.FC<AdminRiderDispatchViewProps> = ({ 
               return (
                 <div
                   key={r.riderKey}
-                  className={`p-4 rounded-2xl border space-y-3 ${
+                  className={`max-w-full overflow-x-hidden min-w-0 p-4 rounded-2xl border space-y-3 ${
                     darkMode ? 'bg-[#121B15] border-[#223328]' : 'bg-white border-slate-200 shadow-2xs'
                   }`}
                 >
@@ -547,9 +547,9 @@ export const AdminRiderDispatchView: React.FC<AdminRiderDispatchViewProps> = ({ 
                     <div className="min-w-0">
                       <div className="font-black text-sm text-slate-900 dark:text-white truncate flex items-center gap-1.5">
                         <Truck size={14} className="text-[#22C55E] shrink-0" />
-                        <span>{r.riderName}</span>
+                        <span className="truncate">{r.riderName}</span>
                       </div>
-                      <div className="text-[11px] text-slate-400">
+                      <div className="text-[11px] text-slate-400 truncate">
                         {r.partner}
                         {r.riderPhone ? ` · ${r.riderPhone}` : ''}
                       </div>
@@ -560,21 +560,21 @@ export const AdminRiderDispatchView: React.FC<AdminRiderDispatchViewProps> = ({ 
                   </div>
 
                   <div className="grid grid-cols-3 gap-2 text-center p-2.5 rounded-xl bg-black/15 dark:bg-[#0D1510] border border-white/5 tabular-nums">
-                    <div>
-                      <div className="text-[9px] text-slate-400 uppercase font-bold">COD Cash</div>
-                      <div className="text-xs font-black text-white">
+                    <div className="min-w-0">
+                      <div className="text-[9px] text-slate-400 uppercase font-bold truncate">COD Cash</div>
+                      <div className="text-xs font-black text-white break-words">
                         Rs. {r.expectedCashCollect.toLocaleString()}
                       </div>
                     </div>
-                    <div>
-                      <div className="text-[9px] text-slate-400 uppercase font-bold">Deposited</div>
-                      <div className="text-xs font-black text-[#22C55E]">
+                    <div className="min-w-0">
+                      <div className="text-[9px] text-slate-400 uppercase font-bold truncate">Deposited</div>
+                      <div className="text-xs font-black text-[#22C55E] break-words">
                         Rs. {r.settledCash.toLocaleString()}
                       </div>
                     </div>
-                    <div>
-                      <div className="text-[9px] text-slate-400 uppercase font-bold">Pending</div>
-                      <div className={`text-xs font-black ${pendingCash > 0 ? 'text-amber-400' : 'text-[#22C55E]'}`}>
+                    <div className="min-w-0">
+                      <div className="text-[9px] text-slate-400 uppercase font-bold truncate">Pending</div>
+                      <div className={`text-xs font-black break-words ${pendingCash > 0 ? 'text-amber-400' : 'text-[#22C55E]'}`}>
                         Rs. {pendingCash.toLocaleString()}
                       </div>
                     </div>
@@ -605,11 +605,11 @@ export const AdminRiderDispatchView: React.FC<AdminRiderDispatchViewProps> = ({ 
 
       {/* Orders Dispatch List */}
       <div
-        className={`rounded-2xl sm:rounded-3xl p-4 sm:p-5 border space-y-3 ${
+        className={`max-w-full overflow-x-hidden min-w-0 rounded-2xl sm:rounded-3xl p-4 sm:p-5 border space-y-3 ${
           darkMode ? 'bg-[#121B15] border-[#223328]' : 'bg-white border-slate-200 shadow-2xs'
         }`}
       >
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <h4 className="text-sm font-black">
             Dispatch Orders ({filteredOrders.length})
           </h4>
@@ -629,14 +629,14 @@ export const AdminRiderDispatchView: React.FC<AdminRiderDispatchViewProps> = ({ 
               return (
                 <div
                   key={order.id}
-                  className={`p-3.5 rounded-2xl border space-y-2.5 ${
+                  className={`max-w-full overflow-x-hidden min-w-0 p-3.5 rounded-2xl border space-y-2.5 ${
                     darkMode ? 'bg-[#0E1611] border-[#1E3125]' : 'bg-slate-50 border-slate-200'
                   }`}
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
                       <div className="flex items-center gap-2 text-xs">
-                        <span className="font-mono font-black text-[#22C55E]">{order.id}</span>
+                        <span className="font-mono font-black text-[#22C55E] shrink-0">{order.id}</span>
                         <span className="text-slate-400">·</span>
                         <span className="font-bold text-slate-300 truncate">{order.deliveryArea || 'Lahore'}</span>
                       </div>
@@ -644,8 +644,8 @@ export const AdminRiderDispatchView: React.FC<AdminRiderDispatchViewProps> = ({ 
                         {order.customerName}
                       </div>
                       <div className="text-[11px] text-slate-400 flex items-center gap-1.5 mt-0.5">
-                        <Phone size={11} />
-                        <span className="font-mono">{order.customerPhone}</span>
+                        <Phone size={11} className="shrink-0" />
+                        <span className="font-mono truncate">{order.customerPhone}</span>
                       </div>
                     </div>
 
@@ -667,16 +667,16 @@ export const AdminRiderDispatchView: React.FC<AdminRiderDispatchViewProps> = ({ 
                     </div>
                   </div>
 
-                  <div className="text-[11px] text-slate-400 flex items-start gap-1.5">
+                  <div className="text-[11px] text-slate-400 flex items-start gap-1.5 min-w-0">
                     <MapPin size={12} className="shrink-0 mt-0.5 text-slate-500" />
-                    <span className="line-clamp-2">{order.deliveryAddress}</span>
+                    <span className="line-clamp-2 break-words">{order.deliveryAddress}</span>
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-white/10">
                     <select
                       value={order.orderStatus}
                       onChange={(e) => updateOrderStatus(order.id, e.target.value as OrderStatus)}
-                      className={`flex-1 min-w-[125px] min-h-[38px] px-2.5 rounded-xl border text-xs font-bold cursor-pointer ${
+                      className={`min-w-0 flex-1 basis-[130px] min-h-[38px] px-2.5 rounded-xl border text-xs font-bold cursor-pointer ${
                         darkMode ? 'bg-[#152319] border-white/15 text-slate-100' : 'bg-white border-slate-300 text-slate-800'
                       }`}
                     >
@@ -691,7 +691,7 @@ export const AdminRiderDispatchView: React.FC<AdminRiderDispatchViewProps> = ({ 
                     <button
                       type="button"
                       onClick={() => openAssignModal(order)}
-                      className={`inline-flex items-center justify-center gap-1.5 px-3 min-h-[38px] rounded-xl border text-xs font-bold cursor-pointer whitespace-nowrap ${
+                      className={`max-w-full min-w-0 inline-flex items-center justify-center gap-1.5 px-3 min-h-[38px] rounded-xl border text-xs font-bold cursor-pointer whitespace-nowrap ${
                         order.riderName
                           ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-300'
                           : darkMode
@@ -699,8 +699,8 @@ export const AdminRiderDispatchView: React.FC<AdminRiderDispatchViewProps> = ({ 
                             : 'border-slate-300 bg-white text-slate-700'
                       }`}
                     >
-                      <UserCheck size={13} />
-                      <span>{order.riderName ? order.riderName : `Assign (${order.deliveryPartner})`}</span>
+                      <UserCheck size={13} className="shrink-0" />
+                      <span className="truncate">{order.riderName ? order.riderName : `Assign (${order.deliveryPartner})`}</span>
                     </button>
                   </div>
                 </div>
@@ -712,7 +712,7 @@ export const AdminRiderDispatchView: React.FC<AdminRiderDispatchViewProps> = ({ 
 
       {/* Recent Rider Cash Settlement History */}
       <div
-        className={`rounded-2xl sm:rounded-3xl p-4 sm:p-5 border space-y-3 ${
+        className={`max-w-full overflow-x-hidden min-w-0 rounded-2xl sm:rounded-3xl p-4 sm:p-5 border space-y-3 ${
           darkMode ? 'bg-[#121B15] border-[#223328]' : 'bg-white border-slate-200 shadow-2xs'
         }`}
       >
@@ -731,18 +731,18 @@ export const AdminRiderDispatchView: React.FC<AdminRiderDispatchViewProps> = ({ 
             {filteredSettlements.map((s) => (
               <div
                 key={s.id}
-                className={`p-3 rounded-xl border flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs ${
+                className={`max-w-full overflow-x-hidden min-w-0 p-3 rounded-xl border flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs ${
                   darkMode ? 'bg-[#0E1611] border-[#1E3125]' : 'bg-slate-50 border-slate-200'
                 }`}
               >
-                <div className="space-y-0.5">
-                  <div className="font-black text-slate-900 dark:text-white">
+                <div className="space-y-0.5 min-w-0">
+                  <div className="font-black text-slate-900 dark:text-white break-words">
                     {s.riderName}{' '}
                     <span className="font-semibold text-slate-400">
                       ({s.deliveryPartner} · {s.ordersCount} orders)
                     </span>
                   </div>
-                  <div className="text-[11px] text-slate-400 tabular-nums">
+                  <div className="text-[11px] text-slate-400 tabular-nums break-words">
                     {s.dateKey} · Method: {s.paymentMethod}
                     {s.notes ? ` · ${s.notes}` : ''} · Recorded by {s.recordedBy}
                   </div>
@@ -774,7 +774,7 @@ export const AdminRiderDispatchView: React.FC<AdminRiderDispatchViewProps> = ({ 
           onClick={() => setAssigningOrder(null)}
         >
           <div
-            className={`w-full max-w-md rounded-t-3xl sm:rounded-3xl border shadow-2xl overflow-hidden ${
+            className={`w-full max-w-md min-w-0 overflow-x-hidden rounded-t-3xl sm:rounded-3xl border shadow-2xl overflow-hidden ${
               darkMode ? 'bg-[#121B15] border-[#223328] text-white' : 'bg-white border-slate-200 text-slate-900'
             }`}
             onClick={(e) => e.stopPropagation()}
@@ -868,7 +868,7 @@ export const AdminRiderDispatchView: React.FC<AdminRiderDispatchViewProps> = ({ 
           onClick={() => setIsSettleModalOpen(false)}
         >
           <div
-            className={`w-full max-w-md rounded-t-3xl sm:rounded-3xl border shadow-2xl overflow-hidden ${
+            className={`w-full max-w-md min-w-0 overflow-x-hidden rounded-t-3xl sm:rounded-3xl border shadow-2xl overflow-hidden ${
               darkMode ? 'bg-[#121B15] border-[#223328] text-white' : 'bg-white border-slate-200 text-slate-900'
             }`}
             onClick={(e) => e.stopPropagation()}

@@ -784,9 +784,9 @@ export const AdminAnalyticsView: React.FC<AdminAnalyticsViewProps> = ({
     : 'bg-white border-slate-200 text-slate-900 shadow-xs';
 
   return (
-    <div className="space-y-4 sm:space-y-5 min-w-0">
+    <div className="w-full max-w-full overflow-x-hidden space-y-4 sm:space-y-5 min-w-0">
       {/* Header & Date Filter Controls */}
-      <div className={`rounded-2xl sm:rounded-3xl p-4 sm:p-5 border space-y-3.5 ${cardSurface}`}>
+      <div className={`max-w-full overflow-x-hidden min-w-0 rounded-2xl sm:rounded-3xl p-4 sm:p-5 border space-y-3.5 ${cardSurface}`}>
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           <div className="min-w-0">
             <div className="text-[11px] font-bold text-[#16A34A] dark:text-[#22C55E]">
@@ -897,7 +897,7 @@ export const AdminAnalyticsView: React.FC<AdminAnalyticsViewProps> = ({
       {/* Executive KPI Scorecard */}
       <div className="grid grid-cols-1 min-[360px]:grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-4">
         {/* KPI 1: Revenue & AOV */}
-        <div className={`p-4 sm:p-5 rounded-2xl sm:rounded-3xl border flex flex-col justify-between min-w-0 ${cardSurface}`}>
+        <div className={`max-w-full overflow-x-hidden p-4 sm:p-5 rounded-2xl sm:rounded-3xl border flex flex-col justify-between min-w-0 ${cardSurface}`}>
           <div className="flex items-center justify-between gap-2 mb-2">
             <span className="text-[11px] sm:text-xs font-bold text-slate-500 dark:text-slate-400">
               Period Revenue
@@ -913,7 +913,7 @@ export const AdminAnalyticsView: React.FC<AdminAnalyticsViewProps> = ({
               {formatPKR(analytics.totalRevenue)}
             </div>
             <div className="mt-1.5">{renderGrowthDelta(analytics.revenueGrowthPct)}</div>
-            <div className="mt-2 pt-2 border-t border-slate-200/70 dark:border-white/10 text-[11px] text-slate-500 dark:text-slate-400 tabular-nums flex items-center justify-between gap-2">
+            <div className="mt-2 pt-2 border-t border-slate-200/70 dark:border-white/10 text-[11px] text-slate-500 dark:text-slate-400 tabular-nums flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5">
               <span>Orders: <strong className="text-slate-900 dark:text-white">{analytics.validOrdersCount}</strong></span>
               <span>Avg: <strong className="text-slate-900 dark:text-white">{formatPKR(analytics.avgOrderValue)}</strong></span>
             </div>
@@ -921,7 +921,7 @@ export const AdminAnalyticsView: React.FC<AdminAnalyticsViewProps> = ({
         </div>
 
         {/* KPI 2: Net Profit & Margin */}
-        <div className={`p-4 sm:p-5 rounded-2xl sm:rounded-3xl border flex flex-col justify-between min-w-0 ${cardSurface}`}>
+        <div className={`max-w-full overflow-x-hidden p-4 sm:p-5 rounded-2xl sm:rounded-3xl border flex flex-col justify-between min-w-0 ${cardSurface}`}>
           <div className="flex items-center justify-between gap-2 mb-2">
             <span className="text-[11px] sm:text-xs font-bold text-slate-500 dark:text-slate-400">
               Net Profit (After Expenses)
@@ -940,7 +940,7 @@ export const AdminAnalyticsView: React.FC<AdminAnalyticsViewProps> = ({
             }`}>
               {formatSignedPKR(analytics.netProfit)}
             </div>
-            <div className="mt-1.5 flex items-center justify-between gap-2">
+            <div className="mt-1.5 flex flex-wrap items-center justify-between gap-1.5">
               {renderGrowthDelta(analytics.profitGrowthPct)}
               <span className={`text-[11px] font-black tabular-nums ${
                 analytics.netMarginPct < 0 ? 'text-rose-500 dark:text-rose-400' : 'text-amber-500 dark:text-amber-400'
@@ -948,7 +948,7 @@ export const AdminAnalyticsView: React.FC<AdminAnalyticsViewProps> = ({
                 {analytics.netMarginPct}% Net
               </span>
             </div>
-            <div className="mt-2 pt-2 border-t border-slate-200/70 dark:border-white/10 text-[11px] text-slate-500 dark:text-slate-400 tabular-nums flex items-center justify-between gap-2">
+            <div className="mt-2 pt-2 border-t border-slate-200/70 dark:border-white/10 text-[11px] text-slate-500 dark:text-slate-400 tabular-nums flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5">
               <span>Gross: <strong>{formatPKR(analytics.totalGrossProfit)}</strong></span>
               <span>({analytics.grossMarginPct}%)</span>
             </div>
@@ -956,7 +956,7 @@ export const AdminAnalyticsView: React.FC<AdminAnalyticsViewProps> = ({
         </div>
 
         {/* KPI 3: Operating Expenses */}
-        <div className={`p-4 sm:p-5 rounded-2xl sm:rounded-3xl border flex flex-col justify-between min-w-0 ${cardSurface}`}>
+        <div className={`max-w-full overflow-x-hidden p-4 sm:p-5 rounded-2xl sm:rounded-3xl border flex flex-col justify-between min-w-0 ${cardSurface}`}>
           <div className="flex items-center justify-between gap-2 mb-2">
             <span className="text-[11px] sm:text-xs font-bold text-slate-500 dark:text-slate-400">
               Operating Expenses
@@ -972,7 +972,7 @@ export const AdminAnalyticsView: React.FC<AdminAnalyticsViewProps> = ({
             <div className="mt-1.5 text-[11px] font-semibold text-slate-500 dark:text-slate-400 tabular-nums">
               {analytics.expenseRatioPct}% of period revenue
             </div>
-            <div className="mt-2 pt-2 border-t border-slate-200/70 dark:border-white/10 text-[11px] text-slate-500 dark:text-slate-400 tabular-nums flex items-center justify-between gap-2">
+            <div className="mt-2 pt-2 border-t border-slate-200/70 dark:border-white/10 text-[11px] text-slate-500 dark:text-slate-400 tabular-nums flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5">
               <span>Entries: <strong className="text-slate-900 dark:text-white">{analytics.expensesCount}</strong></span>
               <span>Mandi Cost: <strong className="text-slate-900 dark:text-white">{formatPKR(analytics.totalCost)}</strong></span>
             </div>
@@ -980,7 +980,7 @@ export const AdminAnalyticsView: React.FC<AdminAnalyticsViewProps> = ({
         </div>
 
         {/* KPI 4: Collections & Receivables */}
-        <div className={`p-4 sm:p-5 rounded-2xl sm:rounded-3xl border flex flex-col justify-between min-w-0 ${cardSurface}`}>
+        <div className={`max-w-full overflow-x-hidden p-4 sm:p-5 rounded-2xl sm:rounded-3xl border flex flex-col justify-between min-w-0 ${cardSurface}`}>
           <div className="flex items-center justify-between gap-2 mb-2">
             <span className="text-[11px] sm:text-xs font-bold text-slate-500 dark:text-slate-400">
               Collection Rate
@@ -996,7 +996,7 @@ export const AdminAnalyticsView: React.FC<AdminAnalyticsViewProps> = ({
             <div className="mt-1.5 text-[11px] font-semibold text-[#16A34A] dark:text-[#22C55E] tabular-nums truncate">
               Collected: {formatPKR(analytics.paidRevenue)} ({analytics.paidCount} bills)
             </div>
-            <div className="mt-2 pt-2 border-t border-slate-200/70 dark:border-white/10 text-[11px] tabular-nums flex items-center justify-between gap-2">
+            <div className="mt-2 pt-2 border-t border-slate-200/70 dark:border-white/10 text-[11px] tabular-nums flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5">
               <span className="text-slate-500 dark:text-slate-400">Unpaid ({analytics.unpaidCount}):</span>
               <strong className={analytics.unpaidBalance > 0 ? 'text-amber-500 dark:text-amber-400' : 'text-[#22C55E]'}>
                 {formatPKR(analytics.unpaidBalance)}
@@ -1007,7 +1007,7 @@ export const AdminAnalyticsView: React.FC<AdminAnalyticsViewProps> = ({
       </div>
 
       {/* Main Financial Trend Chart */}
-      <div className={`rounded-2xl sm:rounded-3xl p-4 sm:p-6 border space-y-4 min-w-0 overflow-hidden ${cardSurface}`}>
+      <div className={`max-w-full rounded-2xl sm:rounded-3xl p-4 sm:p-6 border space-y-4 min-w-0 overflow-hidden ${cardSurface}`}>
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="min-w-0">
             <div className="flex items-center gap-2">
@@ -1155,7 +1155,7 @@ export const AdminAnalyticsView: React.FC<AdminAnalyticsViewProps> = ({
       {/* Category Revenue & Expense Breakdown */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 min-w-0">
         {/* Category Performance */}
-        <div className={`lg:col-span-6 rounded-2xl sm:rounded-3xl p-4 sm:p-5 border space-y-4 min-w-0 ${cardSurface}`}>
+        <div className={`lg:col-span-6 max-w-full overflow-x-hidden rounded-2xl sm:rounded-3xl p-4 sm:p-5 border space-y-4 min-w-0 ${cardSurface}`}>
           <div className="flex items-center justify-between gap-2">
             <div>
               <h4 className="text-sm sm:text-base font-black flex items-center gap-2">
@@ -1244,7 +1244,7 @@ export const AdminAnalyticsView: React.FC<AdminAnalyticsViewProps> = ({
         </div>
 
         {/* Operating Expenses Breakdown */}
-        <div className={`lg:col-span-6 rounded-2xl sm:rounded-3xl p-4 sm:p-5 border space-y-4 min-w-0 flex flex-col justify-between ${cardSurface}`}>
+        <div className={`lg:col-span-6 max-w-full overflow-x-hidden rounded-2xl sm:rounded-3xl p-4 sm:p-5 border space-y-4 min-w-0 flex flex-col justify-between ${cardSurface}`}>
           <div className="space-y-4">
             <div className="flex items-center justify-between gap-2 flex-wrap">
               <div>
@@ -1311,7 +1311,7 @@ export const AdminAnalyticsView: React.FC<AdminAnalyticsViewProps> = ({
       {/* Operational Insights Row: Peak Hours + Payment Methods + Delivery Mix */}
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4 min-w-0">
         {/* Peak Ordering Hours */}
-        <div className={`rounded-2xl sm:rounded-3xl p-4 sm:p-5 border space-y-3 min-w-0 ${cardSurface}`}>
+        <div className={`max-w-full overflow-x-hidden rounded-2xl sm:rounded-3xl p-4 sm:p-5 border space-y-3 min-w-0 ${cardSurface}`}>
           <div className="flex items-center justify-between gap-2">
             <div>
               <h4 className="text-sm font-black flex items-center gap-1.5">
@@ -1362,7 +1362,7 @@ export const AdminAnalyticsView: React.FC<AdminAnalyticsViewProps> = ({
         </div>
 
         {/* Payment Method Split */}
-        <div className={`rounded-2xl sm:rounded-3xl p-4 sm:p-5 border space-y-3 min-w-0 ${cardSurface}`}>
+        <div className={`max-w-full overflow-x-hidden rounded-2xl sm:rounded-3xl p-4 sm:p-5 border space-y-3 min-w-0 ${cardSurface}`}>
           <div>
             <h4 className="text-sm font-black flex items-center gap-1.5">
               <Receipt size={15} className="text-amber-400 shrink-0" />
@@ -1408,7 +1408,7 @@ export const AdminAnalyticsView: React.FC<AdminAnalyticsViewProps> = ({
         </div>
 
         {/* Delivery & Fulfillment Mix */}
-        <div className={`rounded-2xl sm:rounded-3xl p-4 sm:p-5 border space-y-3 min-w-0 md:col-span-2 xl:col-span-1 ${cardSurface}`}>
+        <div className={`max-w-full overflow-x-hidden rounded-2xl sm:rounded-3xl p-4 sm:p-5 border space-y-3 min-w-0 md:col-span-2 xl:col-span-1 ${cardSurface}`}>
           <div>
             <h4 className="text-sm font-black flex items-center gap-1.5">
               <Truck size={15} className="text-[#22C55E] shrink-0" />
@@ -1458,7 +1458,7 @@ export const AdminAnalyticsView: React.FC<AdminAnalyticsViewProps> = ({
       {/* Product Profitability & Top Customers Row */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 min-w-0">
         {/* Product Profitability Matrix */}
-        <div className={`rounded-2xl sm:rounded-3xl p-4 sm:p-5 border space-y-3.5 min-w-0 ${cardSurface}`}>
+        <div className={`max-w-full overflow-x-hidden rounded-2xl sm:rounded-3xl p-4 sm:p-5 border space-y-3.5 min-w-0 ${cardSurface}`}>
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <div>
               <h4 className="text-sm sm:text-base font-black flex items-center gap-2">
@@ -1530,7 +1530,7 @@ export const AdminAnalyticsView: React.FC<AdminAnalyticsViewProps> = ({
         </div>
 
         {/* Top Customers & Unpaid Receivables */}
-        <div className={`rounded-2xl sm:rounded-3xl p-4 sm:p-5 border space-y-3.5 min-w-0 ${cardSurface}`}>
+        <div className={`max-w-full overflow-x-hidden rounded-2xl sm:rounded-3xl p-4 sm:p-5 border space-y-3.5 min-w-0 ${cardSurface}`}>
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <div>
               <h4 className="text-sm sm:text-base font-black flex items-center gap-2">

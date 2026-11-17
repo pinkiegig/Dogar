@@ -234,9 +234,9 @@ export const AdminBulkPricingModule: React.FC<AdminBulkPricingModuleProps> = ({
   const orderedCategories = ['All', ...(categories || ['Vegetables', 'Fruits', 'Fresh Meat', 'Spices'])];
 
   return (
-    <div className="space-y-4 sm:space-y-5 min-w-0">
+    <div className="w-full max-w-full overflow-x-hidden space-y-4 sm:space-y-5 min-w-0">
       {/* Header Card */}
-      <div className={`rounded-2xl sm:rounded-3xl p-4 sm:p-5 border space-y-4 ${cardSurface}`}>
+      <div className={`max-w-full overflow-x-hidden min-w-0 rounded-2xl sm:rounded-3xl p-4 sm:p-5 border space-y-4 ${cardSurface}`}>
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           <div className="min-w-0">
             <div className="text-[11px] font-bold text-[#16A34A] dark:text-[#22C55E]">
@@ -307,7 +307,7 @@ export const AdminBulkPricingModule: React.FC<AdminBulkPricingModuleProps> = ({
         )}
 
         {/* Step 1: Select Percentage & Options */}
-        <div className={`p-3.5 sm:p-4 rounded-2xl border space-y-3.5 ${subSurface}`}>
+        <div className={`max-w-full overflow-x-hidden min-w-0 p-3.5 sm:p-4 rounded-2xl border space-y-3.5 ${subSurface}`}>
           {/* Primary Requested Percentages (20%, 25%, 30%, 40%, 50%) + Secondary & Custom */}
           <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3">
             <div className="space-y-1.5">
@@ -375,9 +375,9 @@ export const AdminBulkPricingModule: React.FC<AdminBulkPricingModuleProps> = ({
                 }
                 handleSelectPercentage(parsed);
               }}
-              className="flex items-end gap-2 shrink-0"
+              className="w-full sm:w-auto flex items-end gap-2 shrink-0 min-w-0"
             >
-              <div>
+              <div className="flex-1 sm:flex-none min-w-0">
                 <label className="block text-[11px] font-bold text-slate-500 dark:text-slate-400 mb-1">
                   Custom %
                 </label>
@@ -388,7 +388,7 @@ export const AdminBulkPricingModule: React.FC<AdminBulkPricingModuleProps> = ({
                     placeholder="e.g. 35"
                     value={customPercent}
                     onChange={e => setCustomPercent(e.target.value)}
-                    className={`w-28 pl-3 pr-7 min-h-[40px] rounded-xl border font-mono font-bold text-sm sm:text-xs tabular-nums focus:outline-none focus:border-[#22C55E] ${
+                    className={`w-full sm:w-28 min-w-0 pl-3 pr-7 min-h-[40px] rounded-xl border font-mono font-bold text-sm sm:text-xs tabular-nums focus:outline-none focus:border-[#22C55E] ${
                       darkMode
                         ? 'bg-[#121B15] border-[#25382B] text-white placeholder-slate-500'
                         : 'bg-white border-slate-300 text-slate-900'
@@ -399,7 +399,7 @@ export const AdminBulkPricingModule: React.FC<AdminBulkPricingModuleProps> = ({
               </div>
               <button
                 type="submit"
-                className={`px-3.5 min-h-[40px] rounded-xl border text-xs font-bold cursor-pointer transition-colors ${
+                className={`px-3.5 min-h-[40px] rounded-xl border text-xs font-bold cursor-pointer transition-colors shrink-0 ${
                   darkMode
                     ? 'bg-[#1A2B20] border-[#284030] text-white hover:bg-[#223829]'
                     : 'bg-slate-900 border-slate-900 text-white hover:bg-slate-800'
@@ -492,8 +492,8 @@ export const AdminBulkPricingModule: React.FC<AdminBulkPricingModuleProps> = ({
       </div>
 
       {/* Summary KPI Strip */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-        <div className={`rounded-2xl p-4 border ${cardSurface}`}>
+      <div className="grid grid-cols-1 min-[380px]:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+        <div className={`max-w-full overflow-x-hidden min-w-0 rounded-2xl p-4 border ${cardSurface}`}>
           <div className="text-[11px] font-bold text-slate-500 dark:text-slate-400">
             Products in Scope
           </div>
@@ -503,7 +503,7 @@ export const AdminBulkPricingModule: React.FC<AdminBulkPricingModuleProps> = ({
           </div>
         </div>
 
-        <div className={`rounded-2xl p-4 border ${cardSurface}`}>
+        <div className={`max-w-full overflow-x-hidden min-w-0 rounded-2xl p-4 border ${cardSurface}`}>
           <div className="text-[11px] font-bold text-slate-500 dark:text-slate-400">
             Selected % Adjustment
           </div>
@@ -522,7 +522,7 @@ export const AdminBulkPricingModule: React.FC<AdminBulkPricingModuleProps> = ({
           </div>
         </div>
 
-        <div className={`rounded-2xl p-4 border ${cardSurface}`}>
+        <div className={`max-w-full overflow-x-hidden min-w-0 rounded-2xl p-4 border ${cardSurface}`}>
           <div className="text-[11px] font-bold text-slate-500 dark:text-slate-400">
             Avg. Rate Preview
           </div>
@@ -537,7 +537,7 @@ export const AdminBulkPricingModule: React.FC<AdminBulkPricingModuleProps> = ({
           </div>
         </div>
 
-        <div className={`rounded-2xl p-4 border ${cardSurface}`}>
+        <div className={`max-w-full overflow-x-hidden min-w-0 rounded-2xl p-4 border ${cardSurface}`}>
           <div className="text-[11px] font-bold text-slate-500 dark:text-slate-400">
             Ready to Save
           </div>
@@ -549,7 +549,7 @@ export const AdminBulkPricingModule: React.FC<AdminBulkPricingModuleProps> = ({
       </div>
 
       {/* Preview Table Card */}
-      <div className={`rounded-2xl sm:rounded-3xl border overflow-hidden ${cardSurface}`}>
+      <div className={`max-w-full overflow-x-hidden min-w-0 rounded-2xl sm:rounded-3xl border overflow-hidden ${cardSurface}`}>
         <div className="px-4 py-3.5 sm:px-5 sm:py-4 border-b border-slate-200/70 dark:border-white/10 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-center gap-2 min-w-0">
             <Eye size={16} className="text-[#22C55E] shrink-0" />
@@ -645,7 +645,7 @@ export const AdminBulkPricingModule: React.FC<AdminBulkPricingModuleProps> = ({
                 return (
                   <div
                     key={p.id}
-                    className={`p-3.5 space-y-2.5 ${
+                    className={`max-w-full overflow-x-hidden min-w-0 p-3.5 space-y-2.5 ${
                       row.isExcluded
                         ? 'opacity-45'
                         : row.isChanged

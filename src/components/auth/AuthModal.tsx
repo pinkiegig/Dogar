@@ -104,7 +104,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/75 backdrop-blur-xs animate-in fade-in duration-200">
       <div 
         className={`
-          relative w-full max-w-md rounded-t-3xl sm:rounded-3xl border shadow-2xl overflow-hidden transition-all flex flex-col max-h-[92vh]
+          relative w-full max-w-md min-w-0 overflow-x-hidden rounded-t-3xl sm:rounded-3xl border shadow-2xl overflow-hidden transition-all flex flex-col max-h-[92vh]
           ${darkMode ? 'bg-[#101913] border-[#1F3325] text-[#E7EFEA]' : 'bg-white border-slate-200 text-slate-900'}
         `}
       >
@@ -143,7 +143,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         </div>
 
         {/* Modal Body */}
-        <div className="p-4 sm:p-6 pb-safe overflow-y-auto space-y-4">
+        <div className="p-4 sm:p-6 pb-safe overflow-y-auto overflow-x-hidden min-w-0 space-y-4">
           {/* If already logged in, show profile card and option to switch or logout */}
           {currentUser ? (
             <div className="space-y-4 text-center py-2">
@@ -215,8 +215,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               </div>
 
               {/* Staff & Owner Portal Notice */}
-              <div className="p-3 rounded-2xl bg-emerald-500/5 border border-emerald-500/20 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-                <div className="text-[11px] text-slate-400 leading-snug">
+              <div className="max-w-full overflow-x-hidden min-w-0 p-3 rounded-2xl bg-emerald-500/5 border border-emerald-500/20 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                <div className="text-[11px] text-slate-400 leading-snug min-w-0">
                   <strong className="text-slate-800 dark:text-slate-200 block">Staff or Admin?</strong>
                   Staff accounts are created by Admin &amp; require device approval.
                 </div>
@@ -412,7 +412,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                     </div>
                   </div>
 
-                  <div className="p-2.5 rounded-xl bg-slate-500/10 border border-white/10 text-[11px] text-slate-400">
+                  <div className="max-w-full overflow-x-hidden min-w-0 p-2.5 rounded-xl bg-slate-500/10 border border-white/10 text-[11px] text-slate-400">
                     Public registration creates a <strong className="text-slate-800 dark:text-slate-200">Customer</strong> account for ordering &amp; viewing your bills. Staff accounts are created exclusively by Store Admin.
                   </div>
 

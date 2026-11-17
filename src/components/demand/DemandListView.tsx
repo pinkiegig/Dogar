@@ -235,10 +235,10 @@ export const DemandListView: React.FC = () => {
   };
 
   return (
-    <div className="space-y-4 sm:space-y-5">
+    <div className="w-full max-w-full overflow-x-hidden min-w-0 space-y-4 sm:space-y-5">
       {/* Top 3 KPI Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4">
-        <div className={`rounded-2xl p-4 sm:p-5 border flex items-center justify-between gap-3 ${
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4 min-w-0">
+        <div className={`w-full max-w-full overflow-x-hidden min-w-0 rounded-2xl p-4 sm:p-5 border flex items-center justify-between gap-3 ${
           darkMode ? 'bg-[#121B15] border-[#223328]' : 'bg-white border-slate-200'
         }`}>
           <div className="flex items-center gap-3 min-w-0">
@@ -252,10 +252,10 @@ export const DemandListView: React.FC = () => {
               </div>
             </div>
           </div>
-          <span className="text-[11px] font-bold text-slate-400">Items</span>
+          <span className="text-[11px] font-bold text-slate-400 shrink-0">Items</span>
         </div>
 
-        <div className={`rounded-2xl p-4 sm:p-5 border flex items-center justify-between gap-3 ${
+        <div className={`w-full max-w-full overflow-x-hidden min-w-0 rounded-2xl p-4 sm:p-5 border flex items-center justify-between gap-3 ${
           darkMode ? 'bg-[#121B15] border-[#223328]' : 'bg-white border-slate-200'
         }`}>
           <div className="flex items-center gap-3 min-w-0">
@@ -274,7 +274,7 @@ export const DemandListView: React.FC = () => {
           </div>
         </div>
 
-        <div className={`rounded-2xl p-4 sm:p-5 border flex items-center justify-between gap-3 ${
+        <div className={`w-full max-w-full overflow-x-hidden min-w-0 rounded-2xl p-4 sm:p-5 border flex items-center justify-between gap-3 ${
           darkMode ? 'bg-[#121B15] border-[#223328]' : 'bg-white border-slate-200'
         }`}>
           <div className="flex items-center gap-3 min-w-0">
@@ -297,21 +297,21 @@ export const DemandListView: React.FC = () => {
       </div>
 
       {/* Emerald Demand Selector Callout Banner */}
-      <div className="rounded-2xl sm:rounded-3xl bg-linear-to-r from-[#12723F] via-[#15803D] to-[#16A34A] p-4 sm:p-5 text-white border border-emerald-400/25 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
+      <div className="w-full max-w-full overflow-x-hidden min-w-0 rounded-2xl sm:rounded-3xl bg-linear-to-r from-[#12723F] via-[#15803D] to-[#16A34A] p-4 sm:p-5 text-white border border-emerald-400/25 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div className="flex items-start sm:items-center gap-3.5 min-w-0">
           <div className="w-11 h-11 rounded-2xl bg-white/15 border border-white/25 flex items-center justify-center shrink-0">
             <Zap size={22} className="text-amber-300" />
           </div>
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
-              <h3 className="text-base sm:text-lg font-black tracking-tight">
+              <h3 className="text-base sm:text-lg font-black tracking-tight break-words">
                 Daily Demand Selector (روزانہ ڈیمانڈ لسٹ بنائیں)
               </h3>
               <span className="text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded-md bg-black/25 text-amber-300 border border-white/15 tabular-nums">
                 CATALOG {catalogCount}+ ITEMS
               </span>
             </div>
-            <p className="text-xs text-emerald-50/90 mt-1 leading-relaxed">
+            <p className="text-xs text-emerald-50/90 mt-1 leading-relaxed break-words">
               مکمل کیٹلاگ میں سے مطلوبہ سبزیاں اور کوانٹٹی (kg / pcs) سلیکٹ کریں اور ایک کلک میں نئی منڈی لسٹ تیار کریں
             </p>
           </div>
@@ -320,7 +320,7 @@ export const DemandListView: React.FC = () => {
         <button
           type="button"
           onClick={() => setIsSelectorOpen(true)}
-          className="inline-flex items-center justify-center gap-2 px-5 min-h-[42px] rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs sm:text-sm cursor-pointer transition-all shrink-0 whitespace-nowrap shadow-sm"
+          className="w-full md:w-auto inline-flex items-center justify-center gap-2 px-5 min-h-[42px] rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs sm:text-sm cursor-pointer transition-all shrink-0 whitespace-nowrap shadow-sm"
         >
           <Zap size={16} />
           <span>Open Demand Selector</span>
@@ -328,7 +328,7 @@ export const DemandListView: React.FC = () => {
       </div>
 
       {/* Search, Sort & Single Download Image Button */}
-      <div className={`p-3 sm:p-4 rounded-2xl border flex flex-col md:flex-row md:items-center justify-between gap-2.5 ${
+      <div className={`w-full max-w-full overflow-x-hidden min-w-0 p-3 sm:p-4 rounded-2xl border flex flex-col md:flex-row md:items-center justify-between gap-2.5 ${
         darkMode ? 'bg-[#121B15] border-[#223328]' : 'bg-white border-slate-200'
       }`}>
         <div className="relative flex-1 min-w-0">
@@ -338,7 +338,7 @@ export const DemandListView: React.FC = () => {
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Search vegetable or note..."
-            className={`w-full pl-9 pr-9 py-2 min-h-[40px] rounded-xl border text-sm sm:text-xs focus:outline-none focus:border-[#22C55E] ${
+            className={`w-full min-w-0 pl-9 pr-9 py-2 min-h-[40px] rounded-xl border text-sm sm:text-xs focus:outline-none focus:border-[#22C55E] ${
               darkMode
                 ? 'bg-[#0A110D] border-[#203327] text-white placeholder:text-slate-500'
                 : 'bg-slate-50 border-slate-200 text-slate-900 placeholder:text-slate-400'
@@ -355,15 +355,15 @@ export const DemandListView: React.FC = () => {
           )}
         </div>
 
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between md:justify-end gap-2 shrink-0">
-          <div className="flex items-center justify-between sm:justify-start gap-2">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between md:justify-end gap-2 shrink-0 min-w-0 max-w-full">
+          <div className="flex items-center justify-between sm:justify-start gap-2 min-w-0">
             <span className="text-xs font-bold text-slate-400 flex items-center gap-1 whitespace-nowrap shrink-0">
               <ArrowUpDown size={13} /> Sort by:
             </span>
             <select
               value={sortBy}
               onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
-              className={`flex-1 sm:flex-initial px-3 py-2 min-h-[40px] rounded-xl border text-xs font-bold focus:outline-none focus:border-[#22C55E] cursor-pointer ${
+              className={`flex-1 sm:flex-initial min-w-0 max-w-full px-3 py-2 min-h-[40px] rounded-xl border text-xs font-bold focus:outline-none focus:border-[#22C55E] cursor-pointer ${
                 darkMode
                   ? 'bg-[#0A110D] border-[#203327] text-white'
                   : 'bg-slate-50 border-slate-200 text-slate-800'
@@ -376,12 +376,12 @@ export const DemandListView: React.FC = () => {
             </select>
           </div>
 
-          <div className="grid grid-cols-2 sm:flex sm:items-center gap-2 w-full sm:w-auto">
+          <div className="grid grid-cols-2 sm:flex sm:items-center gap-2 w-full sm:w-auto min-w-0">
             <button
               type="button"
               disabled={activeDemandItems.length === 0}
               onClick={() => setIsResetConfirmOpen(true)}
-              className={`inline-flex items-center justify-center gap-1.5 px-3.5 min-h-[42px] sm:min-h-[40px] rounded-xl border font-bold text-xs cursor-pointer transition-all whitespace-nowrap disabled:opacity-45 disabled:cursor-not-allowed ${
+              className={`min-w-0 inline-flex items-center justify-center gap-1.5 px-3 sm:px-3.5 min-h-[42px] sm:min-h-[40px] rounded-xl border font-bold text-xs cursor-pointer transition-all disabled:opacity-45 disabled:cursor-not-allowed ${
                 darkMode
                   ? 'border-rose-500/35 bg-rose-500/10 hover:bg-rose-500/20 text-rose-400'
                   : 'border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-600'
@@ -389,28 +389,28 @@ export const DemandListView: React.FC = () => {
               title="Reset daily demand list to start a fresh list"
             >
               <RotateCcw size={14} className="shrink-0" />
-              <span>Reset List</span>
+              <span className="truncate">Reset List</span>
             </button>
 
             <button
               type="button"
               disabled={isDownloading}
               onClick={handleDownloadDemandImage}
-              className="inline-flex items-center justify-center gap-2 px-4 min-h-[42px] sm:min-h-[40px] rounded-xl bg-[#22C55E] hover:bg-[#16A34A] disabled:opacity-60 text-[#051209] font-black text-xs cursor-pointer transition-all whitespace-nowrap shadow-xs"
+              className="min-w-0 inline-flex items-center justify-center gap-1.5 sm:gap-2 px-3 sm:px-4 min-h-[42px] sm:min-h-[40px] rounded-xl bg-[#22C55E] hover:bg-[#16A34A] disabled:opacity-60 text-[#051209] font-black text-xs cursor-pointer transition-all shadow-xs"
             >
               {isDownloading ? (
                 <Loader2 size={15} className="animate-spin shrink-0" />
               ) : (
                 <Download size={15} className="shrink-0" />
               )}
-              <span>{isDownloading ? 'Generating...' : 'Download Image'}</span>
+              <span className="truncate">{isDownloading ? 'Generating...' : 'Download Image'}</span>
             </button>
           </div>
         </div>
       </div>
 
       {/* Mandi Order Sheet Table */}
-      <div className={`rounded-2xl sm:rounded-3xl border overflow-hidden ${
+      <div className={`w-full max-w-full min-w-0 rounded-2xl sm:rounded-3xl border overflow-hidden overflow-x-hidden ${
         darkMode ? 'bg-[#121B15] border-[#223328]' : 'bg-white border-slate-200'
       }`}>
         {activeDemandItems.length === 0 ? (
@@ -449,9 +449,9 @@ export const DemandListView: React.FC = () => {
         ) : (
           <>
             {/* Mobile Stacked Cards (Zero horizontal scrolling on 320px–639px screens) */}
-            <div className={`sm:hidden divide-y ${darkMode ? 'divide-[#1B2B20]' : 'divide-slate-200'}`}>
+            <div className={`sm:hidden divide-y max-w-full overflow-x-hidden ${darkMode ? 'divide-[#1B2B20]' : 'divide-slate-200'}`}>
               {visibleItems.map((item, idx) => (
-                <div key={item.id} className="p-3.5 space-y-3">
+                <div key={item.id} className="w-full max-w-full overflow-x-hidden min-w-0 p-3.5 space-y-3">
                   <div className="flex items-start gap-3">
                     {/* Prominent Large Photo */}
                     <div className={`relative w-20 h-20 rounded-2xl overflow-hidden border-2 shrink-0 shadow-sm ${
@@ -534,14 +534,14 @@ export const DemandListView: React.FC = () => {
                   </div>
 
                   {/* Action Buttons */}
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2 min-w-0">
                     <button
                       type="button"
                       onClick={() => openQuickQtyEditor(item)}
-                      className="flex-1 min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white font-bold text-xs cursor-pointer transition-all"
+                      className="flex-1 min-w-0 min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white font-bold text-xs cursor-pointer transition-all"
                     >
-                      <Plus size={14} />
-                      <span>Add / Edit Qty</span>
+                      <Plus size={14} className="shrink-0" />
+                      <span className="truncate">Add / Edit Qty</span>
                     </button>
                     <button
                       type="button"
@@ -717,13 +717,13 @@ export const DemandListView: React.FC = () => {
           <form
             onSubmit={handleSaveQuickQtyEditor}
             onClick={(e) => e.stopPropagation()}
-            className={`w-full max-w-md rounded-t-3xl sm:rounded-2xl border p-5 pb-safe space-y-4 shadow-2xl ${
+            className={`w-full max-w-md min-w-0 overflow-x-hidden rounded-t-3xl sm:rounded-2xl border p-5 pb-safe space-y-4 shadow-2xl ${
               darkMode ? 'bg-[#121D16] border-[#23392B] text-white' : 'bg-white border-slate-200 text-slate-900'
             }`}
           >
-            <div className="flex items-center justify-between gap-2">
-              <div>
-                <h4 className="text-base font-black">
+            <div className="flex items-center justify-between gap-2 min-w-0">
+              <div className="min-w-0">
+                <h4 className="text-base font-black break-words">
                   Update Packs — {editingQtyItem.name} {editingQtyItem.urduName || ''}
                 </h4>
                 <p className="text-xs text-slate-400">
@@ -733,7 +733,7 @@ export const DemandListView: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setEditingQtyItem(null)}
-                className="w-8 h-8 rounded-full border border-white/10 flex items-center justify-center text-slate-400 hover:text-white cursor-pointer"
+                className="w-8 h-8 rounded-full border border-white/10 flex items-center justify-center text-slate-400 hover:text-white cursor-pointer shrink-0"
               >
                 <X size={16} />
               </button>
@@ -799,7 +799,7 @@ export const DemandListView: React.FC = () => {
               />
             </div>
 
-            <div className="flex items-center justify-between gap-2 pt-1">
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
               <button
                 type="button"
                 onClick={handleRemoveInsideEditor}
@@ -839,7 +839,7 @@ export const DemandListView: React.FC = () => {
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className={`w-full max-w-sm rounded-t-3xl sm:rounded-2xl border p-5 pb-safe space-y-4 shadow-2xl ${
+            className={`w-full max-w-sm min-w-0 overflow-x-hidden rounded-t-3xl sm:rounded-2xl border p-5 pb-safe space-y-4 shadow-2xl ${
               darkMode ? 'bg-[#121D16] border-[#23392B] text-white' : 'bg-white border-slate-200 text-slate-900'
             }`}
           >

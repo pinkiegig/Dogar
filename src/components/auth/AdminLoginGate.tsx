@@ -181,11 +181,11 @@ export const AdminLoginGate: React.FC<AdminLoginGateProps> = ({ onSuccess, onCan
   };
 
   return (
-    <div className={`min-h-[calc(100dvh-10rem)] flex items-center justify-center p-3 sm:p-6 transition-colors ${
+    <div className={`w-full max-w-full overflow-x-hidden min-w-0 min-h-[calc(100dvh-10rem)] flex items-center justify-center p-3 sm:p-6 transition-colors ${
       darkMode ? 'bg-[#0B130E] text-[#E7EFEA]' : 'bg-[#F4F7F5] text-slate-900'
     }`}>
       <div className={`
-        w-full max-w-lg rounded-2xl sm:rounded-3xl border p-4 sm:p-8 shadow-2xl relative overflow-hidden transition-all
+        w-full max-w-lg min-w-0 overflow-x-hidden rounded-2xl sm:rounded-3xl border p-4 sm:p-8 shadow-2xl relative overflow-hidden transition-all
         ${darkMode ? 'bg-[#121E16] border-[#1F3325]' : 'bg-white border-slate-200'}
       `}>
         {/* Ambient Glow */}
@@ -211,22 +211,22 @@ export const AdminLoginGate: React.FC<AdminLoginGateProps> = ({ onSuccess, onCan
         </div>
 
         {/* Dual Portal Switcher */}
-        <div className={`p-1 rounded-2xl border grid grid-cols-2 gap-1 mb-5 sm:mb-6 ${
+        <div className={`max-w-full min-w-0 p-1 rounded-2xl border grid grid-cols-2 gap-1 mb-5 sm:mb-6 ${
           darkMode ? 'bg-[#0E1711] border-[#1D2E21]' : 'bg-slate-100 border-slate-200'
         }`}>
           <button
             type="button"
             onClick={() => setActivePortal('admin')}
             className={`
-              min-h-[48px] py-2 px-3 rounded-xl font-bold text-xs sm:text-sm transition-all cursor-pointer flex items-center justify-center gap-2
+              min-w-0 min-h-[48px] py-2 px-2.5 sm:px-3 rounded-xl font-bold text-xs sm:text-sm transition-all cursor-pointer flex items-center justify-center gap-1.5 sm:gap-2
               ${activePortal === 'admin'
                 ? 'bg-emerald-600 text-white shadow-sm'
                 : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'}
             `}
           >
             <ShieldCheck size={16} className="shrink-0" />
-            <div className="text-left leading-tight">
-              <span className="block font-black">Admin Portal</span>
+            <div className="text-left leading-tight min-w-0">
+              <span className="block font-black truncate">Admin Portal</span>
               <span className="text-[9px] opacity-80 hidden sm:block">Owner Full Control</span>
             </div>
           </button>
@@ -235,15 +235,15 @@ export const AdminLoginGate: React.FC<AdminLoginGateProps> = ({ onSuccess, onCan
             type="button"
             onClick={() => setActivePortal('staff')}
             className={`
-              min-h-[48px] py-2 px-3 rounded-xl font-bold text-xs sm:text-sm transition-all cursor-pointer flex items-center justify-center gap-2 relative
+              min-w-0 min-h-[48px] py-2 px-2.5 sm:px-3 rounded-xl font-bold text-xs sm:text-sm transition-all cursor-pointer flex items-center justify-center gap-1.5 sm:gap-2 relative
               ${activePortal === 'staff'
                 ? 'bg-blue-600 text-white shadow-sm'
                 : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'}
             `}
           >
             <Users size={16} className="shrink-0" />
-            <div className="text-left leading-tight">
-              <span className="block font-black">Staff Portal</span>
+            <div className="text-left leading-tight min-w-0">
+              <span className="block font-black truncate">Staff Portal</span>
               <span className="text-[9px] opacity-80 hidden sm:block">Approved Devices Only</span>
             </div>
             <span className={`w-2 h-2 rounded-full absolute top-2 right-2 ${
@@ -258,15 +258,15 @@ export const AdminLoginGate: React.FC<AdminLoginGateProps> = ({ onSuccess, onCan
 
         {/* Notifications */}
         {errorMsg && (
-          <div className="mb-4 p-3 rounded-2xl bg-red-500/10 border border-red-500/20 text-red-400 text-xs flex items-start gap-2">
+          <div className="max-w-full overflow-x-hidden min-w-0 mb-4 p-3 rounded-2xl bg-red-500/10 border border-red-500/20 text-red-400 text-xs flex items-start gap-2">
             <AlertCircle size={16} className="shrink-0 mt-0.5" />
-            <span className="font-semibold leading-relaxed">{errorMsg}</span>
+            <span className="font-semibold leading-relaxed break-words min-w-0">{errorMsg}</span>
           </div>
         )}
         {successMsg && (
-          <div className="mb-4 p-3 rounded-2xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-xs flex items-start gap-2">
+          <div className="max-w-full overflow-x-hidden min-w-0 mb-4 p-3 rounded-2xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-xs flex items-start gap-2">
             <CheckCircle2 size={16} className="shrink-0 mt-0.5" />
-            <span className="font-semibold leading-relaxed">{successMsg}</span>
+            <span className="font-semibold leading-relaxed break-words min-w-0">{successMsg}</span>
           </div>
         )}
 
@@ -274,12 +274,12 @@ export const AdminLoginGate: React.FC<AdminLoginGateProps> = ({ onSuccess, onCan
             PORTAL 1: ADMIN (STORE OWNER)
         ======================================================== */}
         {activePortal === 'admin' ? (
-          <form onSubmit={handleAdminSubmit} className="space-y-4">
-            <div className="p-3 rounded-2xl bg-emerald-500/10 border border-emerald-500/20 flex items-center gap-2.5 text-xs">
+          <form onSubmit={handleAdminSubmit} className="space-y-4 min-w-0">
+            <div className="max-w-full overflow-x-hidden min-w-0 p-3 rounded-2xl bg-emerald-500/10 border border-emerald-500/20 flex items-center gap-2.5 text-xs">
               <ShieldCheck size={18} className="text-[#22C55E] shrink-0" />
-              <div>
+              <div className="min-w-0">
                 <div className="font-bold text-slate-900 dark:text-white">Owner Portal Access</div>
-                <div className="text-[10px] text-slate-500 dark:text-slate-400">
+                <div className="text-[10px] text-slate-500 dark:text-slate-400 break-words">
                   Aleem Ch (Store Owner) — Full access to financial reports, staff accounts &amp; device approvals.
                 </div>
               </div>
@@ -352,61 +352,61 @@ export const AdminLoginGate: React.FC<AdminLoginGateProps> = ({ onSuccess, onCan
           /* ========================================================
              PORTAL 2: STAFF (ADMIN-APPROVED DEVICE GATE)
           ======================================================== */
-          <div className="space-y-4">
+          <div className="space-y-4 min-w-0">
             {/* Live Device Approval Status Banner */}
             {deviceState.status === 'active' ? (
-              <div className="p-3.5 rounded-2xl bg-emerald-500/10 border border-emerald-500/25 flex items-start gap-2.5">
+              <div className="max-w-full overflow-x-hidden min-w-0 p-3.5 rounded-2xl bg-emerald-500/10 border border-emerald-500/25 flex items-start gap-2.5">
                 <CheckCircle2 size={18} className="text-emerald-500 shrink-0 mt-0.5" />
                 <div className="min-w-0 flex-1 text-xs">
                   <div className="font-bold text-emerald-500 flex items-center justify-between gap-2">
                     <span>Approved Device</span>
-                    <span className="text-[9px] px-2 py-0.5 rounded bg-emerald-500/20 font-black uppercase">
+                    <span className="text-[9px] px-2 py-0.5 rounded bg-emerald-500/20 font-black uppercase shrink-0">
                       Active
                     </span>
                   </div>
                   <div className="text-[11px] text-slate-400 truncate mt-0.5">
                     Device Name: <span className="font-bold text-slate-200">{deviceState.device?.deviceName}</span>
                   </div>
-                  <div className="text-[10px] text-slate-500">
+                  <div className="text-[10px] text-slate-500 truncate">
                     Approved By: {deviceState.device?.authorizedBy || 'Admin'}
                   </div>
                 </div>
               </div>
             ) : deviceState.status === 'blocked' ? (
-              <div className="p-4 rounded-2xl bg-red-500/10 border border-red-500/30 flex items-start gap-3">
+              <div className="max-w-full overflow-x-hidden min-w-0 p-4 rounded-2xl bg-red-500/10 border border-red-500/30 flex items-start gap-3">
                 <Ban size={20} className="text-red-500 shrink-0 mt-0.5" />
-                <div className="text-xs space-y-1">
+                <div className="text-xs space-y-1 min-w-0">
                   <div className="font-black text-red-400">Device Blocked — Access Denied</div>
-                  <p className="text-[11px] text-slate-300 leading-relaxed">
+                  <p className="text-[11px] text-slate-300 leading-relaxed break-words">
                     This device ({deviceState.device?.deviceName || currentDeviceId}) has been blocked by Admin. Staff login is disabled on this device.
                   </p>
                 </div>
               </div>
             ) : deviceState.status === 'pending' ? (
-              <div className="p-4 rounded-2xl bg-amber-500/10 border border-amber-500/30 space-y-3">
-                <div className="flex items-start gap-2.5">
+              <div className="max-w-full overflow-x-hidden min-w-0 p-4 rounded-2xl bg-amber-500/10 border border-amber-500/30 space-y-3">
+                <div className="flex items-start gap-2.5 min-w-0">
                   <Clock size={20} className="text-amber-400 shrink-0 mt-0.5" />
-                  <div className="text-xs space-y-1 flex-1">
-                    <div className="font-black text-amber-400 flex items-center justify-between gap-2">
+                  <div className="text-xs space-y-1 flex-1 min-w-0">
+                    <div className="font-black text-amber-400 flex flex-wrap items-center justify-between gap-2">
                       <span>Waiting for Admin Approval</span>
-                      <span className="text-[9px] px-2 py-0.5 rounded bg-amber-500/20 uppercase">Pending</span>
+                      <span className="text-[9px] px-2 py-0.5 rounded bg-amber-500/20 uppercase shrink-0">Pending</span>
                     </div>
-                    <p className="text-[11px] text-slate-300 leading-relaxed">
+                    <p className="text-[11px] text-slate-300 leading-relaxed break-words">
                       Device is not approved yet. An approval request has been sent to Admin Panel. Once Admin approves this device, you can sign in immediately.
                     </p>
-                    <div className="text-[10px] font-mono text-slate-400">
+                    <div className="text-[10px] font-mono text-slate-400 break-all">
                       Device ID: {currentDeviceId} · Name: {deviceState.device?.deviceName}
                     </div>
                   </div>
                 </div>
 
-                <form onSubmit={handleResendDeviceRequest} className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 pt-1">
+                <form onSubmit={handleResendDeviceRequest} className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 pt-1 min-w-0">
                   <input
                     type="text"
                     placeholder="Device name (e.g. Bilal Mobile)"
                     value={customDeviceName}
                     onChange={(e) => setCustomDeviceName(e.target.value)}
-                    className={`flex-1 px-3 py-2 min-h-[42px] rounded-xl border text-base sm:text-xs focus:outline-none focus:border-amber-400 ${
+                    className={`flex-1 min-w-0 px-3 py-2 min-h-[42px] rounded-xl border text-base sm:text-xs focus:outline-none focus:border-amber-400 ${
                       darkMode ? 'bg-[#18261C] border-[#2A3E2F] text-white' : 'bg-white border-slate-300'
                     }`}
                   />
@@ -421,11 +421,11 @@ export const AdminLoginGate: React.FC<AdminLoginGateProps> = ({ onSuccess, onCan
                 </form>
               </div>
             ) : (
-              <div className="p-3.5 rounded-2xl bg-amber-500/10 border border-amber-500/25 flex items-start gap-2.5">
+              <div className="max-w-full overflow-x-hidden min-w-0 p-3.5 rounded-2xl bg-amber-500/10 border border-amber-500/25 flex items-start gap-2.5">
                 <ShieldAlert size={18} className="text-amber-400 shrink-0 mt-0.5" />
-                <div className="text-xs space-y-1">
+                <div className="text-xs space-y-1 min-w-0">
                   <div className="font-black text-amber-400">New Device Verification Required</div>
-                  <p className="text-[11px] text-slate-400 leading-relaxed">
+                  <p className="text-[11px] text-slate-400 leading-relaxed break-words">
                     Staff can only sign in from Admin-approved devices. Signing in from an unapproved device will block access and send an approval request to Admin Panel.
                   </p>
                 </div>
@@ -433,12 +433,12 @@ export const AdminLoginGate: React.FC<AdminLoginGateProps> = ({ onSuccess, onCan
             )}
 
             {/* Staff Login Form */}
-            <form onSubmit={handleStaffSubmit} className="space-y-3.5">
-              <div className="p-2.5 rounded-xl bg-blue-500/10 border border-blue-500/20 flex items-center gap-2 text-xs">
+            <form onSubmit={handleStaffSubmit} className="space-y-3.5 min-w-0">
+              <div className="max-w-full overflow-x-hidden min-w-0 p-2.5 rounded-xl bg-blue-500/10 border border-blue-500/20 flex items-center gap-2 text-xs">
                 <UserCheck size={16} className="text-blue-400 shrink-0" />
-                <div>
+                <div className="min-w-0">
                   <div className="font-bold text-slate-900 dark:text-white">Staff Login Only</div>
-                  <div className="text-[10px] text-slate-500 dark:text-slate-400">
+                  <div className="text-[10px] text-slate-500 dark:text-slate-400 break-words">
                     Assigned work access only. Staff accounts are created by Store Admin.
                   </div>
                 </div>

@@ -481,10 +481,10 @@ export const DogarProductEditView: React.FC = () => {
   const stagedPreviewSample = stagedChanges[0];
 
   return (
-    <div className="w-full max-w-6xl mx-auto p-3 sm:p-6 lg:p-8 space-y-4 pb-6 md:pb-10 overflow-x-hidden box-border">
+    <div className="w-full max-w-6xl mx-auto p-3 sm:p-6 lg:p-8 space-y-4 pb-6 md:pb-10 overflow-x-hidden min-w-0 box-border">
       {/* 1. Compact Responsive Header */}
       <div className={`
-        rounded-2xl sm:rounded-3xl p-4 sm:p-5 border transition-all space-y-3
+        max-w-full overflow-x-hidden min-w-0 rounded-2xl sm:rounded-3xl p-4 sm:p-5 border transition-all space-y-3
         ${darkMode ? 'bg-[#121E16] border-[#1F3325] text-white shadow-lg' : 'bg-white border-slate-200 text-slate-900 shadow-xs'}
       `}>
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -642,7 +642,7 @@ export const DogarProductEditView: React.FC = () => {
       {/* 2A. Admin-Only Smart Rate Alerts & Yesterday vs Today Mandi Comparison */}
       {isOwner && (
         <div
-          className={`rounded-2xl sm:rounded-3xl p-4 border space-y-3 ${
+          className={`max-w-full overflow-x-hidden min-w-0 rounded-2xl sm:rounded-3xl p-4 border space-y-3 ${
             smartAlertSummary.lossCount > 0
               ? 'bg-rose-500/10 border-rose-500/35'
               : darkMode
@@ -725,7 +725,7 @@ export const DogarProductEditView: React.FC = () => {
 
       {/* 2B. Bulk Percentage Rate Adjuster Section (Admin / Owner Only — Hidden from Staff) */}
       {isOwner && (
-      <div className={`rounded-2xl sm:rounded-3xl border transition-all overflow-hidden ${
+      <div className={`max-w-full overflow-x-hidden min-w-0 rounded-2xl sm:rounded-3xl border transition-all overflow-hidden ${
         darkMode ? 'bg-[#121E16] border-[#1F3325] text-white' : 'bg-white border-slate-200 text-slate-900 shadow-xs'
       }`}>
         <div className="px-4 py-3 sm:px-5 sm:py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 border-b border-slate-200/60 dark:border-[#1F3325]/80">
@@ -922,7 +922,7 @@ export const DogarProductEditView: React.FC = () => {
 
             {/* Staged Unsaved Changes Preview & Auto-Save Bar */}
             {stagedChanges.length > 0 && (
-              <div className={`p-3 rounded-2xl border flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+              <div className={`max-w-full overflow-x-hidden min-w-0 p-3 rounded-2xl border flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
                 darkMode
                   ? 'bg-[#15281C] border-[#22C55E]/40'
                   : 'bg-emerald-50/90 border-emerald-300'
@@ -1001,7 +1001,7 @@ export const DogarProductEditView: React.FC = () => {
               <div 
                 key={prod.id} 
                 className={`
-                  p-3.5 rounded-2xl border transition-all flex flex-col justify-between gap-3
+                  max-w-full overflow-x-hidden min-w-0 p-3.5 rounded-2xl border transition-all flex flex-col justify-between gap-3
                   ${draft.isActive ? '' : 'opacity-65 bg-red-500/5'}
                   ${isPriceModified
                     ? 'border-[#22C55E]/70 ring-1 ring-[#22C55E]/30 ' + (darkMode ? 'bg-[#142319]' : 'bg-emerald-50/40 shadow-xs')
@@ -1078,20 +1078,20 @@ export const DogarProductEditView: React.FC = () => {
                 </div>
 
                 {/* Card Middle: Direct Front Rate Editors (Buying Cost Shown Only If Permitted) */}
-                <div className={`p-2.5 rounded-xl border grid ${canSeeBuyingCosts ? 'grid-cols-2' : 'grid-cols-1'} gap-2.5 text-xs ${
+                <div className={`max-w-full overflow-x-hidden p-2.5 rounded-xl border grid ${canSeeBuyingCosts ? 'grid-cols-2' : 'grid-cols-1'} gap-2.5 text-xs ${
                   darkMode ? 'bg-[#101813] border-[#1D2C22]' : 'bg-slate-50 border-slate-100'
                 }`}>
                   {/* 1. Buying Price (Confidential unless Admin grants permission) */}
                   {canSeeBuyingCosts && (
-                    <div>
+                    <div className="min-w-0">
                       <div className="flex items-center justify-between mb-1">
                         <label className="text-[11px] font-bold text-amber-500 dark:text-amber-400">
                           Buying Price
                         </label>
                         <span className="text-[10px] opacity-60">Cost</span>
                       </div>
-                      <div className="flex items-center gap-1">
-                        <span className="text-[11px] font-bold opacity-60">Rs.</span>
+                      <div className="flex items-center gap-1 min-w-0">
+                        <span className="text-[11px] font-bold opacity-60 shrink-0">Rs.</span>
                         <input
                           type="number"
                           inputMode="numeric"
@@ -1114,7 +1114,7 @@ export const DogarProductEditView: React.FC = () => {
                             }
                           }}
                           className={`
-                            w-full px-2.5 py-2 min-h-[40px] rounded-xl border font-mono font-bold text-base sm:text-xs tabular-nums focus:outline-none focus:border-amber-500 ${
+                            w-full min-w-0 px-2.5 py-2 min-h-[40px] rounded-xl border font-mono font-bold text-base sm:text-xs tabular-nums focus:outline-none focus:border-amber-500 ${
                             darkMode ? 'bg-[#16231A] border-[#25392B] text-amber-300' : 'bg-white border-slate-300 text-amber-800'
                           }`}
                           placeholder="Cost Rate"
@@ -1125,7 +1125,7 @@ export const DogarProductEditView: React.FC = () => {
                   )}
 
                   {/* 2. Selling Price */}
-                  <div>
+                  <div className="min-w-0">
                     <div className="flex items-center justify-between mb-1">
                       <label className="text-[11px] font-bold text-[#16834A] dark:text-[#22C55E]">
                         Selling Price
@@ -1134,44 +1134,44 @@ export const DogarProductEditView: React.FC = () => {
                         Rs. {draft.sellingPrice}
                       </span>
                     </div>
-                    <div className="flex items-center gap-1">
-                      <span className="text-[11px] font-bold opacity-60">Rs.</span>
-                      <input
-                        type="number"
-                        inputMode="numeric"
-                        min="0"
-                        value={draft.sellingPrice ?? ''}
-                        onChange={(e) => {
-                          const val = Math.max(0, Number(e.target.value));
-                          setDraftRates(prev => ({
-                            ...prev,
-                            [prod.id]: {
-                              ...(prev[prod.id] || draft),
-                              sellingPrice: val
+                      <div className="flex items-center gap-1 min-w-0">
+                        <span className="text-[11px] font-bold opacity-60 shrink-0">Rs.</span>
+                        <input
+                          type="number"
+                          inputMode="numeric"
+                          min="0"
+                          value={draft.sellingPrice ?? ''}
+                          onChange={(e) => {
+                            const val = Math.max(0, Number(e.target.value));
+                            setDraftRates(prev => ({
+                              ...prev,
+                              [prod.id]: {
+                                ...(prev[prod.id] || draft),
+                                sellingPrice: val
+                              }
+                            }));
+                          }}
+                          onBlur={() => handleAutoCommit(prod.id)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              e.currentTarget.blur();
                             }
-                          }));
-                        }}
-                        onBlur={() => handleAutoCommit(prod.id)}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter') {
-                            e.currentTarget.blur();
-                          }
-                        }}
-                        className={`
-                          w-full px-2.5 py-2 min-h-[40px] rounded-xl border font-mono font-bold text-base sm:text-xs tabular-nums focus:outline-none focus:border-[#22C55E] ${
-                          darkMode ? 'bg-[#16231A] border-[#25392B] text-emerald-300 font-extrabold' : 'bg-white border-slate-300 text-emerald-800 font-extrabold'
-                        }`}
-                        placeholder="Selling Rate"
-                        title="Retail Selling Price"
-                      />
+                          }}
+                          className={`
+                            w-full min-w-0 px-2.5 py-2 min-h-[40px] rounded-xl border font-mono font-bold text-base sm:text-xs tabular-nums focus:outline-none focus:border-[#22C55E] ${
+                            darkMode ? 'bg-[#16231A] border-[#25392B] text-emerald-300 font-extrabold' : 'bg-white border-slate-300 text-emerald-800 font-extrabold'
+                          }`}
+                          placeholder="Selling Rate"
+                          title="Retail Selling Price"
+                        />
+                      </div>
                     </div>
                   </div>
-                </div>
 
-                {/* Card Sub-Row: Live Profit Margin + Admin-Only Smart Rate Alert & Yesterday vs Today Delta */}
-                {canSeeBuyingCosts && (
-                  <div className="space-y-1.5">
-                    <div className="flex items-center justify-between px-0.5 text-[11px] text-slate-400 tabular-nums">
+                  {/* Card Sub-Row: Live Profit Margin + Admin-Only Smart Rate Alert & Yesterday vs Today Delta */}
+                  {canSeeBuyingCosts && (
+                    <div className="space-y-1.5 min-w-0">
+                      <div className="flex flex-wrap items-center justify-between gap-1 px-0.5 text-[11px] text-slate-400 tabular-nums min-w-0">
                       {draft.purchasePrice > 0 ? (
                         <span>
                           Profit: <strong className={profit > 0 ? 'text-[#22C55E] font-bold' : 'text-rose-400 font-bold'}>
@@ -1254,7 +1254,7 @@ export const DogarProductEditView: React.FC = () => {
                   </div>
 
                   {/* Buttons: Quick Save, Edit Details, Delete */}
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex flex-wrap items-center gap-1.5">
                     <button
                       onClick={() => handleSaveSingleRate(prod.id)}
                       className={`
@@ -1303,7 +1303,7 @@ export const DogarProductEditView: React.FC = () => {
           />
 
           <div className={`
-            relative w-full max-w-lg rounded-t-3xl sm:rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[92vh] sm:max-h-[88vh] z-10 transition-colors
+            relative w-full max-w-lg min-w-0 overflow-x-hidden rounded-t-3xl sm:rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[92vh] sm:max-h-[88vh] z-10 transition-colors
             ${darkMode ? 'bg-[#101813] text-[#E7EFEA] border border-[#223328]' : 'bg-white text-slate-900 border border-slate-200'}
           `}>
             {/* Drawer Pull Handle (Mobile) */}
@@ -1555,7 +1555,7 @@ export const DogarProductEditView: React.FC = () => {
             onClick={() => setProductToDelete(null)}
           />
           <div className={`
-            relative w-full sm:max-w-xs rounded-t-3xl sm:rounded-2xl p-5 pb-safe shadow-2xl z-10 space-y-3.5 text-center transition-colors
+            relative w-full sm:max-w-xs min-w-0 overflow-x-hidden rounded-t-3xl sm:rounded-2xl p-5 pb-safe shadow-2xl z-10 space-y-3.5 text-center transition-colors
             ${darkMode ? 'bg-[#101813] text-white border border-[#223328]' : 'bg-white text-slate-900 border border-slate-200'}
           `}>
             <div className="w-12 h-1.5 rounded-full bg-slate-600/40 mx-auto mb-1 sm:hidden" />
@@ -1597,7 +1597,7 @@ export const DogarProductEditView: React.FC = () => {
             onClick={() => setIsCategoryModalOpen(false)}
           />
           <div className={`
-            relative w-full sm:max-w-sm rounded-t-3xl sm:rounded-2xl p-5 pb-safe shadow-2xl z-10 space-y-4 transition-colors max-h-[90vh] flex flex-col
+            relative w-full sm:max-w-sm min-w-0 overflow-x-hidden rounded-t-3xl sm:rounded-2xl p-5 pb-safe shadow-2xl z-10 space-y-4 transition-colors max-h-[90vh] flex flex-col
             ${darkMode ? 'bg-[#101813] text-white border border-[#223328]' : 'bg-white text-slate-900 border border-slate-200'}
           `}>
             <div className="w-12 h-1.5 rounded-full bg-slate-600/40 mx-auto -mt-1 sm:hidden shrink-0" />

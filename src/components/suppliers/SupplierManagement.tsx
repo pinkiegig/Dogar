@@ -408,9 +408,8 @@ export const SupplierManagement: React.FC = () => {
                   className="w-full bg-[#F4F7F5] border border-[#E2E8E5] focus:border-[#16834A] rounded-xl px-3 py-2 text-xs font-semibold text-slate-800 outline-none"
                 >
                   <option value="Cash">Cash (Mandi Settlement)</option>
-                  <option value="Bank Transfer">Bank Transfer (HBL / Meezan)</option>
-                  <option value="JazzCash">JazzCash (0321-8823388)</option>
-                  <option value="EasyPaisa">EasyPaisa (0321-8823388)</option>
+                  <option value="Bank Transfer">MCB Bank (1166043241000889)</option>
+                  <option value="JazzCash">JazzCash (03008540545)</option>
                 </select>
               </div>
 

@@ -299,7 +299,11 @@ export interface SystemSettings {
   phone: string;
   whatsapp: string;
   jazzCashNumber: string;
+  jazzCashAccountTitle?: string;
   easyPaisaNumber: string;
+  bankName?: string;
+  bankAccountTitle?: string;
+  bankAccountNumber?: string;
   address: string;
   city: string;
   currency: string;

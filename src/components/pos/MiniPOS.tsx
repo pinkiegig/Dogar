@@ -273,8 +273,8 @@ export const MiniPOS: React.FC = () => {
                       }`}
                     >
                       <option value="Cash">Cash Counter</option>
-                      <option value="JazzCash">JazzCash (0321-8823388)</option>
-                      <option value="EasyPaisa">EasyPaisa (0321-8823388)</option>
+                      <option value="Bank Transfer">MCB Bank (1166043241000889)</option>
+                      <option value="JazzCash">JazzCash (03008540545)</option>
                     </select>
                   </div>
                 </div>

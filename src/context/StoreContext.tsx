@@ -480,12 +480,18 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         const parsed = JSON.parse(saved);
         if (parsed.settings) {
           const cleanStr = (v?: string) => (v || '').replace(/fresh\s*qoot/gi, 'Dogar Sabzi');
-          const cleanPayment = (v?: string) => {
+          const isLegacyPayment = (v?: string) => {
             const c = cleanStr(v).trim();
-            return !c || c.includes('(Dogar Sabzi)') || c === '0321-8823388'
-              ? '0321-8823388 (Name: Alam Sher)'
-              : c;
+            return (
+              !c ||
+              c.includes('(Dogar Sabzi)') ||
+              c.includes('0321-8823388') ||
+              c.includes('03218823388') ||
+              c === '0321-8823388 (Name: Alam Sher)'
+            );
           };
+          const cleanJazzCash = (v?: string) =>
+            isLegacyPayment(v) ? INITIAL_SETTINGS.jazzCashNumber : cleanStr(v).trim();
           return {
             ...INITIAL_SETTINGS,
             ...parsed.settings,
@@ -494,8 +500,14 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             address: 'Multan Chungi Sabzi Mandi, Lahore',
             phone: '0321-8823388',
             whatsapp: '0321-8823388',
-            jazzCashNumber: cleanPayment(parsed.settings.jazzCashNumber),
-            easyPaisaNumber: cleanPayment(parsed.settings.easyPaisaNumber),
+            jazzCashNumber: cleanJazzCash(parsed.settings.jazzCashNumber),
+            jazzCashAccountTitle: parsed.settings.jazzCashAccountTitle || 'Alam Sher',
+            easyPaisaNumber: isLegacyPayment(parsed.settings.easyPaisaNumber)
+              ? ''
+              : cleanStr(parsed.settings.easyPaisaNumber).trim(),
+            bankName: parsed.settings.bankName || 'MCB Bank',
+            bankAccountTitle: parsed.settings.bankAccountTitle || 'Alam Sher',
+            bankAccountNumber: parsed.settings.bankAccountNumber || '1166043241000889',
             invoiceFooterMessage:
               cleanStr(parsed.settings.invoiceFooterMessage) || INITIAL_SETTINGS.invoiceFooterMessage
           };
@@ -1136,23 +1148,34 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
                 !current.jazzCashNumber ||
                 current.jazzCashNumber.includes('(Dogar Sabzi)') ||
                 /fresh\s*qoot/i.test(current.jazzCashNumber) ||
-                current.jazzCashNumber === '0321-8823388';
-              const needsEasyFix =
-                !current.easyPaisaNumber ||
-                current.easyPaisaNumber.includes('(Dogar Sabzi)') ||
-                /fresh\s*qoot/i.test(current.easyPaisaNumber) ||
-                current.easyPaisaNumber === '0321-8823388';
+                current.jazzCashNumber.includes('0321-8823388') ||
+                current.jazzCashNumber.includes('03218823388') ||
+                !current.jazzCashAccountTitle;
+              const needsEasyClear = Boolean(
+                current.easyPaisaNumber &&
+                  (current.easyPaisaNumber.includes('(Dogar Sabzi)') ||
+                    /fresh\s*qoot/i.test(current.easyPaisaNumber) ||
+                    current.easyPaisaNumber.includes('0321-8823388') ||
+                    current.easyPaisaNumber.includes('03218823388'))
+              );
+              const needsBankInit =
+                !current.bankName || !current.bankAccountTitle || !current.bankAccountNumber;
 
-              if (needsPhoneFix || hasFreshQoot || needsJazzFix || needsEasyFix) {
+              if (needsPhoneFix || hasFreshQoot || needsJazzFix || needsEasyClear || needsBankInit) {
                 const updated: SystemSettings = {
+                  ...INITIAL_SETTINGS,
                   ...current,
                   businessName: 'Dogar Sabzi',
                   tagline: stripFreshQoot(current.tagline) || 'Multan Chungi Sabzi Mandi',
                   address: stripFreshQoot(current.address) || 'Multan Chungi Sabzi Mandi, Lahore',
                   phone: needsPhoneFix ? '0321-8823388' : current.phone,
                   whatsapp: needsPhoneFix ? '0321-8823388' : current.whatsapp,
-                  jazzCashNumber: needsJazzFix ? '0321-8823388 (Name: Alam Sher)' : stripFreshQoot(current.jazzCashNumber),
-                  easyPaisaNumber: needsEasyFix ? '0321-8823388 (Name: Alam Sher)' : stripFreshQoot(current.easyPaisaNumber),
+                  jazzCashNumber: needsJazzFix ? INITIAL_SETTINGS.jazzCashNumber : stripFreshQoot(current.jazzCashNumber),
+                  jazzCashAccountTitle: current.jazzCashAccountTitle || 'Alam Sher',
+                  easyPaisaNumber: needsEasyClear ? '' : stripFreshQoot(current.easyPaisaNumber),
+                  bankName: current.bankName || 'MCB Bank',
+                  bankAccountTitle: current.bankAccountTitle || 'Alam Sher',
+                  bankAccountNumber: current.bankAccountNumber || '1166043241000889',
                   invoiceFooterMessage:
                     stripFreshQoot(current.invoiceFooterMessage) || INITIAL_SETTINGS.invoiceFooterMessage
                 };
@@ -1161,7 +1184,10 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
                   setDoc(doc(db, 'settings', 'store_config'), cleanForFirestore(updated)).catch(() => {});
                 }
               } else {
-                setSettings(current);
+                setSettings({
+                  ...INITIAL_SETTINGS,
+                  ...current
+                });
               }
             } else if (!d.metadata.fromCache) {
               setDoc(doc(db, 'settings', 'store_config'), cleanForFirestore(settingsRef.current || INITIAL_SETTINGS))

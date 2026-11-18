@@ -334,7 +334,11 @@ export const AdminUdhaarRecoveryView: React.FC<AdminUdhaarRecoveryViewProps> = (
   }
 
   const buildWhatsAppReminderUrl = (acc: DebtorAccount) => {
-    const payAccount = settings.jazzCashNumber || settings.easyPaisaNumber || '0321-8823388 (Alam Sher)';
+    const bankName = settings.bankName || 'MCB Bank';
+    const bankTitle = settings.bankAccountTitle || 'Alam Sher';
+    const bankAcc = settings.bankAccountNumber || '1166043241000889';
+    const jcNum = settings.jazzCashNumber || '03008540545';
+    const jcTitle = settings.jazzCashAccountTitle || 'Alam Sher';
     const oldestInfo = acc.oldestUnpaidDate
       ? ` (Oldest pending since ${new Date(acc.oldestUnpaidDate).toLocaleDateString('en-PK', {
           day: 'numeric',
@@ -345,14 +349,19 @@ export const AdminUdhaarRecoveryView: React.FC<AdminUdhaarRecoveryViewProps> = (
       `Assalam-o-Alaikum ${acc.name}!\n\n` +
       `Dogar Sabzi (Multan Chungi Sabzi Mandi) ki taraf se guzarish hai ke aap ke account par *Rs. ${acc.totalDue.toLocaleString()}* udhaar/baqaya wajib-ul-ada hain${oldestInfo}.\n\n` +
       `Total Pending Bills: ${acc.unpaidOrders.length || 1}\n` +
-      `JazzCash / EasyPaisa: ${payAccount}\n\n` +
+      `*For Payment (${bankTitle}):*\n` +
+      `🏦 ${bankName}: ${bankAcc}\n` +
+      `📱 JazzCash: ${jcNum}\n\n` +
       `Barah-e-meharbani payment transfer kar ke screenshot share kar dein. JazakAllah!`;
     return `https://wa.me/${cleanPhoneNumber(acc.whatsapp || acc.phone)}?text=${encodeURIComponent(msg)}`;
   };
 
   const buildStatementWhatsAppUrl = () => {
     if (!statementAccount) return '#';
-    const payAccount = settings.jazzCashNumber || settings.easyPaisaNumber || '0321-8823388 (Alam Sher)';
+    const bankName = settings.bankName || 'MCB Bank';
+    const bankTitle = settings.bankAccountTitle || 'Alam Sher';
+    const bankAcc = settings.bankAccountNumber || '1166043241000889';
+    const jcNum = settings.jazzCashNumber || '03008540545';
     const msg =
       `Assalam-o-Alaikum ${statementAccount.name}!\n\n` +
       `*Dogar Sabzi — Monthly Statement (${statementData.monthLabel})*\n` +
@@ -360,7 +369,9 @@ export const AdminUdhaarRecoveryView: React.FC<AdminUdhaarRecoveryViewProps> = (
       `• Month Billed (${statementData.orderRows.length} Bills): Rs. ${statementData.monthBilled.toLocaleString()}\n` +
       `• Paid / Received: Rs. ${statementData.monthPaid.toLocaleString()}\n` +
       `• *Closing Balance Due: Rs. ${statementData.closingBalance.toLocaleString()}*\n\n` +
-      `JazzCash / EasyPaisa: ${payAccount}\nJazakAllah!`;
+      `For Payment (${bankTitle}):\n` +
+      `🏦 ${bankName}: ${bankAcc}\n` +
+      `📱 JazzCash: ${jcNum}\nJazakAllah!`;
     return `https://wa.me/${cleanPhoneNumber(statementAccount.whatsapp || statementAccount.phone)}?text=${encodeURIComponent(msg)}`;
   };
 
@@ -910,7 +921,7 @@ export const AdminUdhaarRecoveryView: React.FC<AdminUdhaarRecoveryViewProps> = (
 
                 <div className="pt-2 border-t border-slate-200 text-center text-xs text-slate-600 space-y-0.5">
                   <div className="font-bold text-[#16834A]">
-                    JazzCash / EasyPaisa: {settings.jazzCashNumber || '0321-8823388 (Name: Alam Sher)'}
+                    For Payment ({settings.bankAccountTitle || 'Alam Sher'}): {settings.bankName || 'MCB Bank'} {settings.bankAccountNumber || '1166043241000889'} · JazzCash {settings.jazzCashNumber || '03008540545'}
                   </div>
                   <div className="text-[11px] text-slate-500">
                     Thank you for your business with Dogar Sabzi!

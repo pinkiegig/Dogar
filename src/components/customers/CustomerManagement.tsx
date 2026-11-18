@@ -113,6 +113,10 @@ export const CustomerManagement: React.FC = () => {
 
   const openKhataReminder = (c: Customer) => {
     setReminderCustomer(c);
+    const bankName = settings.bankName || 'MCB Bank';
+    const bankTitle = settings.bankAccountTitle || 'Alam Sher';
+    const bankAcc = settings.bankAccountNumber || '1166043241000889';
+    const jcNum = settings.jazzCashNumber || '03008540545';
     const msg = `السلام علیکم ${c.name} صاحب/صاحبہ!
 امید ہے آپ خیریت سے ہوں گے۔ ڈوگر سبزی (Dogar Sabzi) کی طرف سے سلام۔
 
@@ -120,9 +124,9 @@ export const CustomerManagement: React.FC = () => {
 📌 واجب الادا رقم: Rs. ${c.outstandingBalance.toLocaleString()}
 📍 پتہ: ${c.address} (${c.area})
 
-براہ کرم ادائیگی درج ذیل اکاؤنٹ پر ٹرانسفر فرما دیں:
-📱 JazzCash: ${settings.jazzCashNumber || '0321-8823388 (Dogar Sabzi)'}
-📱 EasyPaisa: ${settings.easyPaisaNumber || '0321-8823388 (Dogar Sabzi)'}
+براہ کرم ادائیگی درج ذیل اکاؤنٹ پر ٹرانسفر فرما دیں (${bankTitle}):
+🏦 ${bankName}: ${bankAcc}
+📱 JazzCash: ${jcNum}
 
 ادائیگی کے بعد ٹرانزیکشن رسید یا اسکرین شاٹ لازمی شیئر کر دیں۔
 شکریہ!
@@ -362,10 +366,9 @@ Dogar Sabzi - Multan Chungi Sabzi Mandi 🥦🍅`;
                   onChange={(e) => setPayMethod(e.target.value as PaymentMethod)}
                   className="w-full bg-[#F4F7F5] border border-[#E2E8E5] focus:border-[#16834A] rounded-xl px-3 py-2 text-slate-800 outline-none font-bold"
                 >
-                  <option value="JazzCash">JazzCash (0321-8823388)</option>
-                  <option value="EasyPaisa">EasyPaisa (0321-8823388)</option>
+                  <option value="Bank Transfer">MCB Bank (1166043241000889)</option>
+                  <option value="JazzCash">JazzCash (03008540545)</option>
                   <option value="Cash">Cash at Doorstep</option>
-                  <option value="Bank Transfer">Bank Transfer</option>
                   <option value="Other">Other</option>
                 </select>
               </div>

@@ -17,27 +17,146 @@ function sanitizeBrandText(text?: string): string {
   return (text || '').replace(/fresh\s*qoot/gi, 'Dogar Sabzi');
 }
 
-function getInvoicePaymentLabel(settings: SystemSettings): string {
-  const raw = sanitizeBrandText(settings.jazzCashNumber || settings.easyPaisaNumber || '').trim();
-  if (!raw || raw.includes('(Dogar Sabzi)') || raw === '0321-8823388') {
-    return '0321-8823388 (Name: Alam Sher)';
-  }
-  return raw;
+function getReceiptPaymentCredentials(settings: SystemSettings) {
+  const clean = (v?: string) => sanitizeBrandText(v).trim();
+  const isLegacy = (v?: string) => {
+    const c = clean(v);
+    return (
+      !c ||
+      c.includes('(Dogar Sabzi)') ||
+      c.includes('0321-8823388') ||
+      c.includes('03218823388') ||
+      c.includes('(Name: Alam Sher)')
+    );
+  };
+
+  return {
+    bankName: clean(settings.bankName) || 'MCB Bank',
+    bankAccountTitle: clean(settings.bankAccountTitle) || 'Alam Sher',
+    bankAccountNumber: clean(settings.bankAccountNumber) || '1166043241000889',
+    jazzCashNumber: isLegacy(settings.jazzCashNumber) ? '03008540545' : clean(settings.jazzCashNumber),
+    jazzCashAccountTitle: clean(settings.jazzCashAccountTitle) || 'Alam Sher'
+  };
+}
+
+function drawMcbBankLogo(ctx: CanvasRenderingContext2D, x: number, y: number, size: number) {
+  ctx.save();
+  // Deep MCB Green rounded badge
+  ctx.fillStyle = '#005A31';
+  ctx.beginPath();
+  ctx.roundRect(x, y, size, size, 10);
+  ctx.fill();
+
+  // Subtle inner gold border accent
+  ctx.strokeStyle = '#FACC15';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.roundRect(x + 2.5, y + 2.5, size - 5, size - 5, 8);
+  ctx.stroke();
+
+  // Gold header bar strip at top inside badge
+  ctx.fillStyle = '#EAB308';
+  ctx.beginPath();
+  ctx.roundRect(x + 7, y + 7, size - 14, 5, 2.5);
+  ctx.fill();
+
+  // MCB bold wordmark
+  ctx.fillStyle = '#FFFFFF';
+  ctx.font = '900 15px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('MCB', x + size / 2, y + size * 0.52);
+
+  // BANK sub-label
+  ctx.fillStyle = '#FDE047';
+  ctx.font = 'bold 8px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+  ctx.fillText('BANK', x + size / 2, y + size * 0.78);
+  ctx.restore();
+}
+
+function drawJazzCashLogo(ctx: CanvasRenderingContext2D, x: number, y: number, size: number) {
+  ctx.save();
+  // JazzCash Crimson/Maroon rounded badge
+  ctx.fillStyle = '#9F1239';
+  ctx.beginPath();
+  ctx.roundRect(x, y, size, size, 10);
+  ctx.fill();
+
+  // Dynamic gold/amber corner arc
+  ctx.fillStyle = '#FACC15';
+  ctx.beginPath();
+  ctx.arc(x + size - 8, y + 10, 6, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Subtle diagonal gold underline
+  ctx.fillStyle = '#F59E0B';
+  ctx.beginPath();
+  ctx.roundRect(x + 8, y + size - 10, size - 16, 3.5, 2);
+  ctx.fill();
+
+  // "Jazz" white
+  ctx.fillStyle = '#FFFFFF';
+  ctx.font = '900 11px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('Jazz', x + size / 2 - 2, y + size * 0.36);
+
+  // "Cash" vibrant amber-yellow
+  ctx.fillStyle = '#FACC15';
+  ctx.font = '900 11px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+  ctx.fillText('Cash', x + size / 2 + 1, y + size * 0.63);
+  ctx.restore();
+}
+
+const MCB_LOGO_PATH = '/assets/aistudio/image_f0d246a1.png';
+const JAZZCASH_LOGO_PATH = '/assets/aistudio/image_bd5446b9.png';
+
+function drawContainedLogoCard(
+  ctx: CanvasRenderingContext2D,
+  img: HTMLImageElement,
+  x: number,
+  y: number,
+  size: number,
+  borderColor: string
+) {
+  ctx.save();
+  ctx.fillStyle = '#ffffff';
+  ctx.beginPath();
+  ctx.roundRect(x, y, size, size, 10);
+  ctx.fill();
+  ctx.strokeStyle = borderColor;
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+
+  const pad = 6;
+  const maxDim = size - pad * 2;
+  const nw = img.naturalWidth || maxDim;
+  const nh = img.naturalHeight || maxDim;
+  const scale = Math.min(maxDim / nw, maxDim / nh);
+  const drawW = nw * scale;
+  const drawH = nh * scale;
+  const drawX = x + (size - drawW) / 2;
+  const drawY = y + (size - drawH) / 2;
+  ctx.drawImage(img, drawX, drawY, drawW, drawH);
+  ctx.restore();
 }
 
 /**
  * High-definition Canvas 2D renderer for Dogar Sabzi Receipts.
- * Restores the classic centered Dogar Sabzi receipt styling with tight, balanced bottom spacing.
+ * Includes prominent bottom MCB Bank + JazzCash payment boxes with logos.
  */
-export function drawReceiptToCanvas(order: Order, settings: SystemSettings): HTMLCanvasElement {
+export function drawReceiptToCanvas(
+  order: Order,
+  settings: SystemSettings,
+  logos?: { mcbLogo?: HTMLImageElement | null; jazzCashLogo?: HTMLImageElement | null }
+): HTMLCanvasElement {
   const canvas = document.createElement('canvas');
   const width = 800; // Sharp high-res width
 
-  // Calculate exact height based on item count and discount row so bottom spacing is crisp
-  const itemCount = Math.max(order.items.length, 1);
+  const itemCount = order.items.length;
   const hasDiscount = Boolean(order.discount && order.discount > 0);
-  const lastBaselineY = 828 + (hasDiscount ? 26 : 0) + itemCount * 32;
-  const totalHeight = lastBaselineY + 42;
+  const lastBaselineY = 918 + (hasDiscount ? 26 : 0) + itemCount * 32;
+  const totalHeight = lastBaselineY + 38;
 
   canvas.width = width;
   canvas.height = totalHeight;
@@ -258,15 +377,16 @@ export function drawReceiptToCanvas(order: Order, settings: SystemSettings): HTM
 
   y += 44;
 
-  // 6. Payment & Delivery Policy Box
+  // 6. Payment Status & Delivery Policy Box
   ctx.fillStyle = '#f8fafc';
   ctx.beginPath();
-  ctx.roundRect(35, y - 10, width - 70, 158, 12);
+  ctx.roundRect(35, y - 10, width - 70, 92, 12);
   ctx.fill();
   ctx.strokeStyle = '#e2e8f0';
+  ctx.lineWidth = 1.5;
   ctx.stroke();
 
-  let boxY = y + 14;
+  let boxY = y + 12;
 
   ctx.textAlign = 'left';
   ctx.fillStyle = '#64748b';
@@ -283,42 +403,130 @@ export function drawReceiptToCanvas(order: Order, settings: SystemSettings): HTM
   ctx.textAlign = 'left';
   ctx.fillStyle = '#64748b';
   ctx.font = '13px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
-  ctx.fillText('Vegetable Payment Method:', leftColX + 10, boxY);
+  ctx.fillText('Payment Method:', leftColX + 10, boxY);
 
   ctx.textAlign = 'right';
   ctx.fillStyle = '#0f172a';
   ctx.font = 'bold 13px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
-  ctx.fillText(order.paymentMethod || 'JazzCash', rightColX - 10, boxY);
+  ctx.fillText(order.paymentMethod || 'MCB Bank / JazzCash', rightColX - 10, boxY);
 
-  boxY += 24;
+  boxY += 22;
 
   ctx.textAlign = 'left';
-  ctx.fillStyle = '#16834a';
-  ctx.font = 'bold 12px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
-  ctx.fillText('Dogar Sabzi Post-Delivery Policy:', leftColX + 10, boxY);
-
-  boxY += 18;
   ctx.fillStyle = '#475569';
   ctx.font = '12px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
-  ctx.fillText(`Check quality & weight at doorstep. Once satisfied, send vegetable total (Rs. ${order.vegetableTotal}) via:`, leftColX + 10, boxY);
+  const deliveryNote =
+    order.deliveryCharges && order.deliveryCharges > 0
+      ? `Check quality at doorstep. Send Rs. ${order.vegetableTotal} via MCB or JazzCash (Delivery Rs. ${order.deliveryCharges} included).`
+      : `Check quality at doorstep. Send vegetable total Rs. ${order.vegetableTotal} below & pay delivery fee to rider.`;
+  ctx.fillText(deliveryNote, leftColX + 10, boxY);
 
-  boxY += 18;
-  ctx.fillStyle = '#0f172a';
+  y += 98;
+
+  // 7. Prominent "FOR PAYMENT" Box with MCB Bank & JazzCash Logos
+  const payCreds = getReceiptPaymentCredentials(settings);
+  const payBoxX = 35;
+  const payBoxY = y - 8;
+  const payBoxW = width - 70;
+  const payBoxH = 148;
+
+  ctx.fillStyle = '#ffffff';
+  ctx.beginPath();
+  ctx.roundRect(payBoxX, payBoxY, payBoxW, payBoxH, 14);
+  ctx.fill();
+  ctx.strokeStyle = '#16a34a';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  // Top Header Strip inside Payment Box
+  ctx.save();
+  ctx.beginPath();
+  ctx.roundRect(payBoxX, payBoxY, payBoxW, 34, [14, 14, 0, 0]);
+  ctx.fillStyle = '#16834a';
+  ctx.fill();
+  ctx.restore();
+
+  ctx.fillStyle = '#ffffff';
+  ctx.font = 'bold 13px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('FOR PAYMENT  ·  ONLINE BANK / JAZZCASH', payBoxX + 16, payBoxY + 17);
+
+  ctx.fillStyle = '#dcfce7';
   ctx.font = 'bold 12px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
-  ctx.fillText(`• For Payment (JazzCash & EasyPaisa): ${getInvoicePaymentLabel(settings)}`, leftColX + 10, boxY);
+  ctx.textAlign = 'right';
+  ctx.fillText(`Account Title: ${payCreds.bankAccountTitle}`, payBoxX + payBoxW - 16, payBoxY + 17);
+  ctx.textBaseline = 'alphabetic';
 
-  boxY += 18;
-  ctx.fillStyle = '#64748b';
-  ctx.font = '12px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
-  if (order.deliveryCharges && order.deliveryCharges > 0) {
-    ctx.fillText(`• Delivery fee (Rs. ${order.deliveryCharges}) included in bill.`, leftColX + 10, boxY);
+  const cardTop = payBoxY + 46;
+  const cardGap = 16;
+  const innerPad = 14;
+  const cardW = (payBoxW - innerPad * 2 - cardGap) / 2;
+  const cardH = 88;
+
+  // Left Card: MCB Bank
+  const mcbX = payBoxX + innerPad;
+  ctx.fillStyle = '#f0fdf4';
+  ctx.beginPath();
+  ctx.roundRect(mcbX, cardTop, cardW, cardH, 10);
+  ctx.fill();
+  ctx.strokeStyle = '#86efac';
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+
+  if (logos?.mcbLogo) {
+    drawContainedLogoCard(ctx, logos.mcbLogo, mcbX + 10, cardTop + 13, 62, '#bbf7d0');
   } else {
-    ctx.fillText('• Hand delivery fee directly to rider at doorstep.', leftColX + 10, boxY);
+    drawMcbBankLogo(ctx, mcbX + 12, cardTop + 17, 54);
   }
 
-  y += 174;
+  const mcbTextX = mcbX + (logos?.mcbLogo ? 84 : 78);
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#005A31';
+  ctx.font = '900 13px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+  ctx.fillText(payCreds.bankName.toUpperCase(), mcbTextX, cardTop + 26);
 
-  // 7. Footer
+  ctx.fillStyle = '#334155';
+  ctx.font = '600 12px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+  ctx.fillText(`Title: ${payCreds.bankAccountTitle}`, mcbTextX, cardTop + 45);
+
+  ctx.fillStyle = '#0f172a';
+  ctx.font = 'bold 18px "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace';
+  ctx.fillText(payCreds.bankAccountNumber, mcbTextX, cardTop + 70);
+
+  // Right Card: JazzCash
+  const jcX = mcbX + cardW + cardGap;
+  ctx.fillStyle = '#fffbeb';
+  ctx.beginPath();
+  ctx.roundRect(jcX, cardTop, cardW, cardH, 10);
+  ctx.fill();
+  ctx.strokeStyle = '#fcd34d';
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+
+  if (logos?.jazzCashLogo) {
+    drawContainedLogoCard(ctx, logos.jazzCashLogo, jcX + 10, cardTop + 13, 62, '#fde68a');
+  } else {
+    drawJazzCashLogo(ctx, jcX + 12, cardTop + 17, 54);
+  }
+
+  const jcTextX = jcX + (logos?.jazzCashLogo ? 84 : 78);
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#9f1239';
+  ctx.font = '900 13px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+  ctx.fillText('JAZZCASH', jcTextX, cardTop + 26);
+
+  ctx.fillStyle = '#334155';
+  ctx.font = '600 12px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+  ctx.fillText(`Title: ${payCreds.jazzCashAccountTitle}`, jcTextX, cardTop + 45);
+
+  ctx.fillStyle = '#0f172a';
+  ctx.font = 'bold 20px "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace';
+  ctx.fillText(payCreds.jazzCashNumber, jcTextX, cardTop + 71);
+
+  y += 166;
+
+  // 8. Footer
   ctx.textAlign = 'center';
   ctx.fillStyle = '#16834a';
   ctx.font = 'bold 14px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
@@ -348,7 +556,11 @@ export async function generateReceiptImage(
   order: Order,
   settings: SystemSettings
 ): Promise<{ blob: Blob; dataUrl: string }> {
-  const canvas2d = drawReceiptToCanvas(order, settings);
+  const [mcbLogo, jazzCashLogo] = await Promise.all([
+    loadCanvasImage(MCB_LOGO_PATH),
+    loadCanvasImage(JAZZCASH_LOGO_PATH)
+  ]);
+  const canvas2d = drawReceiptToCanvas(order, settings, { mcbLogo, jazzCashLogo });
   const dataUrl = canvas2d.toDataURL('image/png');
   const blob = await new Promise<Blob>((resolve) => {
     canvas2d.toBlob((b) => resolve(b || new Blob()), 'image/png', 0.98);
@@ -1037,7 +1249,8 @@ export async function generateMonthlyStatementImage(params: {
   if (!ctx) return { blob: new Blob(), dataUrl: '' };
 
   const phone = settings.phone || '0321-8823388';
-  const payAccount = getInvoicePaymentLabel(settings);
+  const payCreds = getReceiptPaymentCredentials(settings);
+  const payAccount = `${payCreds.bankName}: ${payCreds.bankAccountNumber} · JazzCash: ${payCreds.jazzCashNumber} (${payCreds.bankAccountTitle})`;
 
   // White paper background
   ctx.fillStyle = '#ffffff';
@@ -1229,7 +1442,7 @@ export async function generateMonthlyStatementImage(params: {
   ctx.textAlign = 'center';
   ctx.fillStyle = '#16834a';
   ctx.font = `bold 13px ${fontStack}`;
-  ctx.fillText(`JazzCash / EasyPaisa: ${payAccount} · WhatsApp: ${phone}`, width / 2, y);
+  ctx.fillText(`For Payment — ${payAccount} · WhatsApp: ${phone}`, width / 2, y);
   y += 20;
   ctx.fillStyle = '#64748b';
   ctx.font = `11px ${fontStack}`;

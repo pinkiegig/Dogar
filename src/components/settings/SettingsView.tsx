@@ -32,8 +32,11 @@ export const SettingsView: React.FC = () => {
   const [tagline, setTagline] = useState(settings.tagline);
   const [phone, setPhone] = useState(settings.phone);
   const [whatsapp, setWhatsapp] = useState(settings.whatsapp);
-  const [jazzCashNumber, setJazzCashNumber] = useState(settings.jazzCashNumber);
-  const [easyPaisaNumber, setEasyPaisaNumber] = useState(settings.easyPaisaNumber);
+  const [jazzCashNumber, setJazzCashNumber] = useState(settings.jazzCashNumber || '03008540545');
+  const [jazzCashAccountTitle, setJazzCashAccountTitle] = useState(settings.jazzCashAccountTitle || 'Alam Sher');
+  const [bankName, setBankName] = useState(settings.bankName || 'MCB Bank');
+  const [bankAccountTitle, setBankAccountTitle] = useState(settings.bankAccountTitle || 'Alam Sher');
+  const [bankAccountNumber, setBankAccountNumber] = useState(settings.bankAccountNumber || '1166043241000889');
   const [address, setAddress] = useState(settings.address);
   const [city, setCity] = useState(settings.city);
   const [currency, setCurrency] = useState(settings.currency);
@@ -53,7 +56,11 @@ export const SettingsView: React.FC = () => {
       phone,
       whatsapp,
       jazzCashNumber,
-      easyPaisaNumber,
+      jazzCashAccountTitle,
+      easyPaisaNumber: '',
+      bankName,
+      bankAccountTitle,
+      bankAccountNumber,
       address,
       city,
       currency,
@@ -113,7 +120,7 @@ export const SettingsView: React.FC = () => {
             Settings & Role Access
           </h2>
           <p className="text-xs sm:text-sm text-slate-500 mt-1">
-            Configure store branding, JazzCash/EasyPaisa payment credentials, delivery parameters, and user permissions.
+            Configure store branding, MCB Bank &amp; JazzCash payment credentials, delivery parameters, and user permissions.
           </p>
         </div>
 
@@ -268,27 +275,62 @@ export const SettingsView: React.FC = () => {
         <div className="bg-white rounded-2xl border border-[#E2E8E5] p-6 shadow-2xs space-y-4">
           <h3 className="text-sm font-bold text-[#202923] flex items-center gap-2 pb-3 border-b border-[#E2E8E5]">
             <DollarSign size={16} className="text-[#16834A]" />
-            <span>Digital Payment Channels (Post-Delivery Settlements)</span>
+            <span>Payment Channels (Shown on Billing Invoices)</span>
           </h3>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
             <div>
-              <label className="block text-slate-600 font-semibold mb-1">JazzCash Account Details</label>
+              <label className="block text-slate-600 font-semibold mb-1">Bank Name</label>
               <input
                 type="text"
-                value={jazzCashNumber}
-                onChange={(e) => setJazzCashNumber(e.target.value)}
-                className="w-full bg-[#F4F7F5] border border-[#E2E8E5] focus:border-[#16834A] rounded-xl px-3 py-2 text-slate-800 outline-none font-mono"
+                value={bankName}
+                onChange={(e) => setBankName(e.target.value)}
+                placeholder="MCB Bank"
+                className="w-full bg-[#F4F7F5] border border-[#E2E8E5] focus:border-[#16834A] rounded-xl px-3 py-2 text-slate-800 outline-none font-bold"
               />
             </div>
 
             <div>
-              <label className="block text-slate-600 font-semibold mb-1">EasyPaisa Account Details</label>
+              <label className="block text-slate-600 font-semibold mb-1">Bank Account Title</label>
               <input
                 type="text"
-                value={easyPaisaNumber}
-                onChange={(e) => setEasyPaisaNumber(e.target.value)}
-                className="w-full bg-[#F4F7F5] border border-[#E2E8E5] focus:border-[#16834A] rounded-xl px-3 py-2 text-slate-800 outline-none font-mono"
+                value={bankAccountTitle}
+                onChange={(e) => setBankAccountTitle(e.target.value)}
+                placeholder="Alam Sher"
+                className="w-full bg-[#F4F7F5] border border-[#E2E8E5] focus:border-[#16834A] rounded-xl px-3 py-2 text-slate-800 outline-none font-bold"
+              />
+            </div>
+
+            <div className="sm:col-span-2">
+              <label className="block text-slate-600 font-semibold mb-1">Bank Account Number</label>
+              <input
+                type="text"
+                value={bankAccountNumber}
+                onChange={(e) => setBankAccountNumber(e.target.value)}
+                placeholder="1166043241000889"
+                className="w-full bg-[#F4F7F5] border border-[#E2E8E5] focus:border-[#16834A] rounded-xl px-3 py-2 text-slate-800 outline-none font-mono font-bold"
+              />
+            </div>
+
+            <div>
+              <label className="block text-slate-600 font-semibold mb-1">JazzCash Mobile Number</label>
+              <input
+                type="text"
+                value={jazzCashNumber}
+                onChange={(e) => setJazzCashNumber(e.target.value)}
+                placeholder="03008540545"
+                className="w-full bg-[#F4F7F5] border border-[#E2E8E5] focus:border-[#16834A] rounded-xl px-3 py-2 text-slate-800 outline-none font-mono font-bold"
+              />
+            </div>
+
+            <div>
+              <label className="block text-slate-600 font-semibold mb-1">JazzCash Account Title</label>
+              <input
+                type="text"
+                value={jazzCashAccountTitle}
+                onChange={(e) => setJazzCashAccountTitle(e.target.value)}
+                placeholder="Alam Sher"
+                className="w-full bg-[#F4F7F5] border border-[#E2E8E5] focus:border-[#16834A] rounded-xl px-3 py-2 text-slate-800 outline-none font-bold"
               />
             </div>
           </div>

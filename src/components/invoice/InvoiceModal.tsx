@@ -4,20 +4,25 @@ import {
   Camera,
   Loader2,
   Lock,
-  LogIn
+  LogIn,
+  MessageCircle
 } from 'lucide-react';
 import { Order } from '../../types';
 import { useStore } from '../../context/StoreContext';
-import { generateReceiptImage } from '../../lib/receiptCanvas';
+import { cleanPhoneNumber, generateReceiptImage } from '../../lib/receiptCanvas';
 
 interface InvoiceModalProps {
   order: Order | null;
   onClose: () => void;
 }
 
+const MCB_LOGO_SRC = '/assets/aistudio/image_f0d246a1.png';
+const JAZZCASH_LOGO_SRC = '/assets/aistudio/image_bd5446b9.png';
+
 export const InvoiceModal: React.FC<InvoiceModalProps> = ({ order, onClose }) => {
   const { settings, showToast, currentUser, setIsAuthModalOpen } = useStore();
   const [isCapturing, setIsCapturing] = useState(false);
+  const [isSendingWhatsapp, setIsSendingWhatsapp] = useState(false);
 
   if (!order) return null;
 
@@ -58,16 +63,25 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({ order, onClose }) =>
   }
 
   const sanitizeInvoiceText = (val?: string) => (val || '').replace(/fresh\s*qoot/gi, 'Dogar Sabzi');
-
-  const getPaymentDisplay = () => {
-    const raw = sanitizeInvoiceText(settings.jazzCashNumber || settings.easyPaisaNumber).trim();
-    if (!raw || raw.includes('(Dogar Sabzi)') || raw === '0321-8823388') {
-      return '0321-8823388 (Name: Alam Sher)';
-    }
-    return raw;
+  const isLegacyPayment = (val?: string) => {
+    const clean = sanitizeInvoiceText(val).trim();
+    return (
+      !clean ||
+      clean.includes('(Dogar Sabzi)') ||
+      clean.includes('0321-8823388') ||
+      clean.includes('03218823388') ||
+      clean.includes('(Name: Alam Sher)')
+    );
   };
 
-  const paymentDisplay = getPaymentDisplay();
+  const bankName = sanitizeInvoiceText(settings.bankName) || 'MCB Bank';
+  const bankAccountTitle = sanitizeInvoiceText(settings.bankAccountTitle) || 'Alam Sher';
+  const bankAccountNumber = sanitizeInvoiceText(settings.bankAccountNumber) || '1166043241000889';
+  const jazzCashNumber = isLegacyPayment(settings.jazzCashNumber)
+    ? '03008540545'
+    : sanitizeInvoiceText(settings.jazzCashNumber).trim();
+  const jazzCashAccountTitle = sanitizeInvoiceText(settings.jazzCashAccountTitle) || 'Alam Sher';
+
   const cleanTagline = sanitizeInvoiceText(settings.tagline) || 'Multan Chungi Sabzi Mandi';
   const cleanAddress = sanitizeInvoiceText(settings.address) || 'Multan Chungi Sabzi Mandi, Lahore';
   const cleanFooterMessage =
@@ -107,6 +121,101 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({ order, onClose }) =>
     }
   };
 
+  // Generate Screenshot & Send Directly to Customer's WhatsApp
+  const handleSendDirectWhatsapp = async () => {
+    try {
+      setIsSendingWhatsapp(true);
+      const res = await generateReceiptImage(order, settings);
+      const fileName = `Dogar_Sabzi_Bill_${order.id}.png`;
+      const imageFile = new File([res.blob], fileName, { type: 'image/png' });
+
+      const targetPhoneRaw = order.customerWhatsapp || order.customerPhone || '';
+      const hasCustomerPhone = targetPhoneRaw.replace(/\D/g, '').length >= 7;
+      const waDigits = hasCustomerPhone ? cleanPhoneNumber(targetPhoneRaw) : '';
+
+      const billSummaryText =
+        `Assalam-o-Alaikum ${order.customerName}!\n` +
+        `*Dogar Sabzi — Order Bill (${order.id})*\n` +
+        `Grand Total: *Rs. ${order.grandTotal.toLocaleString()}*\n\n` +
+        `*For Payment (${bankAccountTitle}):*\n` +
+        `🏦 ${bankName}: ${bankAccountNumber}\n` +
+        `📱 JazzCash: ${jazzCashNumber}\n\n` +
+        `JazakAllah!`;
+
+      // Copy PNG screenshot to clipboard (for instant Ctrl+V paste in WhatsApp Desktop/Web)
+      try {
+        if (navigator.clipboard && window.ClipboardItem) {
+          await navigator.clipboard.write([
+            new ClipboardItem({ 'image/png': res.blob })
+          ]);
+        }
+      } catch {
+        // Ignore clipboard errors on restricted browsers
+      }
+
+      // On mobile browsers supporting file sharing, share PNG directly if customer chat URL isn't forced or offer native sheet
+      if (navigator.canShare && navigator.canShare({ files: [imageFile] }) && !hasCustomerPhone) {
+        try {
+          await navigator.share({
+            files: [imageFile],
+            title: `Dogar Sabzi Bill - ${order.id}`,
+            text: billSummaryText
+          });
+          showToast('Bill screenshot shared!');
+          return;
+        } catch (err: any) {
+          if (err?.name === 'AbortError') return;
+        }
+      }
+
+      // Download the PNG screenshot cleanly so it's immediately ready to attach in that customer's WhatsApp chat
+      const downloadLink = document.createElement('a');
+      downloadLink.href = res.dataUrl;
+      downloadLink.download = fileName;
+      document.body.appendChild(downloadLink);
+      downloadLink.click();
+      document.body.removeChild(downloadLink);
+
+      // If on mobile where native share can send the PNG image directly, invoke native share OR open customer's direct wa.me chat
+      if (hasCustomerPhone) {
+        const waUrl = `https://wa.me/${waDigits}?text=${encodeURIComponent(billSummaryText)}`;
+        const waLink = document.createElement('a');
+        waLink.href = waUrl;
+        waLink.target = '_blank';
+        waLink.rel = 'noopener noreferrer';
+        document.body.appendChild(waLink);
+        waLink.click();
+        document.body.removeChild(waLink);
+
+        showToast(
+          `WhatsApp opened for ${order.customerName}! Bill screenshot copied & saved — paste (Ctrl+V) or attach the image.`
+        );
+      } else if (navigator.canShare && navigator.canShare({ files: [imageFile] })) {
+        await navigator.share({
+          files: [imageFile],
+          title: `Dogar Sabzi Bill - ${order.id}`,
+          text: billSummaryText
+        });
+        showToast('Bill screenshot shared!');
+      } else {
+        const waUrl = `https://wa.me/?text=${encodeURIComponent(billSummaryText)}`;
+        const waLink = document.createElement('a');
+        waLink.href = waUrl;
+        waLink.target = '_blank';
+        waLink.rel = 'noopener noreferrer';
+        document.body.appendChild(waLink);
+        waLink.click();
+        document.body.removeChild(waLink);
+        showToast('WhatsApp opened! Bill screenshot copied & saved — paste or attach the image.');
+      }
+    } catch (err) {
+      console.error('Direct WhatsApp send error:', err);
+      showToast('Could not prepare WhatsApp bill screenshot', 'error');
+    } finally {
+      setIsSendingWhatsapp(false);
+    }
+  };
+
   return (
     <div
       className="fixed inset-0 bg-black/70 backdrop-blur-xs z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-y-auto"
@@ -119,17 +228,35 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({ order, onClose }) =>
         {/* Mobile Pull Handle */}
         <div className="w-12 h-1.5 rounded-full bg-slate-300 mx-auto sm:hidden shrink-0" />
 
-        {/* Controls Bar: ONLY Screenshot Button (+ Close Icon) */}
-        <div className="no-print flex items-center justify-between gap-2.5 pb-3 border-b border-[#E2E8E5]">
-          <button
-            onClick={handleCaptureScreenshot}
-            disabled={isCapturing}
-            className="flex-1 sm:flex-none min-h-[42px] px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold flex items-center justify-center gap-2 transition-colors shadow-xs cursor-pointer disabled:opacity-50"
-            title="Download high-resolution PNG screenshot of this bill"
-          >
-            {isCapturing ? <Loader2 size={15} className="animate-spin" /> : <Camera size={15} />}
-            <span>{isCapturing ? 'Saving Screenshot...' : 'Screenshot'}</span>
-          </button>
+        {/* Controls Bar: Blue Screenshot Button + Direct WhatsApp Button + Close Icon */}
+        <div className="no-print flex items-center justify-between gap-2 pb-3 border-b border-[#E2E8E5]">
+          <div className="flex flex-1 sm:flex-none items-center gap-2 min-w-0">
+            <button
+              onClick={handleCaptureScreenshot}
+              disabled={isCapturing || isSendingWhatsapp}
+              className="flex-1 sm:flex-none min-h-[42px] px-3.5 sm:px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold flex items-center justify-center gap-1.5 transition-colors shadow-xs cursor-pointer disabled:opacity-50"
+              title="Download high-resolution PNG screenshot of this bill"
+            >
+              {isCapturing ? <Loader2 size={15} className="animate-spin shrink-0" /> : <Camera size={15} className="shrink-0" />}
+              <span className="truncate">{isCapturing ? 'Saving...' : 'Screenshot'}</span>
+            </button>
+
+            <button
+              onClick={handleSendDirectWhatsapp}
+              disabled={isSendingWhatsapp || isCapturing}
+              className="flex-1 sm:flex-none min-h-[42px] px-3.5 sm:px-4 py-2 rounded-xl bg-[#25D366] hover:bg-[#1EBE5D] text-white text-xs font-bold flex items-center justify-center gap-1.5 transition-colors shadow-xs cursor-pointer disabled:opacity-50"
+              title={`Send bill screenshot directly to ${order.customerName} on WhatsApp`}
+            >
+              {isSendingWhatsapp ? (
+                <Loader2 size={15} className="animate-spin shrink-0" />
+              ) : (
+                <MessageCircle size={15} className="shrink-0" />
+              )}
+              <span className="truncate">
+                {isSendingWhatsapp ? 'Preparing...' : 'Send on WhatsApp'}
+              </span>
+            </button>
+          </div>
 
           <button
             onClick={onClose}
@@ -253,8 +380,8 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({ order, onClose }) =>
               </div>
             </div>
 
-            {/* Payment & Status */}
-            <div className="py-3 border-b border-dashed border-slate-300 text-[11px] space-y-1 bg-slate-50/80 p-3 rounded-xl my-2">
+            {/* Payment Status & Policy */}
+            <div className="py-2.5 text-[11px] space-y-1 bg-slate-50/80 p-3 rounded-xl my-2.5 border border-slate-200/80">
               <div className="flex justify-between gap-2">
                 <span className="font-semibold text-slate-600 shrink-0">Payment Status:</span>
                 <span className={`font-bold text-right ${order.paymentStatus === 'Paid' ? 'text-[#16834A]' : 'text-amber-700'}`}>
@@ -262,23 +389,82 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({ order, onClose }) =>
                 </span>
               </div>
               <div className="flex justify-between gap-2">
-                <span className="font-semibold text-slate-600 shrink-0">Vegetable Payment Method:</span>
+                <span className="font-semibold text-slate-600 shrink-0">Payment Method:</span>
                 <span className="font-medium text-slate-800 text-right">{order.paymentMethod}</span>
               </div>
-              <div className="pt-2 text-[10px] text-slate-600 border-t border-slate-200/60 mt-1">
-                <p className="font-bold text-[#16834A]">Dogar Sabzi Post-Delivery Policy:</p>
-                <p>Check the quality and weight of your vegetables at doorstep. Once satisfied, send vegetable total (Rs. {order.vegetableTotal}) via:</p>
-                <p className="font-mono font-bold text-slate-900 mt-0.5">• For Payment (JazzCash &amp; EasyPaisa): {paymentDisplay}</p>
+              <div className="pt-1.5 text-[10px] text-slate-600 border-t border-slate-200/60 mt-1 space-y-0.5">
+                <p>
+                  Check the quality and weight of your vegetables at doorstep. Once satisfied, send vegetable total (
+                  <span className="font-bold text-[#16834A]">Rs. {order.vegetableTotal}</span>) using either payment option below.
+                </p>
                 {order.deliveryCharges > 0 ? (
-                  <p className="text-slate-500 mt-0.5">• Delivery fee (Rs. {order.deliveryCharges}) is included in this bill.</p>
+                  <p className="text-slate-500">• Delivery fee (Rs. {order.deliveryCharges}) is included in this bill.</p>
                 ) : (
-                  <p className="text-slate-500 mt-0.5">• Hand delivery fee directly to the rider at doorstep.</p>
+                  <p className="text-slate-500">• Hand delivery fee directly to the rider at doorstep.</p>
                 )}
               </div>
             </div>
 
+            {/* Prominent Bottom "FOR PAYMENT" Box with MCB Bank & JazzCash Logos */}
+            <div className="my-3 rounded-2xl border-2 border-[#16834A] bg-white overflow-hidden shadow-xs">
+              <div className="bg-[#16834A] px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-white">
+                <span className="text-[11px] font-black tracking-wide uppercase">
+                  For Payment · ادائیگی کے لیے
+                </span>
+                <span className="text-[11px] font-bold text-emerald-100">
+                  Account Title: {bankAccountTitle}
+                </span>
+              </div>
+
+              <div className="p-3 grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                {/* MCB Bank Card */}
+                <div className="flex items-center gap-3 p-2.5 rounded-xl bg-emerald-50/80 border border-emerald-200 min-w-0">
+                  <div className="w-14 h-14 rounded-xl bg-white border border-emerald-200 p-1.5 flex items-center justify-center shrink-0 shadow-2xs overflow-hidden">
+                    <img
+                      src={MCB_LOGO_SRC}
+                      alt="MCB Bank Logo"
+                      className="w-full h-full object-contain"
+                    />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="text-[11px] font-black text-[#005A31] uppercase tracking-wide">
+                      {bankName}
+                    </div>
+                    <div className="text-[10px] font-semibold text-slate-600 truncate">
+                      Title: {bankAccountTitle}
+                    </div>
+                    <div className="text-sm font-black font-mono text-slate-950 tracking-tight break-all select-all mt-0.5">
+                      {bankAccountNumber}
+                    </div>
+                  </div>
+                </div>
+
+                {/* JazzCash Card */}
+                <div className="flex items-center gap-3 p-2.5 rounded-xl bg-amber-50/80 border border-amber-200 min-w-0">
+                  <div className="w-14 h-14 rounded-xl bg-white border border-amber-200 p-1.5 flex items-center justify-center shrink-0 shadow-2xs overflow-hidden">
+                    <img
+                      src={JAZZCASH_LOGO_SRC}
+                      alt="JazzCash Logo"
+                      className="w-full h-full object-contain"
+                    />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="text-[11px] font-black text-[#9F1239] uppercase tracking-wide">
+                      JazzCash
+                    </div>
+                    <div className="text-[10px] font-semibold text-slate-600 truncate">
+                      Title: {jazzCashAccountTitle}
+                    </div>
+                    <div className="text-sm sm:text-base font-black font-mono text-slate-950 tracking-tight break-all select-all mt-0.5">
+                      {jazzCashNumber}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
             {/* Footer */}
-            <div className="text-center pt-2.5 text-[10px] text-slate-500 space-y-0.5">
+            <div className="text-center pt-2 text-[10px] text-slate-500 space-y-0.5">
               <p className="font-bold text-slate-700">{cleanTagline}</p>
               <p>{cleanFooterMessage}</p>
               <p className="text-slate-400">Dogar Sabzi Lahore Operations · 24/7 Hotline: {settings.phone || '0321-8823388'}</p>

@@ -675,10 +675,9 @@ export const PointOfSale: React.FC = () => {
                 onChange={(e) => setPaymentMethod(e.target.value as PaymentMethod)}
                 className="w-full bg-white border border-[#E2E8E5] rounded-lg px-2 py-1.5 font-medium text-slate-800 outline-none"
               >
-                <option value="JazzCash">JazzCash (0321-8823388)</option>
-                <option value="EasyPaisa">EasyPaisa (0321-8823388)</option>
+                <option value="Bank Transfer">MCB Bank (1166043241000889)</option>
+                <option value="JazzCash">JazzCash (03008540545)</option>
                 <option value="Cash">Cash at Doorstep</option>
-                <option value="Bank Transfer">Bank Transfer</option>
               </select>
             </div>
 

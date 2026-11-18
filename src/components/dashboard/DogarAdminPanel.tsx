@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   DollarSign,
   Receipt,
@@ -37,7 +37,8 @@ import {
   Percent,
   Truck,
   AlertTriangle,
-  HandCoins
+  HandCoins,
+  Database
 } from 'lucide-react';
 import {
   ResponsiveContainer,
@@ -63,6 +64,15 @@ import { AdminBulkPricingModule } from './AdminBulkPricingModule';
 import { DemandListView } from '../demand/DemandListView';
 import { AdminUdhaarRecoveryView } from './AdminUdhaarRecoveryView';
 import { AdminRiderDispatchView } from './AdminRiderDispatchView';
+import { FirestoreQuotaModal } from './FirestoreQuotaModal';
+import { DatabaseStatus } from './DatabaseStatus';
+import {
+  FIRESTORE_FREE_TIER_LIMITS,
+  FirestoreDailyUsage,
+  fetchFirestoreUsageMetrics,
+  getFirestoreDailyUsage,
+  subscribeFirestoreUsage
+} from '../../utils/firestoreQuotaTracker';
 
 const MODULE_OPTIONS: {
   id: StaffWorkModule;
@@ -142,6 +152,7 @@ export const DogarAdminPanel: React.FC = () => {
     isCurrentDeviceAuthorized,
     activeDemandItems,
     resetSalesData,
+    isQuotaPaused,
     showToast
   } = useStore();
 
@@ -153,6 +164,40 @@ export const DogarAdminPanel: React.FC = () => {
   const [isResetSalesModalOpen, setIsResetSalesModalOpen] = useState(false);
   const [isResettingSales, setIsResettingSales] = useState(false);
   const [isRateListModalOpen, setIsRateListModalOpen] = useState(false);
+  const [isQuotaModalOpen, setIsQuotaModalOpen] = useState(false);
+  const [quotaUsage, setQuotaUsage] = useState<FirestoreDailyUsage>(() => getFirestoreDailyUsage());
+
+  useEffect(() => {
+    fetchFirestoreUsageMetrics()
+      .then((m) => setQuotaUsage(m))
+      .catch(() => {});
+    const unsub = subscribeFirestoreUsage((next) => {
+      const wasExplicitReset =
+        next.reads === 0 &&
+        next.writes === 0 &&
+        next.deletes === 0 &&
+        next.cacheHits === 0 &&
+        next.quotaExceededAt === null;
+
+      if (wasExplicitReset) {
+        fetchFirestoreUsageMetrics().then((m) => setQuotaUsage(m)).catch(() => setQuotaUsage(next));
+        return;
+      }
+
+      setQuotaUsage((prev) => ({
+        ...prev,
+        dayKey: next.dayKey,
+        reads: Math.max(prev.reads, next.reads),
+        writes: Math.max(prev.writes, next.writes),
+        deletes: Math.max(prev.deletes, next.deletes),
+        cacheHits: Math.max(prev.cacheHits, next.cacheHits),
+        quotaExceededAt: prev.quotaExceededAt || next.quotaExceededAt,
+        lastUpdatedAt: next.lastUpdatedAt,
+        byCollection: next.byCollection
+      }));
+    });
+    return unsub;
+  }, []);
 
   // Order Search, Filters & Date-Wise Report states
   const [orderSearch, setOrderSearch] = useState('');
@@ -819,6 +864,38 @@ export const DogarAdminPanel: React.FC = () => {
 
           {/* Compact Utility Actions */}
           <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {isOwner && !isStaff && (() => {
+              const peakPct = Math.min(
+                100,
+                Math.max(
+                  Math.round((quotaUsage.reads / FIRESTORE_FREE_TIER_LIMITS.readsPerDay) * 100),
+                  Math.round((quotaUsage.writes / FIRESTORE_FREE_TIER_LIMITS.writesPerDay) * 100),
+                  Math.round((quotaUsage.deletes / FIRESTORE_FREE_TIER_LIMITS.deletesPerDay) * 100)
+                )
+              );
+              const isFull = isQuotaPaused || Boolean(quotaUsage.quotaExceededAt);
+              const isHigh = peakPct >= 75;
+              return (
+                <button
+                  type="button"
+                  onClick={() => setIsQuotaModalOpen(true)}
+                  className={`inline-flex items-center justify-center gap-1.5 px-3 min-h-[38px] rounded-xl border font-bold text-xs transition-all cursor-pointer whitespace-nowrap ${
+                    isFull
+                      ? 'border-rose-500/45 bg-rose-500/15 hover:bg-rose-500/25 text-rose-400'
+                      : isHigh
+                        ? 'border-amber-500/45 bg-amber-500/15 hover:bg-amber-500/25 text-amber-400'
+                        : darkMode
+                          ? 'border-[#253B2D] bg-[#15241B] hover:bg-[#1B2F23] text-sky-300'
+                          : 'border-sky-200 bg-sky-50 hover:bg-sky-100 text-sky-700'
+                  }`}
+                  title="Check today's Firestore Free Tier quota usage & remaining credits"
+                >
+                  <Database size={14} className="shrink-0" />
+                  <span>DB Quota ({isFull ? 'Full' : `${peakPct}%`})</span>
+                </button>
+              );
+            })()}
+
             {(isOwner || canChangePricing || canViewOrdersBilling) && !isSalesSummaryOnly && (
               <button
                 onClick={() => setIsRateListModalOpen(true)}
@@ -1524,6 +1601,11 @@ export const DogarAdminPanel: React.FC = () => {
             </button>
           </div>
         </div>
+      )}
+
+      {/* ADMIN DATABASE STATUS & DAILY FREE QUOTA PROGRESS */}
+      {isOwner && !isStaff && (
+        <DatabaseStatus onOpenDetails={() => setIsQuotaModalOpen(true)} />
       )}
 
       {/* INTERACTIVE SALES CHARTS (Shown to Admin OR Staff Granted 'sales_charts') */}
@@ -2996,6 +3078,14 @@ export const DogarAdminPanel: React.FC = () => {
         isOpen={isRateListModalOpen}
         onClose={() => setIsRateListModalOpen(false)}
       />
+
+      {/* FIRESTORE / FIREBASE DAILY QUOTA MONITOR MODAL */}
+      {isOwner && !isStaff && (
+        <FirestoreQuotaModal
+          isOpen={isQuotaModalOpen}
+          onClose={() => setIsQuotaModalOpen(false)}
+        />
+      )}
     </div>
   );
 };

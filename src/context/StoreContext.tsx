@@ -70,6 +70,14 @@ import {
 } from '../utils/imageUtils';
 import { loadCachedProductsFromIdb, saveCachedProductsToIdb } from '../utils/idbCache';
 import { isCustomUploadedProductImage } from '../data/mandiDemandCatalog';
+import {
+  markFirestoreQuotaExceeded,
+  trackDocSnapshotUsage,
+  trackFirestoreDelete,
+  trackFirestoreRead,
+  trackFirestoreWrite,
+  trackQuerySnapshotUsage
+} from '../utils/firestoreQuotaTracker';
 
 export interface ToastMessage {
   id: string;
@@ -94,6 +102,7 @@ interface StoreContextType {
   setSelectedOrderForInvoice: (order: Order | null) => void;
   isLoading: boolean;
   isFirestoreConnected: boolean;
+  isQuotaPaused: boolean;
   firestoreQuotaError: string | null;
   dismissFirestoreQuotaError: () => void;
   toasts: ToastMessage[];
@@ -653,6 +662,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     try {
       localStorage.setItem('dogar_categories', JSON.stringify(nextCats));
     } catch {}
+    trackFirestoreWrite('settings', 1);
     setDoc(doc(db, 'settings', 'categories'), { list: nextCats }).catch(console.warn);
     showToast(`Category "${trimmed}" added!`, 'success');
     return true;
@@ -669,6 +679,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     try {
       localStorage.setItem('dogar_categories', JSON.stringify(nextCats));
     } catch {}
+    trackFirestoreWrite('settings', 1);
     setDoc(doc(db, 'settings', 'categories'), { list: nextCats }).catch(console.warn);
     showToast(`Category "${name}" removed!`, 'success');
     return true;
@@ -721,6 +732,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     if (isFirestoreQuotaError(error)) {
       isQuotaPausedRef.current = true;
       setIsQuotaPaused(true);
+      markFirestoreQuotaExceeded();
       if (tier1UnsubsRef.current.length > 0) {
         const activeTier1 = tier1UnsubsRef.current;
         tier1UnsubsRef.current = [];
@@ -750,6 +762,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const persistDocToFirestore = async (collectionName: string, id: string, data: any) => {
     try {
       const clean = cleanForFirestore(data);
+      trackFirestoreWrite(collectionName, 1);
       await setDoc(doc(db, collectionName, id), clean);
     } catch (err) {
       reportFirestoreError(err, OperationType.WRITE, `${collectionName}/${id}`);
@@ -758,6 +771,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const deleteDocFromFirestore = async (collectionName: string, id: string) => {
     try {
+      trackFirestoreDelete(collectionName, 1);
       await deleteDoc(doc(db, collectionName, id));
     } catch (err) {
       reportFirestoreError(err, OperationType.DELETE, `${collectionName}/${id}`);
@@ -848,11 +862,14 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     const deleteCollectionDocs = async (colName: string) => {
       try {
         const snap = await getDocs(collection(db, colName));
+        trackFirestoreRead(colName, Math.max(1, snap.size));
         if (snap.empty) return;
         const docs = snap.docs;
         for (let i = 0; i < docs.length; i += 400) {
           const batch = writeBatch(db);
-          docs.slice(i, i + 400).forEach(d => batch.delete(d.ref));
+          const slice = docs.slice(i, i + 400);
+          slice.forEach(d => batch.delete(d.ref));
+          trackFirestoreDelete(colName, slice.length);
           await batch.commit();
         }
       } catch (err) {
@@ -865,13 +882,16 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     // Reset dummy soldCount in Firestore products
     try {
       const prodSnap = await getDocs(collection(db, 'products'));
+      trackFirestoreRead('products', Math.max(1, prodSnap.size));
       if (!prodSnap.empty) {
         const dirtyProds = prodSnap.docs.filter(d => (d.data().soldCount || 0) > 0);
         for (let i = 0; i < dirtyProds.length; i += 400) {
           const batch = writeBatch(db);
-          dirtyProds.slice(i, i + 400).forEach(d => {
+          const slice = dirtyProds.slice(i, i + 400);
+          slice.forEach(d => {
             batch.set(d.ref, cleanForFirestore({ ...d.data(), soldCount: 0 }));
           });
+          trackFirestoreWrite('products', slice.length);
           await batch.commit();
         }
       }
@@ -882,6 +902,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     // Reset dummy customer totals in Firestore customers
     try {
       const custSnap = await getDocs(collection(db, 'customers'));
+      trackFirestoreRead('customers', Math.max(1, custSnap.size));
       if (!custSnap.empty) {
         const dirtyCusts = custSnap.docs.filter(d => {
           const data = d.data();
@@ -889,7 +910,8 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         });
         for (let i = 0; i < dirtyCusts.length; i += 400) {
           const batch = writeBatch(db);
-          dirtyCusts.slice(i, i + 400).forEach(d => {
+          const slice = dirtyCusts.slice(i, i + 400);
+          slice.forEach(d => {
             batch.set(
               d.ref,
               cleanForFirestore({
@@ -900,6 +922,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
               })
             );
           });
+          trackFirestoreWrite('customers', slice.length);
           await batch.commit();
         }
       }
@@ -1013,6 +1036,9 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         if (!migCheckDone) {
           try {
             const migDoc = await getDoc(doc(db, 'settings', 'data_migrations'));
+            if (!migDoc.metadata.fromCache) {
+              trackFirestoreRead('settings', 1);
+            }
             if (isCancelled) return;
             migCheckDone = true;
             migData = migDoc.exists() ? (migDoc.data() as Record<string, unknown>) : {};
@@ -1021,6 +1047,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             if (!alreadyResetRemote && !hasLocalSalesReset) {
               await performSalesDataClear({ logEvent: true });
               if (isCancelled) return;
+              trackFirestoreWrite('settings', 1);
               await setDoc(
                 doc(db, 'settings', 'data_migrations'),
                 {
@@ -1058,8 +1085,10 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         const productsAlreadySeeded = hasLocalProductsSeeded || Boolean(migData?.productsSeeded === true);
         let didCheckInitialProductSeed = false;
 
+        const prodSyncedRef = { current: false };
         // Real-time Products (Storefront Essential)
         const unsubProd = onSnapshot(collection(db, 'products'), (snapshot) => {
+          trackQuerySnapshotUsage('products', snapshot, prodSyncedRef);
           if (!snapshot.empty) {
             hasFirestoreProductsRef.current = true;
             const list: Product[] = [];
@@ -1077,6 +1106,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
               localStorage.setItem('dogar_products_seeded_v1', 'true');
             } catch {}
             if (!productsAlreadySeeded && !snapshot.metadata.fromCache) {
+              trackFirestoreWrite('settings', 1);
               setDoc(doc(db, 'settings', 'data_migrations'), { productsSeeded: true }, { merge: true }).catch(() => {});
             }
           } else if (
@@ -1088,15 +1118,18 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             didCheckInitialProductSeed = true;
             getDocsFromServer(collection(db, 'products'))
               .then(serverSnap => {
+                trackFirestoreRead('products', Math.max(1, serverSnap.size));
                 if (!serverSnap.empty) return;
                 const sourceProducts = productsRef.current.length > 0 ? productsRef.current : INITIAL_PRODUCTS;
                 const batch = writeBatch(db);
                 sourceProducts.forEach(p =>
                   batch.set(doc(db, 'products', p.id), cleanForFirestore(normalizeProductForState(p)))
                 );
+                trackFirestoreWrite('products', sourceProducts.length);
                 batch.commit()
                   .then(() => {
                     try { localStorage.setItem('dogar_products_seeded_v1', 'true'); } catch {}
+                    trackFirestoreWrite('settings', 1);
                     return setDoc(doc(db, 'settings', 'data_migrations'), { productsSeeded: true }, { merge: true }).catch(() => {});
                   })
                   .catch(e => reportFirestoreError(e, OperationType.WRITE, 'products'));
@@ -1106,8 +1139,10 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         }, (err) => reportFirestoreError(err, OperationType.LIST, 'products'));
         unsubs.push(unsubProd);
 
+        const catSyncedRef = { current: false };
         // Real-time Categories (Storefront Essential - 1 doc)
         const unsubCat = onSnapshot(doc(db, 'settings', 'categories'), (snapshot) => {
+          trackDocSnapshotUsage('settings', snapshot, catSyncedRef);
           if (snapshot.exists()) {
             const data = snapshot.data();
             if (Array.isArray(data?.list) && data.list.length > 0) {
@@ -1121,12 +1156,16 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         }, (err) => reportFirestoreError(err, OperationType.GET, 'settings/categories'));
         unsubs.push(unsubCat);
 
+        const settingsSyncedRef = { current: false };
         // Real-time Settings & Live Connectivity Check (1 doc, zero extra getDocFromServer read)
         const unsubSettings = onSnapshot(
           doc(db, 'settings', 'store_config'),
           { includeMetadataChanges: true },
           (d) => {
             if (!d.metadata.fromCache) {
+              if (!settingsSyncedRef.current) {
+                trackDocSnapshotUsage('settings', d, settingsSyncedRef);
+              }
               hasFirestoreConnectedRef.current = true;
               setIsFirestoreConnected(true);
             }
@@ -1181,6 +1220,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
                 };
                 setSettings(updated);
                 if (!d.metadata.fromCache) {
+                  trackFirestoreWrite('settings', 1);
                   setDoc(doc(db, 'settings', 'store_config'), cleanForFirestore(updated)).catch(() => {});
                 }
               } else {
@@ -1190,6 +1230,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
                 });
               }
             } else if (!d.metadata.fromCache) {
+              trackFirestoreWrite('settings', 1);
               setDoc(doc(db, 'settings', 'store_config'), cleanForFirestore(settingsRef.current || INITIAL_SETTINGS))
                 .catch(e => console.warn('Firestore seed settings error:', e));
             }
@@ -1234,8 +1275,10 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
     const unsubs: (() => void)[] = [];
 
+    const usersSyncedRef = { current: false };
     // Users directory (only synced during login/admin/staff sessions, never for anonymous storefront browsing)
     const unsubUsers = onSnapshot(collection(db, 'users'), (snapshot) => {
+      trackQuerySnapshotUsage('users', snapshot, usersSyncedRef);
       if (!snapshot.empty) {
         const list: AppUser[] = [];
         snapshot.forEach(d => {
@@ -1249,6 +1292,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
               isActive: true
             };
             if ((u.name !== 'Aleem Ch (Owner)' || u.phone !== '03228012246') && !snapshot.metadata.fromCache) {
+              trackFirestoreWrite('users', 1);
               setDoc(doc(db, 'users', normalizedAdmin.id), cleanForFirestore(normalizedAdmin)).catch(() => {});
             }
             list.push(normalizedAdmin);
@@ -1294,6 +1338,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         const batch = writeBatch(db);
         const seedSource = registeredUsersRef.current.length > 0 ? registeredUsersRef.current : DEFAULT_SYSTEM_USERS;
         seedSource.forEach(u => batch.set(doc(db, 'users', u.id), cleanForFirestore(u)));
+        trackFirestoreWrite('users', seedSource.length);
         batch.commit().catch(e => console.warn('Firestore seed users error:', e));
       }
     }, (err) => reportFirestoreError(err, OperationType.LIST, 'users'));
@@ -1301,7 +1346,9 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
     // Authorized Devices: Admins/Managers load full list; Staff/AdminGate only listens to this device's 1 doc
     if (authDeviceSyncMode === 'all') {
+      const devicesSyncedRef = { current: false };
       const unsubDevices = onSnapshot(collection(db, 'authorized_devices'), (snapshot) => {
+        trackQuerySnapshotUsage('authorized_devices', snapshot, devicesSyncedRef);
         const list: AuthorizedStaffDevice[] = [];
         snapshot.forEach(d => list.push(d.data() as AuthorizedStaffDevice));
         list.sort((a, b) => {
@@ -1316,7 +1363,9 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       }, (err) => reportFirestoreError(err, OperationType.LIST, 'authorized_devices'));
       unsubs.push(unsubDevices);
 
+      const secSyncedRef = { current: false };
       const unsubSec = onSnapshot(doc(db, 'settings', 'security'), (d) => {
+        trackDocSnapshotUsage('settings', d, secSyncedRef);
         if (d.exists()) {
           const data = d.data();
           if (data?.staffMasterKey) {
@@ -1327,6 +1376,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             } catch {}
           }
         } else if (!d.metadata.fromCache) {
+          trackFirestoreWrite('settings', 1);
           setDoc(doc(db, 'settings', 'security'), {
             staffMasterKey: '882338',
             updatedAt: new Date().toISOString()
@@ -1335,7 +1385,9 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       }, (err) => reportFirestoreError(err, OperationType.GET, 'settings/security'));
       unsubs.push(unsubSec);
     } else if (authDeviceSyncMode === 'single') {
+      const singleDevSyncedRef = { current: false };
       const unsubSingleDev = onSnapshot(doc(db, 'authorized_devices', currentDeviceId), (d) => {
+        trackDocSnapshotUsage('authorized_devices', d, singleDevSyncedRef);
         const prev = staffDevicesRef.current.filter(dev => dev.id !== currentDeviceId);
         const nextList = d.exists() ? [d.data() as AuthorizedStaffDevice, ...prev] : prev;
         setStaffDevices(nextList);
@@ -1373,8 +1425,10 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     const unsubs: (() => void)[] = [];
 
     if (isBackOffice) {
+      const custSyncedRef = { current: false };
       // Customers
       const unsubCust = onSnapshot(collection(db, 'customers'), (snapshot) => {
+        trackQuerySnapshotUsage('customers', snapshot, custSyncedRef);
         if (!snapshot.empty) {
           const list: Customer[] = [];
           snapshot.forEach(d => list.push(d.data() as Customer));
@@ -1383,15 +1437,18 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           const sourceCustomers = customersRef.current.length > 0 ? customersRef.current : INITIAL_CUSTOMERS;
           const batch = writeBatch(db);
           sourceCustomers.forEach(c => batch.set(doc(db, 'customers', c.id), cleanForFirestore(c)));
+          trackFirestoreWrite('customers', sourceCustomers.length);
           batch.commit().catch(e => console.warn('Firestore seed customers error:', e));
         }
       }, (err) => reportFirestoreError(err, OperationType.LIST, 'customers'));
       unsubs.push(unsubCust);
 
+      const ordersSyncedRef = { current: false };
       // Orders (bounded to recent 250 orders to prevent unbounded read growth)
       const unsubOrders = onSnapshot(
         query(collection(db, 'orders'), orderBy('orderDate', 'desc'), limit(250)),
         (snapshot) => {
+          trackQuerySnapshotUsage('orders', snapshot, ordersSyncedRef);
           const list: Order[] = [];
           snapshot.forEach(d => list.push(d.data() as Order));
           list.sort((a, b) => new Date(b.orderDate).getTime() - new Date(a.orderDate).getTime());
@@ -1402,10 +1459,12 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       );
       unsubs.push(unsubOrders);
 
+      const invSyncedRef = { current: false };
       // Inventory Movements (bounded to recent 250)
       const unsubInv = onSnapshot(
         query(collection(db, 'inventory'), orderBy('date', 'desc'), limit(250)),
         (snapshot) => {
+          trackQuerySnapshotUsage('inventory', snapshot, invSyncedRef);
           if (!snapshot.empty) {
             const list: InventoryMovement[] = [];
             snapshot.forEach(d => list.push(d.data() as InventoryMovement));
@@ -1417,8 +1476,10 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       );
       unsubs.push(unsubInv);
 
+      const supSyncedRef = { current: false };
       // Suppliers
       const unsubSuppliers = onSnapshot(collection(db, 'suppliers'), (snapshot) => {
+        trackQuerySnapshotUsage('suppliers', snapshot, supSyncedRef);
         if (!snapshot.empty) {
           const list: Supplier[] = [];
           snapshot.forEach(d => list.push(d.data() as Supplier));
@@ -1427,15 +1488,18 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           const sourceSuppliers = suppliersRef.current.length > 0 ? suppliersRef.current : INITIAL_SUPPLIERS;
           const batch = writeBatch(db);
           sourceSuppliers.forEach(s => batch.set(doc(db, 'suppliers', s.id), cleanForFirestore(s)));
+          trackFirestoreWrite('suppliers', sourceSuppliers.length);
           batch.commit().catch(e => reportFirestoreError(e, OperationType.WRITE, 'suppliers'));
         }
       }, (err) => reportFirestoreError(err, OperationType.LIST, 'suppliers'));
       unsubs.push(unsubSuppliers);
 
+      const purchSyncedRef = { current: false };
       // Purchases (bounded to recent 200)
       const unsubPurchases = onSnapshot(
         query(collection(db, 'purchases'), orderBy('purchaseDate', 'desc'), limit(200)),
         (snapshot) => {
+          trackQuerySnapshotUsage('purchases', snapshot, purchSyncedRef);
           if (!snapshot.empty) {
             const list: Purchase[] = [];
             snapshot.forEach(d => list.push(d.data() as Purchase));
@@ -1445,6 +1509,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             const sourcePurchases = purchasesRef.current.length > 0 ? purchasesRef.current : INITIAL_PURCHASES;
             const batch = writeBatch(db);
             sourcePurchases.forEach(p => batch.set(doc(db, 'purchases', p.id), cleanForFirestore(p)));
+            trackFirestoreWrite('purchases', sourcePurchases.length);
             batch.commit().catch(e => reportFirestoreError(e, OperationType.WRITE, 'purchases'));
           }
         },
@@ -1452,10 +1517,12 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       );
       unsubs.push(unsubPurchases);
 
+      const expSyncedRef = { current: false };
       // Expenses (bounded to recent 200)
       const unsubExpenses = onSnapshot(
         query(collection(db, 'expenses'), orderBy('date', 'desc'), limit(200)),
         (snapshot) => {
+          trackQuerySnapshotUsage('expenses', snapshot, expSyncedRef);
           const list: Expense[] = [];
           snapshot.forEach(d => list.push(d.data() as Expense));
           list.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
@@ -1471,8 +1538,10 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       );
       unsubs.push(unsubExpenses);
 
+      const activeDemandSyncedRef = { current: false };
       // Active Mandi Demand List (1 doc)
       const unsubActiveDemand = onSnapshot(doc(db, 'settings', 'current_demand_list'), (snapshot) => {
+        trackDocSnapshotUsage('settings', snapshot, activeDemandSyncedRef);
         if (snapshot.exists()) {
           const data = snapshot.data();
           if (Array.isArray(data?.items)) {
@@ -1485,10 +1554,12 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       }, (err) => reportFirestoreError(err, OperationType.GET, 'settings/current_demand_list'));
       unsubs.push(unsubActiveDemand);
 
+      const savedDemandSyncedRef = { current: false };
       // Saved Mandi Demand Lists (bounded to recent 60)
       const unsubSavedDemand = onSnapshot(
         query(collection(db, 'demand_lists'), orderBy('createdAt', 'desc'), limit(60)),
         (snapshot) => {
+          trackQuerySnapshotUsage('demand_lists', snapshot, savedDemandSyncedRef);
           const list: SavedDemandList[] = [];
           snapshot.forEach(d => list.push(d.data() as SavedDemandList));
           list.sort((a, b) => new Date(b.updatedAt || b.createdAt).getTime() - new Date(a.updatedAt || a.createdAt).getTime());
@@ -1501,10 +1572,12 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       );
       unsubs.push(unsubSavedDemand);
 
+      const riderSetSyncedRef = { current: false };
       // Rider Cash Settlements (bounded to recent 100)
       const unsubRiderSettlements = onSnapshot(
         query(collection(db, 'rider_settlements'), orderBy('createdAt', 'desc'), limit(100)),
         (snapshot) => {
+          trackQuerySnapshotUsage('rider_settlements', snapshot, riderSetSyncedRef);
           const list: RiderSettlement[] = [];
           snapshot.forEach(d => list.push(d.data() as RiderSettlement));
           list.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
@@ -1517,10 +1590,12 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       );
       unsubs.push(unsubRiderSettlements);
     } else if (role === 'Customer' && currentUser.phone) {
+      const custOrdersSyncedRef = { current: false };
       // Customer only reads their own orders (bounded to 50)
       const unsubCustomerOrders = onSnapshot(
         query(collection(db, 'orders'), where('customerPhone', '==', currentUser.phone), limit(50)),
         (snapshot) => {
+          trackQuerySnapshotUsage('orders', snapshot, custOrdersSyncedRef);
           const list: Order[] = [];
           snapshot.forEach(d => list.push(d.data() as Order));
           list.sort((a, b) => new Date(b.orderDate).getTime() - new Date(a.orderDate).getTime());
@@ -1997,14 +2072,18 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     try {
       const batch = writeBatch(db);
       batch.set(doc(db, 'orders', orderId), cleanForFirestore(newOrder));
+      trackFirestoreWrite('orders', 1);
       changedProducts.forEach(p => {
         batch.set(doc(db, 'products', p.id), cleanForFirestore(p));
       });
+      if (changedProducts.length > 0) trackFirestoreWrite('products', changedProducts.length);
       newMovements.forEach(m => {
         batch.set(doc(db, 'inventory', m.id), cleanForFirestore(m));
       });
+      if (newMovements.length > 0) trackFirestoreWrite('inventory', newMovements.length);
       if (updatedCustomerRecord) {
         batch.set(doc(db, 'customers', (updatedCustomerRecord as Customer).id), cleanForFirestore(updatedCustomerRecord));
+        trackFirestoreWrite('customers', 1);
       }
       batch.commit().catch(err => console.error('[Firestore] createOrder batch error:', err));
     } catch (err) {
@@ -2159,15 +2238,19 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       const batch = writeBatch(db);
       if (cancelledOrder) {
         batch.set(doc(db, 'orders', orderId), cleanForFirestore(cancelledOrder));
+        trackFirestoreWrite('orders', 1);
       }
       restoredProducts.forEach(p => {
         batch.set(doc(db, 'products', p.id), cleanForFirestore(p));
       });
+      if (restoredProducts.length > 0) trackFirestoreWrite('products', restoredProducts.length);
       restoredMovements.forEach(m => {
         batch.set(doc(db, 'inventory', m.id), cleanForFirestore(m));
       });
+      if (restoredMovements.length > 0) trackFirestoreWrite('inventory', restoredMovements.length);
       if (updatedCustomerRecord) {
         batch.set(doc(db, 'customers', (updatedCustomerRecord as Customer).id), cleanForFirestore(updatedCustomerRecord));
+        trackFirestoreWrite('customers', 1);
       }
       batch.commit().catch(e => console.error('[Firestore] cancelOrder batch error:', e));
     } catch (e) {
@@ -2638,10 +2721,12 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
     if (!isQuotaPausedRef.current && changedProducts.length > 0) {
       for (let i = 0; i < changedProducts.length; i += 400) {
+        const chunk = changedProducts.slice(i, i + 400);
         const batch = writeBatch(db);
-        changedProducts.slice(i, i + 400).forEach(prod => {
+        chunk.forEach(prod => {
           batch.set(doc(db, 'products', prod.id), cleanForFirestore(prod));
         });
+        trackFirestoreWrite('products', chunk.length);
         batch.commit().catch(err => reportFirestoreError(err, OperationType.WRITE, 'products'));
       }
     }
@@ -2751,6 +2836,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         chunk.forEach(op => {
           batch.set(doc(db, op.col, op.id), op.data);
         });
+        trackFirestoreWrite('products', chunk.length);
         batch.commit().catch(e => console.warn('Firestore quick prices update batch error:', e));
       }
     } catch (e) {
@@ -2802,6 +2888,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       changedProducts.forEach(p => {
         batch.set(doc(db, 'products', p.id), cleanForFirestore(p));
       });
+      if (changedProducts.length > 0) trackFirestoreWrite('products', changedProducts.length);
       batch.commit().catch(e => console.warn('Firestore apply markup batch error:', e));
     } catch (e) {
       console.warn('Firestore apply markup error:', e);
@@ -2935,14 +3022,18 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     try {
       const batch = writeBatch(db);
       batch.set(doc(db, 'purchases', purchaseId), cleanForFirestore(newPurchase));
+      trackFirestoreWrite('purchases', 1);
       changedProducts.forEach(p => {
         batch.set(doc(db, 'products', p.id), cleanForFirestore(p));
       });
+      if (changedProducts.length > 0) trackFirestoreWrite('products', changedProducts.length);
       newMovements.forEach(m => {
         batch.set(doc(db, 'inventory', m.id), cleanForFirestore(m));
       });
+      if (newMovements.length > 0) trackFirestoreWrite('inventory', newMovements.length);
       if (updatedSup) {
         batch.set(doc(db, 'suppliers', (updatedSup as Supplier).id), cleanForFirestore(updatedSup));
+        trackFirestoreWrite('suppliers', 1);
       }
       batch.commit().catch(e => console.error('[Firestore] addPurchase batch error:', e));
     } catch (e) {
@@ -3088,6 +3179,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     };
 
     try {
+      trackFirestoreWrite('authorized_devices', 1);
       await setDoc(doc(db, 'authorized_devices', currentDevId), cleanForFirestore(pendingDevice));
       const nextDevices = [pendingDevice, ...list.filter(d => d.id !== currentDevId)];
       setStaffDevices(nextDevices);
@@ -3178,6 +3270,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       }
 
       // Approved device -> update last used timestamp & current staff info
+      trackFirestoreWrite('authorized_devices', 1);
       setDoc(doc(db, 'authorized_devices', devState.device.id), {
         ...cleanForFirestore(devState.device),
         lastUsedAt: new Date().toISOString(),
@@ -3218,6 +3311,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       status: 'active'
     };
     try {
+      trackFirestoreWrite('authorized_devices', 1);
       await setDoc(doc(db, 'authorized_devices', currentDevId), cleanForFirestore(newDevice));
       const nextDevices = [newDevice, ...staffDevices.filter(d => d.id !== currentDevId)];
       setStaffDevices(nextDevices);
@@ -3247,6 +3341,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         authorizedBy: currentUserRef.current.name || 'Alam Sher (Owner)',
         blockedAt: ''
       };
+      trackFirestoreWrite('authorized_devices', 1);
       await setDoc(doc(db, 'authorized_devices', deviceId), cleanForFirestore(updated));
       const nextDevices = list.map(d => d.id === deviceId ? updated : d);
       setStaffDevices(nextDevices);
@@ -3279,6 +3374,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         blockedAt: nowIso,
         lastUsedAt: nowIso
       };
+      trackFirestoreWrite('authorized_devices', 1);
       await setDoc(doc(db, 'authorized_devices', deviceId), cleanForFirestore(updated));
       const nextDevices = list.map(d => d.id === deviceId ? updated : d);
       setStaffDevices(nextDevices);
@@ -3303,6 +3399,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     try {
       const list = staffDevicesRef.current.length > 0 ? staffDevicesRef.current : staffDevices;
       const existing = list.find(d => d.id === deviceId);
+      trackFirestoreDelete('authorized_devices', 1);
       await deleteDoc(doc(db, 'authorized_devices', deviceId));
       const nextDevices = list.filter(d => d.id !== deviceId);
       setStaffDevices(nextDevices);
@@ -3327,6 +3424,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       const existing = list.find(d => d.id === deviceId);
       if (!existing) return false;
       const updated: AuthorizedStaffDevice = { ...existing, deviceName: clean };
+      trackFirestoreWrite('authorized_devices', 1);
       await setDoc(doc(db, 'authorized_devices', deviceId), cleanForFirestore(updated));
       const nextDevices = list.map(d => d.id === deviceId ? updated : d);
       setStaffDevices(nextDevices);
@@ -3389,6 +3487,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     };
 
     try {
+      trackFirestoreWrite('users', 1);
       await setDoc(doc(db, 'users', newStaff.id), cleanForFirestore(newStaff));
       const nextUsers = [...list, newStaff];
       setRegisteredUsers(nextUsers);
@@ -3456,6 +3555,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     };
 
     try {
+      trackFirestoreWrite('users', 1);
       await setDoc(doc(db, 'users', userId), cleanForFirestore(updatedUser));
       const nextUsers = list.map(u => u.id === userId ? updatedUser : u);
       setRegisteredUsers(nextUsers);
@@ -3481,6 +3581,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
     const updated: AppUser = { ...target, isActive: target.isActive === false ? true : false };
     try {
+      trackFirestoreWrite('users', 1);
       await setDoc(doc(db, 'users', userId), cleanForFirestore(updated));
       const nextUsers = list.map(u => u.id === userId ? updated : u);
       setRegisteredUsers(nextUsers);
@@ -3504,6 +3605,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     if (!target || target.role !== 'Staff') return false;
 
     try {
+      trackFirestoreDelete('users', 1);
       await deleteDoc(doc(db, 'users', userId));
       const nextUsers = list.filter(u => u.id !== userId);
       setRegisteredUsers(nextUsers);
@@ -3525,6 +3627,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       return false;
     }
     try {
+      trackFirestoreWrite('settings', 1);
       await setDoc(doc(db, 'settings', 'security'), {
         staffMasterKey: clean,
         updatedAt: new Date().toISOString()
@@ -3578,6 +3681,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     const nextUsers = [...list, newUser];
     setRegisteredUsers(nextUsers);
     registeredUsersRef.current = nextUsers;
+    trackFirestoreWrite('users', 1);
     setDoc(doc(db, 'users', newUser.id), cleanForFirestore(newUser)).catch(() => {});
 
     try {
@@ -3622,6 +3726,10 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             data.db.customers.forEach((c: Customer) => batch.set(doc(db, 'customers', c.id), cleanForFirestore(c)));
             data.db.orders.forEach((o: Order) => batch.set(doc(db, 'orders', o.id), cleanForFirestore(o)));
             batch.set(doc(db, 'settings', 'store_config'), cleanForFirestore(data.db.settings));
+            trackFirestoreWrite('products', data.db.products.length);
+            trackFirestoreWrite('customers', data.db.customers.length);
+            trackFirestoreWrite('orders', data.db.orders.length);
+            trackFirestoreWrite('settings', 1);
             await batch.commit();
           } catch (e) {
             console.warn('Firestore reset sync error:', e);
@@ -3654,6 +3762,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         logEvent: true,
         toastMessage: 'All old sales & orders cleared! Fresh original tracking started.'
       });
+      trackFirestoreWrite('settings', 1);
       await setDoc(
         doc(db, 'settings', 'data_migrations'),
         {
@@ -3709,10 +3818,22 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       // Batch import into Firestore
       try {
         const batch = writeBatch(db);
-        if (parsed.products) parsed.products.forEach((p: Product) => batch.set(doc(db, 'products', p.id), cleanForFirestore(p)));
-        if (parsed.customers) parsed.customers.forEach((c: Customer) => batch.set(doc(db, 'customers', c.id), cleanForFirestore(c)));
-        if (parsed.orders) parsed.orders.forEach((o: Order) => batch.set(doc(db, 'orders', o.id), cleanForFirestore(o)));
-        if (parsed.settings) batch.set(doc(db, 'settings', 'store_config'), cleanForFirestore(parsed.settings));
+        if (parsed.products) {
+          parsed.products.forEach((p: Product) => batch.set(doc(db, 'products', p.id), cleanForFirestore(p)));
+          trackFirestoreWrite('products', parsed.products.length);
+        }
+        if (parsed.customers) {
+          parsed.customers.forEach((c: Customer) => batch.set(doc(db, 'customers', c.id), cleanForFirestore(c)));
+          trackFirestoreWrite('customers', parsed.customers.length);
+        }
+        if (parsed.orders) {
+          parsed.orders.forEach((o: Order) => batch.set(doc(db, 'orders', o.id), cleanForFirestore(o)));
+          trackFirestoreWrite('orders', parsed.orders.length);
+        }
+        if (parsed.settings) {
+          batch.set(doc(db, 'settings', 'store_config'), cleanForFirestore(parsed.settings));
+          trackFirestoreWrite('settings', 1);
+        }
         await batch.commit();
       } catch (err) {
         console.warn('Firestore backup restore error:', err);
@@ -3890,6 +4011,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       setSelectedOrderForInvoice,
       isLoading,
       isFirestoreConnected,
+      isQuotaPaused,
       firestoreQuotaError,
       dismissFirestoreQuotaError,
       toasts,

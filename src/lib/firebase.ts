@@ -46,6 +46,7 @@ export const auth = getAuth(app);
 export { app };
 
 export const FIRESTORE_QUOTA_UPGRADE_URL = `https://console.firebase.google.com/project/${firebaseConfig.projectId}/firestore/databases/${firebaseConfig.firestoreDatabaseId || '(default)'}/data?openUpgradeDialog=true`;
+export const FIRESTORE_USAGE_CONSOLE_URL = `https://console.firebase.google.com/project/${firebaseConfig.projectId}/firestore/databases/${firebaseConfig.firestoreDatabaseId || '(default)'}/usage`;
 
 export enum OperationType {
   CREATE = 'create',

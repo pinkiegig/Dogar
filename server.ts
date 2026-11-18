@@ -13,12 +13,132 @@ const PORT = process.env.PORT || 3000;
 const DATA_DIR = path.join(__dirname, 'data');
 const DB_FILE = path.join(DATA_DIR, 'freshqoot_database.json');
 const SEED_FILE = path.join(DATA_DIR, 'default_seed.json');
+const FIRESTORE_USAGE_FILE = path.join(DATA_DIR, 'firestore_usage.json');
+
+const FIRESTORE_FREE_TIER_LIMITS = {
+  readsPerDay: 50_000,
+  writesPerDay: 20_000,
+  deletesPerDay: 20_000,
+  storageBytesLimit: 1024 * 1024 * 1024
+};
 
 app.use(express.json({ limit: '20mb' }));
 
 // Ensure persistent storage directory and file exist
 if (!fs.existsSync(DATA_DIR)) {
   fs.mkdirSync(DATA_DIR, { recursive: true });
+}
+
+function getQuotaDayKey(date: Date = new Date()): string {
+  try {
+    const parts = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'America/Los_Angeles',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit'
+    }).formatToParts(date);
+    const y = parts.find((p) => p.type === 'year')?.value || '2026';
+    const m = parts.find((p) => p.type === 'month')?.value || '01';
+    const d = parts.find((p) => p.type === 'day')?.value || '01';
+    return `${y}-${m}-${d}`;
+  } catch {
+    return date.toISOString().slice(0, 10);
+  }
+}
+
+interface DeviceUsageRecord {
+  deviceId: string;
+  deviceLabel?: string;
+  reads: number;
+  writes: number;
+  deletes: number;
+  cacheHits: number;
+  quotaExceededAt: string | null;
+  lastUpdatedAt: string;
+  byCollection: Record<string, { reads: number; writes: number; deletes: number }>;
+}
+
+interface UsageStore {
+  days: Record<string, { devices: Record<string, DeviceUsageRecord> }>;
+}
+
+function loadUsageStore(): UsageStore {
+  try {
+    if (fs.existsSync(FIRESTORE_USAGE_FILE)) {
+      const raw = fs.readFileSync(FIRESTORE_USAGE_FILE, 'utf-8');
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed.days === 'object' && parsed.days !== null) {
+        return parsed as UsageStore;
+      }
+    }
+  } catch (err) {
+    console.warn('Could not read firestore_usage.json, initializing fresh:', err);
+  }
+  return { days: {} };
+}
+
+function saveUsageStore(store: UsageStore) {
+  try {
+    // Keep only the most recent 10 days so the file stays tiny
+    const dayKeys = Object.keys(store.days).sort();
+    if (dayKeys.length > 10) {
+      dayKeys.slice(0, dayKeys.length - 10).forEach((oldKey) => {
+        delete store.days[oldKey];
+      });
+    }
+    fs.writeFileSync(FIRESTORE_USAGE_FILE, JSON.stringify(store, null, 2), 'utf-8');
+  } catch (err) {
+    console.warn('Failed writing firestore_usage.json:', err);
+  }
+}
+
+function aggregateDayUsage(store: UsageStore, dayKey: string) {
+  const dayBucket = store.days[dayKey] || { devices: {} };
+  const devicesList = Object.values(dayBucket.devices || {});
+  const byCollection: Record<string, { reads: number; writes: number; deletes: number }> = {};
+
+  let reads = 0;
+  let writes = 0;
+  let deletes = 0;
+  let cacheHits = 0;
+  let quotaExceededAt: string | null = null;
+  let lastUpdatedAt = new Date().toISOString();
+
+  for (const dev of devicesList) {
+    reads += Number(dev.reads) || 0;
+    writes += Number(dev.writes) || 0;
+    deletes += Number(dev.deletes) || 0;
+    cacheHits += Number(dev.cacheHits) || 0;
+    if (dev.quotaExceededAt && (!quotaExceededAt || dev.quotaExceededAt < quotaExceededAt)) {
+      quotaExceededAt = dev.quotaExceededAt;
+    }
+    if (dev.lastUpdatedAt && dev.lastUpdatedAt > lastUpdatedAt) {
+      lastUpdatedAt = dev.lastUpdatedAt;
+    }
+    const devCols = dev.byCollection || {};
+    for (const [col, stats] of Object.entries(devCols)) {
+      if (!byCollection[col]) {
+        byCollection[col] = { reads: 0, writes: 0, deletes: 0 };
+      }
+      byCollection[col].reads += Number(stats?.reads) || 0;
+      byCollection[col].writes += Number(stats?.writes) || 0;
+      byCollection[col].deletes += Number(stats?.deletes) || 0;
+    }
+  }
+
+  return {
+    dayKey,
+    reads,
+    writes,
+    deletes,
+    cacheHits,
+    quotaExceededAt,
+    activeDevicesCount: devicesList.length,
+    byCollection,
+    limits: FIRESTORE_FREE_TIER_LIMITS,
+    lastUpdatedAt,
+    fetchedAt: new Date().toISOString()
+  };
 }
 
 function getInitialDatabase() {
@@ -86,6 +206,90 @@ function saveDatabase(dbData: Record<string, any>) {
 // REST API Endpoints
 app.get('/api/health', (req, res) => {
   res.json({ status: 'ok', time: new Date().toISOString() });
+});
+
+// Firestore Usage Telemetry Endpoints (0 Firestore quota consumed)
+app.get('/api/firestore/usage', (req, res) => {
+  const dayKey =
+    typeof req.query.dayKey === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(req.query.dayKey)
+      ? req.query.dayKey
+      : getQuotaDayKey();
+  const store = loadUsageStore();
+  res.json(aggregateDayUsage(store, dayKey));
+});
+
+app.post('/api/firestore/usage/report', (req, res) => {
+  try {
+    const body = req.body || {};
+    const dayKey =
+      typeof body.dayKey === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.dayKey)
+        ? body.dayKey
+        : getQuotaDayKey();
+    const deviceId =
+      typeof body.deviceId === 'string' && body.deviceId.trim()
+        ? body.deviceId.trim().slice(0, 80)
+        : 'default-client';
+
+    const store = loadUsageStore();
+    if (!store.days[dayKey]) {
+      store.days[dayKey] = { devices: {} };
+    }
+
+    const prev = store.days[dayKey].devices[deviceId];
+    const incomingCols = body.byCollection && typeof body.byCollection === 'object' ? body.byCollection : {};
+    const mergedCols: Record<string, { reads: number; writes: number; deletes: number }> = {
+      ...(prev?.byCollection || {})
+    };
+    for (const [col, stats] of Object.entries(incomingCols)) {
+      const s = stats as { reads?: number; writes?: number; deletes?: number };
+      const existingCol = mergedCols[col] || { reads: 0, writes: 0, deletes: 0 };
+      mergedCols[col] = {
+        reads: Math.max(existingCol.reads, Number(s?.reads) || 0),
+        writes: Math.max(existingCol.writes, Number(s?.writes) || 0),
+        deletes: Math.max(existingCol.deletes, Number(s?.deletes) || 0)
+      };
+    }
+
+    store.days[dayKey].devices[deviceId] = {
+      deviceId,
+      deviceLabel: typeof body.deviceLabel === 'string' ? body.deviceLabel.slice(0, 80) : prev?.deviceLabel,
+      reads: Math.max(prev?.reads || 0, Number(body.reads) || 0),
+      writes: Math.max(prev?.writes || 0, Number(body.writes) || 0),
+      deletes: Math.max(prev?.deletes || 0, Number(body.deletes) || 0),
+      cacheHits: Math.max(prev?.cacheHits || 0, Number(body.cacheHits) || 0),
+      quotaExceededAt: body.quotaExceededAt || prev?.quotaExceededAt || null,
+      lastUpdatedAt: new Date().toISOString(),
+      byCollection: mergedCols
+    };
+
+    saveUsageStore(store);
+    res.json({ success: true, usage: aggregateDayUsage(store, dayKey) });
+  } catch (err) {
+    res.status(400).json({ error: 'Invalid usage report payload' });
+  }
+});
+
+app.post('/api/firestore/usage/reset', (req, res) => {
+  try {
+    const body = req.body || {};
+    const dayKey =
+      typeof body.dayKey === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.dayKey)
+        ? body.dayKey
+        : getQuotaDayKey();
+    const deviceId = typeof body.deviceId === 'string' && body.deviceId.trim() ? body.deviceId.trim() : null;
+    const store = loadUsageStore();
+    if (store.days[dayKey]) {
+      if (deviceId) {
+        delete store.days[dayKey].devices[deviceId];
+      } else {
+        delete store.days[dayKey];
+      }
+      saveUsageStore(store);
+    }
+    res.json({ success: true, usage: aggregateDayUsage(store, dayKey) });
+  } catch {
+    res.status(500).json({ error: 'Failed to reset usage telemetry' });
+  }
 });
 
 // Full DB State

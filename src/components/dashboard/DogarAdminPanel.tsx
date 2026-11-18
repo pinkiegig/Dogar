@@ -24,11 +24,7 @@ import {
   Check,
   BarChart3,
   SlidersHorizontal,
-  Activity,
   Search,
-  LogIn,
-  PackageCheck,
-  Tag,
   LayoutDashboard,
   ArrowRight,
   RotateCcw,
@@ -45,6 +41,8 @@ import {
 } from 'lucide-react';
 import {
   ResponsiveContainer,
+  LineChart,
+  Line,
   AreaChart,
   Area,
   BarChart,
@@ -56,7 +54,7 @@ import {
   ReferenceLine
 } from 'recharts';
 import { useStore } from '../../context/StoreContext';
-import { ActivityLogCategory, ActivityLogEntry, OrderStatus, StaffWorkModule } from '../../types';
+import { OrderStatus, StaffWorkModule } from '../../types';
 import { ExpenseModuleView } from './ExpenseModuleView';
 import { DailyRateListModal } from '../products/DailyRateListModal';
 import { RegularCustomersView } from '../customers/RegularCustomersView';
@@ -142,17 +140,14 @@ export const DogarAdminPanel: React.FC = () => {
     toggleStaffAccountStatus,
     deleteStaffAccount,
     isCurrentDeviceAuthorized,
-    activityLogs,
     activeDemandItems,
     resetSalesData,
     showToast
   } = useStore();
 
-  const [adminView, setAdminView] = useState<'overview' | 'analytics' | 'pricing' | 'demand' | 'expenses' | 'activity' | 'customers' | 'udhaar' | 'riders'>('overview');
+  const [adminView, setAdminView] = useState<'overview' | 'analytics' | 'pricing' | 'demand' | 'expenses' | 'customers' | 'udhaar' | 'riders'>('overview');
   const [autoOpenExpenseModal, setAutoOpenExpenseModal] = useState(false);
-  const [logFilter, setLogFilter] = useState<'all' | 'auth' | 'order' | 'price' | 'expense' | 'security'>('all');
-  const [logSearch, setLogSearch] = useState('');
-  const [chartViewType, setChartViewType] = useState<'area' | 'bar'>('area');
+  const [chartViewType, setChartViewType] = useState<'line' | 'area' | 'bar'>('line');
   const [isDeviceModalOpen, setIsDeviceModalOpen] = useState(false);
   const [isStaffModalOpen, setIsStaffModalOpen] = useState(false);
   const [isResetSalesModalOpen, setIsResetSalesModalOpen] = useState(false);
@@ -443,6 +438,7 @@ export const DogarAdminPanel: React.FC = () => {
   const sevenDayExpenses = last7DaysData.reduce((sum, d) => sum + d.expenses, 0);
   const sevenDayProfit = last7DaysData.reduce((sum, d) => sum + d.profit, 0);
   const sevenDayOrders = last7DaysData.reduce((sum, d) => sum + d.count, 0);
+  const sevenDayAvgRevenue = Math.round(sevenDaySales / 7);
   const sevenDayMargin = sevenDaySales > 0 ? Math.round((sevenDayProfit / sevenDaySales) * 100) : 0;
 
   const formatYAxisTick = (val: number) => {
@@ -480,7 +476,7 @@ export const DogarAdminPanel: React.FC = () => {
           <div className="flex items-center justify-between gap-4">
             <span className="inline-flex items-center gap-1.5 text-slate-400">
               <span className="w-2 h-2 rounded-full bg-[#22C55E]" />
-              Total Sales
+              Daily Revenue
             </span>
             <span className="font-bold text-[#16A34A] dark:text-[#22C55E]">
               Rs. {point.revenue.toLocaleString()}
@@ -577,7 +573,7 @@ export const DogarAdminPanel: React.FC = () => {
 
   const formatPKR = (num: number) => `Rs. ${num.toLocaleString('en-PK')}`;
 
-  const activeAdminView: 'overview' | 'analytics' | 'pricing' | 'demand' | 'expenses' | 'activity' | 'customers' | 'udhaar' | 'riders' =
+  const activeAdminView: 'overview' | 'analytics' | 'pricing' | 'demand' | 'expenses' | 'customers' | 'udhaar' | 'riders' =
     adminView === 'analytics' && isOwner && !isStaff
       ? 'analytics'
       : adminView === 'pricing' && isOwner && !isStaff
@@ -588,13 +584,11 @@ export const DogarAdminPanel: React.FC = () => {
             ? 'riders'
             : adminView === 'demand' && canAccessDemandList
               ? 'demand'
-              : adminView === 'activity' && isOwner && !isStaff
-                ? 'activity'
-                : adminView === 'expenses' && canViewExpenses
-                  ? 'expenses'
-                  : adminView === 'customers' && canViewOrdersBilling && !isSalesSummaryOnly
-                    ? 'customers'
-                    : 'overview';
+              : adminView === 'expenses' && canViewExpenses
+                ? 'expenses'
+                : adminView === 'customers' && canViewOrdersBilling && !isSalesSummaryOnly
+                  ? 'customers'
+                  : 'overview';
 
   // Filtered Orders & CSV Export for Recent Orders & Bills
   const filteredOrders = orders.filter(order => {
@@ -699,86 +693,6 @@ export const DogarAdminPanel: React.FC = () => {
     document.body.removeChild(link);
     URL.revokeObjectURL(url);
     showToast(`Exported ${filteredOrders.length} orders report!`);
-  };
-
-  const authLogsCount = activityLogs.filter(l => l.category === 'auth').length;
-  const orderLogsCount = activityLogs.filter(l => l.category === 'order').length;
-  const priceLogsCount = activityLogs.filter(l => l.category === 'price').length;
-  const expenseLogsCount = activityLogs.filter(l => l.category === 'expense').length;
-  const securityLogsCount = activityLogs.filter(l => l.category === 'device' || l.category === 'staff').length;
-
-  const filteredActivityLogs = activityLogs.filter(log => {
-    const matchesCategory =
-      logFilter === 'all'
-        ? true
-        : logFilter === 'security'
-          ? log.category === 'device' || log.category === 'staff'
-          : log.category === logFilter;
-    if (!matchesCategory) return false;
-
-    const q = logSearch.trim().toLowerCase();
-    if (!q) return true;
-
-    return (
-      log.action.toLowerCase().includes(q) ||
-      log.details.toLowerCase().includes(q) ||
-      log.actorName.toLowerCase().includes(q) ||
-      (log.actorPhone || '').toLowerCase().includes(q) ||
-      (log.targetId || '').toLowerCase().includes(q) ||
-      (log.targetLabel || '').toLowerCase().includes(q) ||
-      (log.deviceName || '').toLowerCase().includes(q)
-    );
-  });
-
-  const formatRelativeTime = (iso: string) => {
-    const diffSec = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 1000));
-    if (diffSec < 60) return 'Just now';
-    if (diffSec < 3600) return `${Math.floor(diffSec / 60)}m ago`;
-    if (diffSec < 86400) return `${Math.floor(diffSec / 3600)}h ago`;
-    return `${Math.floor(diffSec / 86400)}d ago`;
-  };
-
-  const getLogVisualMeta = (log: ActivityLogEntry) => {
-    const isWarning = /blocked|failed|denied|cancelled|deleted|disabled/i.test(log.action);
-    const map: Record<ActivityLogCategory, { label: string; bg: string; text: string; border: string }> = {
-      auth: {
-        label: 'Staff Login / Auth',
-        bg: isWarning ? 'bg-red-500/15' : 'bg-emerald-500/15',
-        text: isWarning ? 'text-red-400' : 'text-emerald-400',
-        border: isWarning ? 'border-red-500/30' : 'border-emerald-500/30'
-      },
-      order: {
-        label: 'Order Processing',
-        bg: isWarning ? 'bg-red-500/15' : 'bg-blue-500/15',
-        text: isWarning ? 'text-red-400' : 'text-blue-400',
-        border: isWarning ? 'border-red-500/30' : 'border-blue-500/30'
-      },
-      price: {
-        label: 'Price / Catalogue',
-        bg: isWarning ? 'bg-red-500/15' : 'bg-amber-500/15',
-        text: isWarning ? 'text-red-400' : 'text-amber-400',
-        border: isWarning ? 'border-red-500/30' : 'border-amber-500/30'
-      },
-      expense: {
-        label: 'Business Expense',
-        bg: isWarning ? 'bg-red-500/15' : 'bg-rose-500/15',
-        text: isWarning ? 'text-red-400' : 'text-rose-400',
-        border: isWarning ? 'border-red-500/30' : 'border-rose-500/30'
-      },
-      device: {
-        label: 'Device Security',
-        bg: isWarning ? 'bg-red-500/15' : 'bg-cyan-500/15',
-        text: isWarning ? 'text-red-400' : 'text-cyan-400',
-        border: isWarning ? 'border-red-500/30' : 'border-cyan-500/30'
-      },
-      staff: {
-        label: 'Staff Permissions',
-        bg: isWarning ? 'bg-red-500/15' : 'bg-purple-500/15',
-        text: isWarning ? 'text-red-400' : 'text-purple-400',
-        border: isWarning ? 'border-red-500/30' : 'border-purple-500/30'
-      }
-    };
-    return { ...map[log.category], isWarning };
   };
 
   const handleToggleStaffModule = (mod: StaffWorkModule) => {
@@ -1103,23 +1017,6 @@ export const DogarAdminPanel: React.FC = () => {
                   <span className="truncate tabular-nums">Customers ({customers.length})</span>
                 </button>
               )}
-
-              {isOwner && !isStaff && (
-                <button
-                  onClick={() => setAdminView('activity')}
-                  className={`inline-flex items-center justify-center gap-1.5 px-3 min-h-[38px] rounded-xl font-bold text-xs transition-all cursor-pointer whitespace-nowrap min-w-0 ${
-                    activeAdminView === 'activity'
-                      ? 'bg-[#22C55E] text-[#051209] font-black shadow-xs'
-                      : darkMode
-                        ? 'text-slate-300 hover:bg-[#15221A] hover:text-white'
-                        : 'text-slate-600 hover:bg-white hover:text-slate-900'
-                  }`}
-                  title="Track staff logins, order processing, and price changes in real time"
-                >
-                  <Activity size={14} className={activeAdminView === 'activity' ? 'shrink-0' : 'text-teal-400 shrink-0'} />
-                  <span className="truncate tabular-nums">Activity ({activityLogs.length})</span>
-                </button>
-              )}
             </div>
 
             {/* Secondary Admin Access Modals (Devices & Staff) */}
@@ -1183,219 +1080,7 @@ export const DogarAdminPanel: React.FC = () => {
         </div>
       )}
 
-      {/* ADMIN REAL-TIME ACTIVITY LOG VIEW */}
-      {isOwner && activeAdminView === 'activity' ? (
-        <div className="space-y-4 sm:space-y-5 min-w-0 max-w-full overflow-x-hidden">
-          {/* Summary Metric Cards */}
-          <div className="grid grid-cols-1 min-[360px]:grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-4">
-            <div className="max-w-full overflow-x-hidden min-w-0 p-3.5 sm:p-5 rounded-2xl sm:rounded-3xl border bg-[#121B15] border-[#223328] flex items-center justify-between gap-2">
-              <div className="min-w-0">
-                <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Total Events</div>
-                <div className="text-xl sm:text-2xl font-black text-white tabular-nums mt-0.5">{activityLogs.length}</div>
-              </div>
-              <div className="w-9 h-9 rounded-xl bg-white/10 text-white flex items-center justify-center shrink-0">
-                <Activity size={18} />
-              </div>
-            </div>
-
-            <div className="max-w-full overflow-x-hidden min-w-0 p-3.5 sm:p-5 rounded-2xl sm:rounded-3xl border bg-[#121B15] border-[#223328] flex items-center justify-between gap-2">
-              <div className="min-w-0">
-                <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Staff Logins</div>
-                <div className="text-xl sm:text-2xl font-black text-emerald-400 tabular-nums mt-0.5">{authLogsCount}</div>
-              </div>
-              <div className="w-9 h-9 rounded-xl bg-emerald-500/15 text-emerald-400 flex items-center justify-center shrink-0">
-                <LogIn size={18} />
-              </div>
-            </div>
-
-            <div className="max-w-full overflow-x-hidden min-w-0 p-3.5 sm:p-5 rounded-2xl sm:rounded-3xl border bg-[#121B15] border-[#223328] flex items-center justify-between gap-2">
-              <div className="min-w-0">
-                <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Order Processing</div>
-                <div className="text-xl sm:text-2xl font-black text-white tabular-nums mt-0.5">{orderLogsCount}</div>
-              </div>
-              <div className="w-9 h-9 rounded-xl bg-emerald-500/15 text-[#22C55E] flex items-center justify-center shrink-0">
-                <PackageCheck size={18} />
-              </div>
-            </div>
-
-            <div className="max-w-full overflow-x-hidden min-w-0 p-3.5 sm:p-5 rounded-2xl sm:rounded-3xl border bg-[#121B15] border-[#223328] flex items-center justify-between gap-2">
-              <div className="min-w-0">
-                <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Price Changes</div>
-                <div className="text-xl sm:text-2xl font-black text-amber-400 tabular-nums mt-0.5">{priceLogsCount}</div>
-              </div>
-              <div className="w-9 h-9 rounded-xl bg-amber-500/15 text-amber-400 flex items-center justify-center shrink-0">
-                <Tag size={18} />
-              </div>
-            </div>
-          </div>
-
-          {/* Filter & Real-Time Feed Container */}
-          <div className="max-w-full overflow-x-hidden min-w-0 rounded-2xl sm:rounded-3xl p-4 sm:p-6 border bg-[#121B15] border-[#223328] space-y-4">
-            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-              <div>
-                <div className="flex items-center gap-2 flex-wrap">
-                  <Activity size={16} className="text-[#22C55E] shrink-0" />
-                  <h3 className="text-sm sm:text-base font-black text-white">
-                    Real-Time Activity Log
-                  </h3>
-                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-400 border border-emerald-500/25">
-                    Live Sync
-                  </span>
-                </div>
-                <p className="text-[11px] sm:text-xs text-slate-400 mt-0.5">
-                  Tracks staff &amp; admin logins, order creation/status/payments, daily price updates, and device security events.
-                </p>
-              </div>
-
-              {/* Search Input */}
-              <div className="relative w-full lg:w-72">
-                <Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
-                <input
-                  type="text"
-                  value={logSearch}
-                  onChange={(e) => setLogSearch(e.target.value)}
-                  placeholder="Search user, item, order ID..."
-                  className="w-full pl-9 pr-9 py-2 min-h-[42px] rounded-xl border border-[#223828] bg-[#0E1611] text-white text-base sm:text-xs placeholder:text-slate-500 focus:outline-none focus:border-[#22C55E]"
-                />
-                {logSearch && (
-                  <button
-                    onClick={() => setLogSearch('')}
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 w-7 h-7 flex items-center justify-center rounded-full text-slate-400 hover:text-white cursor-pointer"
-                    title="Clear search"
-                  >
-                    <X size={14} />
-                  </button>
-                )}
-              </div>
-            </div>
-
-            {/* Category Filter Chips (Touch Scrollable Row on Mobile) */}
-            <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none pb-2 border-b border-white/10">
-              {[
-                { id: 'all', label: `All Activity (${activityLogs.length})` },
-                { id: 'auth', label: `Staff Logins (${authLogsCount})` },
-                { id: 'order', label: `Order Processing (${orderLogsCount})` },
-                { id: 'price', label: `Price Changes (${priceLogsCount})` },
-                { id: 'expense', label: `Expenses (${expenseLogsCount})` },
-                { id: 'security', label: `Devices & Staff (${securityLogsCount})` }
-              ].map(tab => (
-                <button
-                  key={tab.id}
-                  onClick={() => setLogFilter(tab.id as typeof logFilter)}
-                  className={`px-3.5 min-h-[38px] rounded-xl text-xs font-bold transition-all cursor-pointer border whitespace-nowrap shrink-0 ${
-                    logFilter === tab.id
-                      ? 'bg-[#22C55E] text-slate-950 border-[#22C55E] font-black'
-                      : 'bg-[#152319] text-slate-300 border-[#223828] hover:border-white/20'
-                  }`}
-                >
-                  {tab.label}
-                </button>
-              ))}
-            </div>
-
-            {/* Activity Feed List */}
-            {filteredActivityLogs.length === 0 ? (
-              <div className="py-12 px-4 rounded-2xl border border-[#1D2B20] bg-[#0E1611] text-center space-y-1.5">
-                <Activity size={28} className="mx-auto text-slate-500" />
-                <div className="text-xs sm:text-sm font-bold text-slate-300">
-                  {activityLogs.length === 0 ? 'No Activity Recorded Yet' : 'No Matching Events Found'}
-                </div>
-                <p className="text-[11px] text-slate-500 max-w-md mx-auto">
-                  {activityLogs.length === 0
-                    ? 'Staff logins, order updates, and rate changes will appear here automatically in real time.'
-                    : 'Try clearing your search box or selecting a different category filter.'}
-                </p>
-              </div>
-            ) : (
-              <div className="space-y-2.5 max-h-[620px] overflow-y-auto pr-1">
-                {filteredActivityLogs.map(log => {
-                  const meta = getLogVisualMeta(log);
-                  const renderIcon = () => {
-                    if (log.category === 'auth') return meta.isWarning ? <ShieldAlert size={16} /> : <LogIn size={16} />;
-                    if (log.category === 'order') return <PackageCheck size={16} />;
-                    if (log.category === 'price') return <Tag size={16} />;
-                    if (log.category === 'expense') return <Wallet size={16} />;
-                    return <ShieldCheck size={16} />;
-                  };
-
-                  return (
-                    <div
-                      key={log.id}
-                      className="max-w-full overflow-x-hidden p-3.5 rounded-2xl border border-[#1F3325] bg-[#0F1913] hover:border-[#2C4734] transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-                    >
-                      <div className="flex items-start gap-3 min-w-0 flex-1">
-                        <div className={`w-9 h-9 rounded-xl border flex items-center justify-center shrink-0 mt-0.5 ${meta.bg} ${meta.text} ${meta.border}`}>
-                          {renderIcon()}
-                        </div>
-
-                        <div className="min-w-0 flex-1 space-y-1">
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <span className={`text-[10px] px-2 py-0.5 rounded-md font-black uppercase border ${meta.bg} ${meta.text} ${meta.border}`}>
-                              {meta.label}
-                            </span>
-                            <span className="text-xs sm:text-sm font-black text-white">
-                              {log.action}
-                            </span>
-                            {log.targetId && (
-                              <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-white/5 text-slate-300 border border-white/10">
-                                {log.targetId}
-                              </span>
-                            )}
-                          </div>
-
-                          <p className="text-xs text-slate-300 leading-relaxed break-words">
-                            {log.details}
-                          </p>
-
-                          {(log.previousValue || log.newValue) && (
-                            <div className="inline-flex flex-wrap max-w-full items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#152319] border border-[#223828] text-[11px] font-bold">
-                              {log.previousValue && (
-                                <span className="text-slate-400 line-through break-all">{log.previousValue}</span>
-                              )}
-                              {log.previousValue && log.newValue && (
-                                <ArrowRight size={12} className="text-[#22C55E] shrink-0" />
-                              )}
-                              {log.newValue && (
-                                <span className="text-[#22C55E] break-all">{log.newValue}</span>
-                              )}
-                            </div>
-                          )}
-
-                          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] text-slate-400 pt-0.5">
-                            <span>
-                              Actor: <strong className="text-slate-200">{log.actorName}</strong> ({log.actorRole})
-                            </span>
-                            {log.deviceName && (
-                              <span className="truncate max-w-[220px]">
-                                Device: <strong className="text-slate-300">{log.deviceName}</strong>
-                              </span>
-                            )}
-                          </div>
-                        </div>
-                      </div>
-
-                      <div className="flex sm:flex-col items-center sm:items-end justify-between sm:justify-center gap-1 shrink-0 pt-2 sm:pt-0 border-t sm:border-t-0 border-white/5 text-right">
-                        <span className="text-[11px] font-bold text-[#22C55E]">
-                          {formatRelativeTime(log.timestamp)}
-                        </span>
-                        <span className="text-[10px] font-mono text-slate-400 whitespace-nowrap">
-                          {new Date(log.timestamp).toLocaleString('en-PK', {
-                            day: 'numeric',
-                            month: 'short',
-                            hour: '2-digit',
-                            minute: '2-digit',
-                            second: '2-digit'
-                          })}
-                        </span>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-        </div>
-      ) : activeAdminView === 'udhaar' && isOwner && !isStaff ? (
+      {activeAdminView === 'udhaar' && isOwner && !isStaff ? (
         <AdminUdhaarRecoveryView onBackToOverview={() => setAdminView('overview')} />
       ) : activeAdminView === 'riders' && isOwner && !isStaff ? (
         <AdminRiderDispatchView onBackToOverview={() => setAdminView('overview')} />
@@ -1844,7 +1529,7 @@ export const DogarAdminPanel: React.FC = () => {
       {/* INTERACTIVE SALES CHARTS (Shown to Admin OR Staff Granted 'sales_charts') */}
       {canViewSalesCharts && (
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 min-w-0">
-          {/* Chart 1: 7-Day Total Sales vs. Net Profit Trend (Recharts) */}
+          {/* Chart 1: 7-Day Daily Revenue Trend (Recharts Line / Area / Bar) */}
           <div className={`
             lg:col-span-2 max-w-full overflow-x-hidden rounded-2xl sm:rounded-3xl p-3.5 sm:p-5 lg:p-6 border transition-all space-y-3.5 sm:space-y-4 min-w-0 overflow-hidden
             ${darkMode ? 'bg-[#121B15] border-[#223328]' : 'bg-white border-slate-200 shadow-xs'}
@@ -1852,13 +1537,13 @@ export const DogarAdminPanel: React.FC = () => {
             <div className="flex items-start justify-between gap-2.5 flex-wrap">
               <div className="min-w-0">
                 <div className="flex items-center gap-2">
-                  <BarChart3 size={18} className="text-[#22C55E] shrink-0" />
+                  <TrendingUp size={18} className="text-[#22C55E] shrink-0" />
                   <h3 className="text-sm sm:text-base font-bold truncate">
-                    {canViewProfitReports ? '7-Day Total Sales vs. Net Profit' : '7-Day Total Sales Trend'}
+                    {canViewProfitReports ? '7-Day Daily Revenue vs. Net Profit' : '7-Day Daily Revenue Trend'}
                   </h3>
                 </div>
                 <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                  Daily {canViewProfitReports ? 'gross sales compared against net profit (after expenses)' : 'sales revenue & order count'} over the last 7 days.
+                  Daily {canViewProfitReports ? 'revenue trajectory compared against net profit (after expenses)' : 'revenue & order trend'} over the last 7 days.
                 </p>
               </div>
 
@@ -1866,6 +1551,17 @@ export const DogarAdminPanel: React.FC = () => {
               <div className={`inline-flex items-center p-0.5 rounded-xl border text-[11px] font-bold shrink-0 ${
                 darkMode ? 'bg-[#0B120E] border-[#223328]' : 'bg-slate-100 border-slate-200'
               }`}>
+                <button
+                  type="button"
+                  onClick={() => setChartViewType('line')}
+                  className={`px-3 py-1.5 rounded-lg transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+                    chartViewType === 'line'
+                      ? 'bg-[#22C55E] text-[#051209] font-black shadow-xs'
+                      : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                  }`}
+                >
+                  Line
+                </button>
                 <button
                   type="button"
                   onClick={() => setChartViewType('area')}
@@ -1897,7 +1593,11 @@ export const DogarAdminPanel: React.FC = () => {
             }`}>
               <div className="flex flex-wrap items-center gap-x-2 gap-y-1 min-w-0">
                 <span className="font-bold text-[#16A34A] dark:text-[#22C55E]">
-                  7D Sales: Rs. {sevenDaySales.toLocaleString()}
+                  7D Revenue: Rs. {sevenDaySales.toLocaleString()}
+                </span>
+                <span className="text-slate-500">·</span>
+                <span className="text-slate-500 dark:text-slate-400 font-semibold">
+                  Avg/Day: Rs. {sevenDayAvgRevenue.toLocaleString()}
                 </span>
                 {canViewProfitReports && (
                   <>
@@ -1923,12 +1623,12 @@ export const DogarAdminPanel: React.FC = () => {
 
               <div className="flex items-center gap-3 text-[11px] font-bold shrink-0">
                 <span className="inline-flex items-center gap-1.5 text-[#16A34A] dark:text-[#22C55E]">
-                  <span className="w-2.5 h-2.5 rounded-sm bg-[#22C55E]" />
-                  Total Sales
+                  <span className={chartViewType === 'line' ? 'w-3 h-0.5 rounded-full bg-[#22C55E]' : 'w-2.5 h-2.5 rounded-sm bg-[#22C55E]'} />
+                  Daily Revenue
                 </span>
                 {canViewProfitReports && (
                   <span className="inline-flex items-center gap-1.5 text-amber-600 dark:text-amber-400">
-                    <span className="w-2.5 h-2.5 rounded-sm bg-amber-400" />
+                    <span className={chartViewType === 'line' ? 'w-3 h-0.5 rounded-full border-t-2 border-dashed border-amber-400' : 'w-2.5 h-2.5 rounded-sm bg-amber-400'} />
                     Net Profit
                   </span>
                 )}
@@ -1943,7 +1643,63 @@ export const DogarAdminPanel: React.FC = () => {
 
             <div className="w-full min-w-0 h-[210px] sm:h-[260px] overflow-hidden">
               <ResponsiveContainer width="100%" height="100%" minWidth={0}>
-                {chartViewType === 'area' ? (
+                {chartViewType === 'line' ? (
+                  <LineChart data={last7DaysData} margin={{ top: 10, right: 10, left: -4, bottom: 0 }}>
+                    <CartesianGrid
+                      strokeDasharray="3 3"
+                      vertical={false}
+                      stroke={darkMode ? 'rgba(255,255,255,0.08)' : 'rgba(15,23,42,0.08)'}
+                    />
+                    <ReferenceLine y={0} stroke={darkMode ? 'rgba(255,255,255,0.2)' : 'rgba(15,23,42,0.2)'} />
+                    <XAxis
+                      dataKey="shortDay"
+                      interval={0}
+                      padding={{ left: 10, right: 10 }}
+                      tickLine={false}
+                      axisLine={false}
+                      tick={{ fill: darkMode ? '#94A3B8' : '#64748B', fontSize: 10 }}
+                      dy={6}
+                    />
+                    <YAxis
+                      tickLine={false}
+                      axisLine={false}
+                      tickFormatter={formatYAxisTick}
+                      domain={[
+                        (dataMin: number) => Math.min(0, Math.floor(dataMin * 1.15)),
+                        (dataMax: number) => Math.max(1000, Math.ceil(dataMax * 1.15))
+                      ]}
+                      tick={{ fill: darkMode ? '#94A3B8' : '#64748B', fontSize: 10 }}
+                      width={38}
+                    />
+                    <Tooltip
+                      content={renderSalesTooltip}
+                      allowEscapeViewBox={{ x: false, y: false }}
+                      wrapperStyle={{ zIndex: 30, maxWidth: 'calc(100vw - 48px)', pointerEvents: 'none' }}
+                      cursor={{ stroke: darkMode ? 'rgba(255,255,255,0.18)' : 'rgba(15,23,42,0.15)', strokeDasharray: '3 3' }}
+                    />
+                    <Line
+                      type="monotone"
+                      dataKey="revenue"
+                      name="Daily Revenue"
+                      stroke="#22C55E"
+                      strokeWidth={2.75}
+                      dot={{ r: 3.5, strokeWidth: 2, stroke: darkMode ? '#121B15' : '#FFFFFF', fill: '#22C55E' }}
+                      activeDot={{ r: 6, strokeWidth: 2, stroke: darkMode ? '#0B120E' : '#FFFFFF', fill: '#22C55E' }}
+                    />
+                    {canViewProfitReports && (
+                      <Line
+                        type="monotone"
+                        dataKey="profit"
+                        name="Net Profit"
+                        stroke="#F59E0B"
+                        strokeWidth={2}
+                        strokeDasharray="4 4"
+                        dot={{ r: 3, strokeWidth: 1.5, stroke: darkMode ? '#121B15' : '#FFFFFF', fill: '#F59E0B' }}
+                        activeDot={{ r: 5, strokeWidth: 2, stroke: darkMode ? '#0B120E' : '#FFFFFF', fill: '#F59E0B' }}
+                      />
+                    )}
+                  </LineChart>
+                ) : chartViewType === 'area' ? (
                   <AreaChart data={last7DaysData} margin={{ top: 8, right: 6, left: -4, bottom: 0 }}>
                     <defs>
                       <linearGradient id="salesAreaGradient" x1="0" y1="0" x2="0" y2="1">
@@ -1990,7 +1746,7 @@ export const DogarAdminPanel: React.FC = () => {
                     <Area
                       type="monotone"
                       dataKey="revenue"
-                      name="Total Sales"
+                      name="Daily Revenue"
                       stroke="#22C55E"
                       strokeWidth={2.5}
                       fill="url(#salesAreaGradient)"
@@ -2043,7 +1799,7 @@ export const DogarAdminPanel: React.FC = () => {
                     />
                     <Bar
                       dataKey="revenue"
-                      name="Total Sales"
+                      name="Daily Revenue"
                       fill="#22C55E"
                       radius={[5, 5, 0, 0]}
                       maxBarSize={22}

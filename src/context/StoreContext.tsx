@@ -23,8 +23,6 @@ import {
   LedgerEntry,
   AuthorizedStaffDevice,
   StaffWorkModule,
-  ActivityLogCategory,
-  ActivityLogEntry,
   DemandListItem,
   SavedDemandList,
   RiderSettlement
@@ -46,10 +44,13 @@ import {
   setDoc, 
   deleteDoc, 
   writeBatch,
-  getDocFromServer,
   getDocsFromServer,
   getDoc,
-  getDocs
+  getDocs,
+  query,
+  orderBy,
+  limit,
+  where
 } from 'firebase/firestore';
 import {
   db,
@@ -241,9 +242,6 @@ interface StoreContextType {
   revokeStaffDevice: (deviceId: string) => Promise<boolean>;
   reauthorizeStaffDevice: (deviceId: string) => Promise<boolean>;
   updateStaffMasterKey: (newKey: string) => Promise<boolean>;
-
-  // Real-time Admin Activity Log
-  activityLogs: ActivityLogEntry[];
 
   // Daily Mandi Demand List
   activeDemandItems: DemandListItem[];
@@ -518,6 +516,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [isFirestoreConnected, setIsFirestoreConnected] = useState<boolean>(false);
   const [firestoreQuotaError, setFirestoreQuotaError] = useState<string | null>(null);
+  const [isQuotaPaused, setIsQuotaPaused] = useState<boolean>(false);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const [darkMode, setDarkMode] = useState<boolean>(true);
 
@@ -542,20 +541,6 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   staffDevicesRef.current = staffDevices;
   const staffMasterKeyRef = useRef(staffMasterKey);
   staffMasterKeyRef.current = staffMasterKey;
-
-  // Real-Time Activity Log State (persisted to Firestore activity_logs)
-  const [activityLogs, setActivityLogs] = useState<ActivityLogEntry[]>(() => {
-    try {
-      const saved = localStorage.getItem('dogar_activity_logs');
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed)) return parsed;
-      }
-    } catch {}
-    return [];
-  });
-  const activityLogsRef = useRef(activityLogs);
-  activityLogsRef.current = activityLogs;
 
   // Daily Mandi Demand List State (synced with Firestore settings/current_demand_list & demand_lists)
   const [activeDemandItems, setActiveDemandItems] = useState<DemandListItem[]>(() => {
@@ -663,6 +648,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const isInitialLoad = useRef(true);
   const hasFirestoreProductsRef = useRef(false);
   const hasFirestoreConnectedRef = useRef(false);
+  const isQuotaPausedRef = useRef(false);
 
   // Synchronous refs to prevent race conditions during async operations
   const productsRef = useRef(products);
@@ -699,10 +685,20 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   };
 
   const hasLoggedQuotaWarnRef = useRef(false);
+  const tier1UnsubsRef = useRef<(() => void)[]>([]);
   const dismissFirestoreQuotaError = () => setFirestoreQuotaError(null);
 
   const reportFirestoreError = (error: unknown, operationType: OperationType, path: string | null) => {
     if (isFirestoreQuotaError(error)) {
+      isQuotaPausedRef.current = true;
+      setIsQuotaPaused(true);
+      if (tier1UnsubsRef.current.length > 0) {
+        const activeTier1 = tier1UnsubsRef.current;
+        tier1UnsubsRef.current = [];
+        activeTier1.forEach(u => {
+          try { u(); } catch {}
+        });
+      }
       if (!hasLoggedQuotaWarnRef.current) {
         hasLoggedQuotaWarnRef.current = true;
         console.warn(`[Firestore Quota] Daily free read/write quota exceeded on ${path || 'firestore'}. Using cached data.`);
@@ -737,64 +733,6 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     } catch (err) {
       reportFirestoreError(err, OperationType.DELETE, `${collectionName}/${id}`);
     }
-  };
-
-  const buildActivityLogEntry = (params: {
-    category: ActivityLogCategory;
-    action: string;
-    details: string;
-    actorName?: string;
-    actorRole?: UserRole | 'System';
-    actorPhone?: string;
-    deviceId?: string;
-    deviceName?: string;
-    targetId?: string;
-    targetLabel?: string;
-    previousValue?: string;
-    newValue?: string;
-  }): ActivityLogEntry => {
-    const activeUser = currentUserRef.current;
-    const knownDev = staffDevicesRef.current.find(d => d.id === (params.deviceId || currentDeviceId));
-    return {
-      id: `log-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
-      category: params.category,
-      action: params.action,
-      details: params.details,
-      actorName: params.actorName || activeUser?.name || 'System',
-      actorRole: params.actorRole || activeUser?.role || 'System',
-      actorPhone: params.actorPhone ?? activeUser?.phone ?? '',
-      deviceId: params.deviceId || currentDeviceId,
-      deviceName: params.deviceName || knownDev?.deviceName || detectBrowserInfo(),
-      targetId: params.targetId,
-      targetLabel: params.targetLabel,
-      previousValue: params.previousValue,
-      newValue: params.newValue,
-      timestamp: new Date().toISOString()
-    };
-  };
-
-  const logActivity = (params: {
-    category: ActivityLogCategory;
-    action: string;
-    details: string;
-    actorName?: string;
-    actorRole?: UserRole | 'System';
-    actorPhone?: string;
-    deviceId?: string;
-    deviceName?: string;
-    targetId?: string;
-    targetLabel?: string;
-    previousValue?: string;
-    newValue?: string;
-  }) => {
-    const entry = buildActivityLogEntry(params);
-    const nextLogs = [entry, ...activityLogsRef.current].slice(0, 300);
-    activityLogsRef.current = nextLogs;
-    setActivityLogs(nextLogs);
-    try {
-      localStorage.setItem('dogar_activity_logs', JSON.stringify(nextLogs));
-    } catch {}
-    persistDocToFirestore('activity_logs', entry.id, entry);
   };
 
   // Direct sync to server JSON DB and localStorage
@@ -855,9 +793,6 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     customersRef.current = zeroedCustomers;
     setCustomers(zeroedCustomers);
 
-    activityLogsRef.current = [];
-    setActivityLogs([]);
-
     // 2. Clean localStorage caches
     try {
       const saved = localStorage.getItem(LOCAL_STORAGE_KEY);
@@ -897,7 +832,6 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     };
 
     await deleteCollectionDocs('orders');
-    await deleteCollectionDocs('activity_logs');
 
     // Reset dummy soldCount in Firestore products
     try {
@@ -944,14 +878,6 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       console.warn('[Firestore] Reset customer totals error:', err);
     }
 
-    if (options?.logEvent) {
-      logActivity({
-        category: 'order',
-        action: 'Sales Data Reset',
-        details: 'All dummy orders & sales history cleared. Real-time original sales tracking active from today.'
-      });
-    }
-
     if (options?.toastMessage) {
       showToast(options.toastMessage, 'success');
     }
@@ -959,6 +885,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   // Real-time Cloud Firestore sync hooks with bidirectional consistency
   useEffect(() => {
+    let isCancelled = false;
     const unsubs: (() => void)[] = [];
 
     async function loadData() {
@@ -987,6 +914,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       })();
 
       const idbProductsRaw = await loadCachedProductsFromIdb();
+      if (isCancelled) return;
       const idbProducts = idbProductsRaw && idbProductsRaw.length > 0
         ? idbProductsRaw.map((p: Product) => ({
             ...p,
@@ -1007,8 +935,10 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       // 1. Initial server fallback load (ONLY apply products if browser has ZERO cached products in IndexedDB/localStorage)
       try {
         const res = await fetch('/api/db');
+        if (isCancelled) return;
         if (res.ok) {
           const serverDb = await res.json();
+          if (isCancelled) return;
           if (!hasFirestoreProductsRef.current && !hasAnyCachedProducts && serverDb.products && Array.isArray(serverDb.products) && serverDb.products.length > 0) {
             const serverProds = serverDb.products.map((p: Product) => ({
               ...p,
@@ -1046,76 +976,72 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         }
       }
 
-      // 2. Connect to Cloud Firestore with live listeners
+      // 2. Connect to Cloud Firestore with minimal Tier-1 Storefront listeners (uses persistent IndexedDB cache)
       try {
-        let serverConnectionOk = false;
-        let quotaExceededOnBoot = false;
-        try {
-          await getDocFromServer(doc(db, 'settings', 'store_config'));
-          serverConnectionOk = true;
-        } catch (connErr) {
-          if (isFirestoreQuotaError(connErr)) {
-            quotaExceededOnBoot = true;
-            reportFirestoreError(connErr, OperationType.GET, 'settings/store_config');
-          } else if (connErr instanceof Error && connErr.message.includes('the client is offline')) {
-            console.warn('Firestore client is offline; serving cached data.');
-          } else {
-            // Document might not exist yet or transient error; allow listeners to test connectivity
-            serverConnectionOk = true;
-          }
-        }
-
-        if (serverConnectionOk) {
-          hasFirestoreConnectedRef.current = true;
-          setIsFirestoreConnected(true);
-        } else {
-          hasFirestoreConnectedRef.current = false;
-          setIsFirestoreConnected(false);
-        }
-
-        if (quotaExceededOnBoot) {
+        if (isQuotaPausedRef.current) {
           return;
         }
 
-        // One-time live reset of all pre-existing dummy sales/orders in Firestore (only if server check succeeded)
-        let migDoc: Awaited<ReturnType<typeof getDocFromServer>> | null = null;
-        if (serverConnectionOk) {
+        const hasLocalProductsSeeded = (() => {
           try {
-            migDoc = await getDocFromServer(doc(db, 'settings', 'data_migrations'));
+            return localStorage.getItem('dogar_products_seeded_v1') === 'true';
+          } catch {
+            return false;
+          }
+        })();
+
+        // Only check data_migrations if local completion flags aren't already cached (uses cache-first getDoc)
+        let migData: Record<string, unknown> | null = null;
+        let migCheckDone = hasLocalSalesReset && hasLocalProductsSeeded;
+        if (!migCheckDone) {
+          try {
+            const migDoc = await getDoc(doc(db, 'settings', 'data_migrations'));
+            if (isCancelled) return;
+            migCheckDone = true;
+            migData = migDoc.exists() ? (migDoc.data() as Record<string, unknown>) : {};
+            const alreadyResetRemote = Boolean(migData.salesReset_2026_11_13 === true);
+
+            if (!alreadyResetRemote && !hasLocalSalesReset) {
+              await performSalesDataClear({ logEvent: true });
+              if (isCancelled) return;
+              await setDoc(
+                doc(db, 'settings', 'data_migrations'),
+                {
+                  salesReset_2026_11_13: true,
+                  resetAt: new Date().toISOString()
+                },
+                { merge: true }
+              ).catch(() => {});
+              if (isCancelled) return;
+              try {
+                localStorage.setItem('dogar_sales_reset_2026_11_13', 'true');
+              } catch {}
+            } else if (alreadyResetRemote && !hasLocalSalesReset) {
+              try {
+                localStorage.setItem('dogar_sales_reset_2026_11_13', 'true');
+              } catch {}
+            }
+
+            if (migData.productsSeeded === true) {
+              try {
+                localStorage.setItem('dogar_products_seeded_v1', 'true');
+              } catch {}
+            }
           } catch (migErr) {
+            if (isCancelled) return;
             if (isFirestoreQuotaError(migErr)) {
               reportFirestoreError(migErr, OperationType.GET, 'settings/data_migrations');
-            } else {
-              migDoc = await getDoc(doc(db, 'settings', 'data_migrations')).catch(() => null);
+              return;
             }
           }
         }
-        const migData = migDoc?.exists() ? (migDoc.data() as Record<string, unknown>) : null;
-        const alreadyResetRemote = Boolean(migData?.salesReset_2026_11_13 === true);
 
-        if (migDoc !== null && !alreadyResetRemote) {
-          await performSalesDataClear({ logEvent: true });
-          await setDoc(
-            doc(db, 'settings', 'data_migrations'),
-            {
-              salesReset_2026_11_13: true,
-              resetAt: new Date().toISOString()
-            },
-            { merge: true }
-          ).catch(() => {});
-          try {
-            localStorage.setItem('dogar_sales_reset_2026_11_13', 'true');
-          } catch {}
-        } else if (alreadyResetRemote && !hasLocalSalesReset) {
-          try {
-            localStorage.setItem('dogar_sales_reset_2026_11_13', 'true');
-          } catch {}
-        }
+        if (isCancelled || isQuotaPausedRef.current) return;
 
-        const productsAlreadySeeded = Boolean(migData?.productsSeeded === true);
+        const productsAlreadySeeded = hasLocalProductsSeeded || Boolean(migData?.productsSeeded === true);
         let didCheckInitialProductSeed = false;
 
-        // Real-time Products
+        // Real-time Products (Storefront Essential)
         const unsubProd = onSnapshot(collection(db, 'products'), (snapshot) => {
           if (!snapshot.empty) {
             hasFirestoreProductsRef.current = true;
@@ -1134,19 +1060,18 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
               const prev = localStorage.getItem(LOCAL_STORAGE_KEY);
               const parsed = prev ? JSON.parse(prev) : {};
               localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify({ ...parsed, products: list }));
+              localStorage.setItem('dogar_products_seeded_v1', 'true');
             } catch {}
-            if (migDoc !== null && !productsAlreadySeeded) {
+            if (!productsAlreadySeeded && !snapshot.metadata.fromCache) {
               setDoc(doc(db, 'settings', 'data_migrations'), { productsSeeded: true }, { merge: true }).catch(() => {});
             }
           } else if (
-            migDoc !== null &&
             !hasAnyCachedProducts &&
             !snapshot.metadata.fromCache &&
             !productsAlreadySeeded &&
             !didCheckInitialProductSeed
           ) {
             didCheckInitialProductSeed = true;
-            // Double-check directly against Firestore server before ever seeding defaults
             getDocsFromServer(collection(db, 'products'))
               .then(serverSnap => {
                 if (!serverSnap.empty) return;
@@ -1157,7 +1082,10 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
                   image: getProductImageUrl(p.image)
                 })));
                 batch.commit()
-                  .then(() => setDoc(doc(db, 'settings', 'data_migrations'), { productsSeeded: true }, { merge: true }).catch(() => {}))
+                  .then(() => {
+                    try { localStorage.setItem('dogar_products_seeded_v1', 'true'); } catch {}
+                    return setDoc(doc(db, 'settings', 'data_migrations'), { productsSeeded: true }, { merge: true }).catch(() => {});
+                  })
                   .catch(e => reportFirestoreError(e, OperationType.WRITE, 'products'));
               })
               .catch(err => reportFirestoreError(err, OperationType.LIST, 'products'));
@@ -1165,7 +1093,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         }, (err) => reportFirestoreError(err, OperationType.LIST, 'products'));
         unsubs.push(unsubProd);
 
-        // Real-time Categories
+        // Real-time Categories (Storefront Essential - 1 doc)
         const unsubCat = onSnapshot(doc(db, 'settings', 'categories'), (snapshot) => {
           if (snapshot.exists()) {
             const data = snapshot.data();
@@ -1177,93 +1105,330 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
               } catch {}
             }
           }
-        }, (err) => console.warn('Firestore categories listener:', err));
+        }, (err) => reportFirestoreError(err, OperationType.GET, 'settings/categories'));
         unsubs.push(unsubCat);
 
-        // Real-time Customers
-        const unsubCust = onSnapshot(collection(db, 'customers'), (snapshot) => {
-          if (!snapshot.empty) {
-            const list: Customer[] = [];
-            snapshot.forEach(d => list.push(d.data() as Customer));
-            setCustomers(list);
-          } else if (!snapshot.metadata.fromCache) {
-            getDocsFromServer(collection(db, 'customers'))
-              .then(serverSnap => {
-                if (!serverSnap.empty) return;
-                const sourceCustomers = customersRef.current.length > 0 ? customersRef.current : INITIAL_CUSTOMERS;
-                const batch = writeBatch(db);
-                sourceCustomers.forEach(c => batch.set(doc(db, 'customers', c.id), cleanForFirestore(c)));
-                batch.commit().catch(e => console.warn('Firestore seed customers error:', e));
-              })
-              .catch(() => {});
-          }
-        }, (err) => console.warn('Firestore customers listener:', err));
-        unsubs.push(unsubCust);
+        // Real-time Settings & Live Connectivity Check (1 doc, zero extra getDocFromServer read)
+        const unsubSettings = onSnapshot(
+          doc(db, 'settings', 'store_config'),
+          { includeMetadataChanges: true },
+          (d) => {
+            if (!d.metadata.fromCache) {
+              hasFirestoreConnectedRef.current = true;
+              setIsFirestoreConnected(true);
+            }
+            if (d.exists()) {
+              const current = d.data() as SystemSettings;
+              const stripFreshQoot = (val?: string) => (val || '').replace(/fresh\s*qoot/gi, 'Dogar Sabzi');
+              const hasFreshQoot = /fresh\s*qoot/i.test(
+                [
+                  current.businessName,
+                  current.tagline,
+                  current.address,
+                  current.invoiceFooterMessage,
+                  current.jazzCashNumber,
+                  current.easyPaisaNumber
+                ].join(' ')
+              );
+              const needsPhoneFix = current.phone === '0300-1234567' || current.phone === '03214650552' || !current.phone;
+              const needsJazzFix =
+                !current.jazzCashNumber ||
+                current.jazzCashNumber.includes('(Dogar Sabzi)') ||
+                /fresh\s*qoot/i.test(current.jazzCashNumber) ||
+                current.jazzCashNumber === '0321-8823388';
+              const needsEasyFix =
+                !current.easyPaisaNumber ||
+                current.easyPaisaNumber.includes('(Dogar Sabzi)') ||
+                /fresh\s*qoot/i.test(current.easyPaisaNumber) ||
+                current.easyPaisaNumber === '0321-8823388';
 
-        // Real-time Orders (Never auto-reseed dummy orders when empty)
-        const unsubOrders = onSnapshot(collection(db, 'orders'), (snapshot) => {
+              if (needsPhoneFix || hasFreshQoot || needsJazzFix || needsEasyFix) {
+                const updated: SystemSettings = {
+                  ...current,
+                  businessName: 'Dogar Sabzi',
+                  tagline: stripFreshQoot(current.tagline) || 'Multan Chungi Sabzi Mandi',
+                  address: stripFreshQoot(current.address) || 'Multan Chungi Sabzi Mandi, Lahore',
+                  phone: needsPhoneFix ? '0321-8823388' : current.phone,
+                  whatsapp: needsPhoneFix ? '0321-8823388' : current.whatsapp,
+                  jazzCashNumber: needsJazzFix ? '0321-8823388 (Name: Alam Sher)' : stripFreshQoot(current.jazzCashNumber),
+                  easyPaisaNumber: needsEasyFix ? '0321-8823388 (Name: Alam Sher)' : stripFreshQoot(current.easyPaisaNumber),
+                  invoiceFooterMessage:
+                    stripFreshQoot(current.invoiceFooterMessage) || INITIAL_SETTINGS.invoiceFooterMessage
+                };
+                setSettings(updated);
+                if (!d.metadata.fromCache) {
+                  setDoc(doc(db, 'settings', 'store_config'), cleanForFirestore(updated)).catch(() => {});
+                }
+              } else {
+                setSettings(current);
+              }
+            } else if (!d.metadata.fromCache) {
+              setDoc(doc(db, 'settings', 'store_config'), cleanForFirestore(settingsRef.current || INITIAL_SETTINGS))
+                .catch(e => console.warn('Firestore seed settings error:', e));
+            }
+          },
+          (err) => reportFirestoreError(err, OperationType.GET, 'settings/store_config')
+        );
+        unsubs.push(unsubSettings);
+        tier1UnsubsRef.current = [...unsubs];
+      } catch (err) {
+        reportFirestoreError(err, OperationType.GET, 'firestore_init');
+      } finally {
+        if (!isCancelled) {
+          isInitialLoad.current = false;
+          setIsLoading(false);
+        }
+      }
+    }
+
+    loadData();
+
+    return () => {
+      isCancelled = true;
+      tier1UnsubsRef.current = [];
+      unsubs.forEach(u => u());
+    };
+  }, []);
+
+  const authUserRole = currentUser?.role;
+  const isAdminOrManagerSession = authUserRole === 'Admin' || authUserRole === 'Manager';
+  const isBackOfficeSession = isAdminOrManagerSession || authUserRole === 'Staff';
+  const shouldSyncAuthDirectory =
+    !isLoading && !isQuotaPaused && (isAuthModalOpen || activeTab === 'admin' || isBackOfficeSession);
+  const authDeviceSyncMode: 'all' | 'single' | 'none' = isAdminOrManagerSession
+    ? 'all'
+    : activeTab === 'admin' || authUserRole === 'Staff'
+      ? 'single'
+      : 'none';
+
+  // Tier 2A: Auth Directory & Device Security Listeners (ONLY attached after boot completes & when AuthModal/AdminGate is open or Staff/Admin is signed in)
+  useEffect(() => {
+    if (!shouldSyncAuthDirectory) return;
+
+    const unsubs: (() => void)[] = [];
+
+    // Users directory (only synced during login/admin/staff sessions, never for anonymous storefront browsing)
+    const unsubUsers = onSnapshot(collection(db, 'users'), (snapshot) => {
+      if (!snapshot.empty) {
+        const list: AppUser[] = [];
+        snapshot.forEach(d => {
+          const u = d.data() as AppUser;
+          if (u.id === 'usr-admin-1' || u.role === 'Admin') {
+            const normalizedAdmin: AppUser = {
+              ...u,
+              id: u.id || 'usr-admin-1',
+              name: 'Aleem Ch (Owner)',
+              phone: '03228012246',
+              isActive: true
+            };
+            if ((u.name !== 'Aleem Ch (Owner)' || u.phone !== '03228012246') && !snapshot.metadata.fromCache) {
+              setDoc(doc(db, 'users', normalizedAdmin.id), cleanForFirestore(normalizedAdmin)).catch(() => {});
+            }
+            list.push(normalizedAdmin);
+          } else {
+            list.push(u);
+          }
+        });
+        if (!list.some(u => u.id === 'usr-admin-1' || u.role === 'Admin')) {
+          list.unshift(DEFAULT_SYSTEM_USERS[0]);
+        }
+        registeredUsersRef.current = list;
+        setRegisteredUsers(list);
+        try {
+          localStorage.setItem('dogar_registered_users', JSON.stringify(list));
+        } catch {}
+
+        const activeU = currentUserRef.current;
+        if (activeU && activeU.role === 'Staff') {
+          const liveMatch = list.find(u => u.id === activeU.id);
+          if (!liveMatch || liveMatch.isActive === false) {
+            setCurrentUser(null);
+            setSelectedOrderForInvoice(null);
+            try { localStorage.removeItem('dogar_auth_user'); } catch {}
+            showToast('Session ended: Staff account was disabled or removed by Admin.', 'error');
+          } else {
+            const syncedUser = {
+              ...activeU,
+              name: liveMatch.name,
+              assignedWork: liveMatch.assignedWork,
+              allowedModules: liveMatch.allowedModules,
+              isActive: liveMatch.isActive
+            };
+            if (
+              JSON.stringify(syncedUser.allowedModules) !== JSON.stringify(activeU.allowedModules) ||
+              syncedUser.assignedWork !== activeU.assignedWork
+            ) {
+              setCurrentUser(syncedUser);
+              try { localStorage.setItem('dogar_auth_user', JSON.stringify(syncedUser)); } catch {}
+            }
+          }
+        }
+      } else if (!snapshot.metadata.fromCache) {
+        const batch = writeBatch(db);
+        const seedSource = registeredUsersRef.current.length > 0 ? registeredUsersRef.current : DEFAULT_SYSTEM_USERS;
+        seedSource.forEach(u => batch.set(doc(db, 'users', u.id), cleanForFirestore(u)));
+        batch.commit().catch(e => console.warn('Firestore seed users error:', e));
+      }
+    }, (err) => reportFirestoreError(err, OperationType.LIST, 'users'));
+    unsubs.push(unsubUsers);
+
+    // Authorized Devices: Admins/Managers load full list; Staff/AdminGate only listens to this device's 1 doc
+    if (authDeviceSyncMode === 'all') {
+      const unsubDevices = onSnapshot(collection(db, 'authorized_devices'), (snapshot) => {
+        const list: AuthorizedStaffDevice[] = [];
+        snapshot.forEach(d => list.push(d.data() as AuthorizedStaffDevice));
+        list.sort((a, b) => {
+          const rank = (s: string) => (s === 'pending' ? 0 : s === 'active' ? 1 : 2);
+          return rank(a.status) - rank(b.status);
+        });
+        setStaffDevices(list);
+        staffDevicesRef.current = list;
+        try {
+          localStorage.setItem('dogar_staff_devices', JSON.stringify(list));
+        } catch {}
+      }, (err) => reportFirestoreError(err, OperationType.LIST, 'authorized_devices'));
+      unsubs.push(unsubDevices);
+
+      const unsubSec = onSnapshot(doc(db, 'settings', 'security'), (d) => {
+        if (d.exists()) {
+          const data = d.data();
+          if (data?.staffMasterKey) {
+            setStaffMasterKey(data.staffMasterKey);
+            staffMasterKeyRef.current = data.staffMasterKey;
+            try {
+              localStorage.setItem('dogar_staff_master_key', data.staffMasterKey);
+            } catch {}
+          }
+        } else if (!d.metadata.fromCache) {
+          setDoc(doc(db, 'settings', 'security'), {
+            staffMasterKey: '882338',
+            updatedAt: new Date().toISOString()
+          }).catch(() => {});
+        }
+      }, (err) => reportFirestoreError(err, OperationType.GET, 'settings/security'));
+      unsubs.push(unsubSec);
+    } else if (authDeviceSyncMode === 'single') {
+      const unsubSingleDev = onSnapshot(doc(db, 'authorized_devices', currentDeviceId), (d) => {
+        const prev = staffDevicesRef.current.filter(dev => dev.id !== currentDeviceId);
+        const nextList = d.exists() ? [d.data() as AuthorizedStaffDevice, ...prev] : prev;
+        setStaffDevices(nextList);
+        staffDevicesRef.current = nextList;
+        try {
+          localStorage.setItem('dogar_staff_devices', JSON.stringify(nextList));
+        } catch {}
+
+        const activeU = currentUserRef.current;
+        if (activeU && activeU.role === 'Staff') {
+          const myDev = d.exists() ? (d.data() as AuthorizedStaffDevice) : null;
+          if (!myDev || myDev.status !== 'active') {
+            setCurrentUser(null);
+            setSelectedOrderForInvoice(null);
+            try { localStorage.removeItem('dogar_auth_user'); } catch {}
+            showToast('Access Blocked: Your device approval was revoked or removed by Admin.', 'error');
+          }
+        }
+      }, (err) => reportFirestoreError(err, OperationType.GET, `authorized_devices/${currentDeviceId}`));
+      unsubs.push(unsubSingleDev);
+    }
+
+    return () => {
+      unsubs.forEach(u => u());
+    };
+  }, [shouldSyncAuthDirectory, authDeviceSyncMode, currentDeviceId]);
+
+  // Tier 2B: Role-Gated Back-Office Listeners (Orders, Customers, Inventory, Suppliers, Purchases, Expenses, Demand Lists, Rider Cash)
+  useEffect(() => {
+    if (isLoading || isQuotaPaused || !currentUser) return;
+
+    const role = currentUser.role;
+    const isAdminOrManager = role === 'Admin' || role === 'Manager';
+    const isBackOffice = isAdminOrManager || role === 'Staff';
+    const unsubs: (() => void)[] = [];
+
+    if (isBackOffice) {
+      // Customers
+      const unsubCust = onSnapshot(collection(db, 'customers'), (snapshot) => {
+        if (!snapshot.empty) {
+          const list: Customer[] = [];
+          snapshot.forEach(d => list.push(d.data() as Customer));
+          setCustomers(list);
+        } else if (!snapshot.metadata.fromCache) {
+          const sourceCustomers = customersRef.current.length > 0 ? customersRef.current : INITIAL_CUSTOMERS;
+          const batch = writeBatch(db);
+          sourceCustomers.forEach(c => batch.set(doc(db, 'customers', c.id), cleanForFirestore(c)));
+          batch.commit().catch(e => console.warn('Firestore seed customers error:', e));
+        }
+      }, (err) => reportFirestoreError(err, OperationType.LIST, 'customers'));
+      unsubs.push(unsubCust);
+
+      // Orders (bounded to recent 250 orders to prevent unbounded read growth)
+      const unsubOrders = onSnapshot(
+        query(collection(db, 'orders'), orderBy('orderDate', 'desc'), limit(250)),
+        (snapshot) => {
           const list: Order[] = [];
           snapshot.forEach(d => list.push(d.data() as Order));
           list.sort((a, b) => new Date(b.orderDate).getTime() - new Date(a.orderDate).getTime());
           ordersRef.current = list;
           setOrders(list);
-        }, (err) => console.warn('Firestore orders listener:', err));
-        unsubs.push(unsubOrders);
+        },
+        (err) => reportFirestoreError(err, OperationType.LIST, 'orders')
+      );
+      unsubs.push(unsubOrders);
 
-        // Real-time Inventory Movements
-        const unsubInv = onSnapshot(collection(db, 'inventory'), (snapshot) => {
+      // Inventory Movements (bounded to recent 250)
+      const unsubInv = onSnapshot(
+        query(collection(db, 'inventory'), orderBy('date', 'desc'), limit(250)),
+        (snapshot) => {
           if (!snapshot.empty) {
             const list: InventoryMovement[] = [];
             snapshot.forEach(d => list.push(d.data() as InventoryMovement));
             list.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
             setInventoryMovements(list);
           }
-        }, (err) => console.warn('Firestore inventory listener:', err));
-        unsubs.push(unsubInv);
+        },
+        (err) => reportFirestoreError(err, OperationType.LIST, 'inventory')
+      );
+      unsubs.push(unsubInv);
 
-        // Real-time Suppliers
-        const unsubSuppliers = onSnapshot(collection(db, 'suppliers'), (snapshot) => {
-          if (!snapshot.empty) {
-            const list: Supplier[] = [];
-            snapshot.forEach(d => list.push(d.data() as Supplier));
-            setSuppliers(list);
-          } else if (migDoc !== null && !snapshot.metadata.fromCache) {
-            getDocsFromServer(collection(db, 'suppliers'))
-              .then(serverSnap => {
-                if (!serverSnap.empty) return;
-                const sourceSuppliers = suppliersRef.current.length > 0 ? suppliersRef.current : INITIAL_SUPPLIERS;
-                const batch = writeBatch(db);
-                sourceSuppliers.forEach(s => batch.set(doc(db, 'suppliers', s.id), cleanForFirestore(s)));
-                batch.commit().catch(e => reportFirestoreError(e, OperationType.WRITE, 'suppliers'));
-              })
-              .catch(err => reportFirestoreError(err, OperationType.LIST, 'suppliers'));
-          }
-        }, (err) => reportFirestoreError(err, OperationType.LIST, 'suppliers'));
-        unsubs.push(unsubSuppliers);
+      // Suppliers
+      const unsubSuppliers = onSnapshot(collection(db, 'suppliers'), (snapshot) => {
+        if (!snapshot.empty) {
+          const list: Supplier[] = [];
+          snapshot.forEach(d => list.push(d.data() as Supplier));
+          setSuppliers(list);
+        } else if (!snapshot.metadata.fromCache) {
+          const sourceSuppliers = suppliersRef.current.length > 0 ? suppliersRef.current : INITIAL_SUPPLIERS;
+          const batch = writeBatch(db);
+          sourceSuppliers.forEach(s => batch.set(doc(db, 'suppliers', s.id), cleanForFirestore(s)));
+          batch.commit().catch(e => reportFirestoreError(e, OperationType.WRITE, 'suppliers'));
+        }
+      }, (err) => reportFirestoreError(err, OperationType.LIST, 'suppliers'));
+      unsubs.push(unsubSuppliers);
 
-        // Real-time Purchases
-        const unsubPurchases = onSnapshot(collection(db, 'purchases'), (snapshot) => {
+      // Purchases (bounded to recent 200)
+      const unsubPurchases = onSnapshot(
+        query(collection(db, 'purchases'), orderBy('purchaseDate', 'desc'), limit(200)),
+        (snapshot) => {
           if (!snapshot.empty) {
             const list: Purchase[] = [];
             snapshot.forEach(d => list.push(d.data() as Purchase));
             list.sort((a, b) => new Date(b.purchaseDate).getTime() - new Date(a.purchaseDate).getTime());
             setPurchases(list);
-          } else if (migDoc !== null && !snapshot.metadata.fromCache) {
-            getDocsFromServer(collection(db, 'purchases'))
-              .then(serverSnap => {
-                if (!serverSnap.empty) return;
-                const sourcePurchases = purchasesRef.current.length > 0 ? purchasesRef.current : INITIAL_PURCHASES;
-                const batch = writeBatch(db);
-                sourcePurchases.forEach(p => batch.set(doc(db, 'purchases', p.id), cleanForFirestore(p)));
-                batch.commit().catch(e => reportFirestoreError(e, OperationType.WRITE, 'purchases'));
-              })
-              .catch(err => reportFirestoreError(err, OperationType.LIST, 'purchases'));
+          } else if (!snapshot.metadata.fromCache) {
+            const sourcePurchases = purchasesRef.current.length > 0 ? purchasesRef.current : INITIAL_PURCHASES;
+            const batch = writeBatch(db);
+            sourcePurchases.forEach(p => batch.set(doc(db, 'purchases', p.id), cleanForFirestore(p)));
+            batch.commit().catch(e => reportFirestoreError(e, OperationType.WRITE, 'purchases'));
           }
-        }, (err) => reportFirestoreError(err, OperationType.LIST, 'purchases'));
-        unsubs.push(unsubPurchases);
+        },
+        (err) => reportFirestoreError(err, OperationType.LIST, 'purchases')
+      );
+      unsubs.push(unsubPurchases);
 
-        // Real-time Expenses (Never auto-reseed dummy expenses when empty)
-        const unsubExpenses = onSnapshot(collection(db, 'expenses'), (snapshot) => {
+      // Expenses (bounded to recent 200)
+      const unsubExpenses = onSnapshot(
+        query(collection(db, 'expenses'), orderBy('date', 'desc'), limit(200)),
+        (snapshot) => {
           const list: Expense[] = [];
           snapshot.forEach(d => list.push(d.data() as Expense));
           list.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
@@ -1274,212 +1439,29 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             const parsed = prev ? JSON.parse(prev) : {};
             localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify({ ...parsed, expenses: list }));
           } catch {}
-        }, (err) => console.warn('Firestore expenses listener:', err));
-        unsubs.push(unsubExpenses);
+        },
+        (err) => reportFirestoreError(err, OperationType.LIST, 'expenses')
+      );
+      unsubs.push(unsubExpenses);
 
-        // Real-time Settings
-        const unsubSettings = onSnapshot(doc(db, 'settings', 'store_config'), (d) => {
-          if (d.exists()) {
-            const current = d.data() as SystemSettings;
-            const stripFreshQoot = (val?: string) => (val || '').replace(/fresh\s*qoot/gi, 'Dogar Sabzi');
-            const hasFreshQoot = /fresh\s*qoot/i.test(
-              [
-                current.businessName,
-                current.tagline,
-                current.address,
-                current.invoiceFooterMessage,
-                current.jazzCashNumber,
-                current.easyPaisaNumber
-              ].join(' ')
-            );
-            const needsPhoneFix = current.phone === '0300-1234567' || current.phone === '03214650552' || !current.phone;
-            const needsJazzFix =
-              !current.jazzCashNumber ||
-              current.jazzCashNumber.includes('(Dogar Sabzi)') ||
-              /fresh\s*qoot/i.test(current.jazzCashNumber) ||
-              current.jazzCashNumber === '0321-8823388';
-            const needsEasyFix =
-              !current.easyPaisaNumber ||
-              current.easyPaisaNumber.includes('(Dogar Sabzi)') ||
-              /fresh\s*qoot/i.test(current.easyPaisaNumber) ||
-              current.easyPaisaNumber === '0321-8823388';
-
-            if (needsPhoneFix || hasFreshQoot || needsJazzFix || needsEasyFix) {
-              const updated: SystemSettings = {
-                ...current,
-                businessName: 'Dogar Sabzi',
-                tagline: stripFreshQoot(current.tagline) || 'Multan Chungi Sabzi Mandi',
-                address: stripFreshQoot(current.address) || 'Multan Chungi Sabzi Mandi, Lahore',
-                phone: needsPhoneFix ? '0321-8823388' : current.phone,
-                whatsapp: needsPhoneFix ? '0321-8823388' : current.whatsapp,
-                jazzCashNumber: needsJazzFix ? '0321-8823388 (Name: Alam Sher)' : stripFreshQoot(current.jazzCashNumber),
-                easyPaisaNumber: needsEasyFix ? '0321-8823388 (Name: Alam Sher)' : stripFreshQoot(current.easyPaisaNumber),
-                invoiceFooterMessage:
-                  stripFreshQoot(current.invoiceFooterMessage) || INITIAL_SETTINGS.invoiceFooterMessage
-              };
-              setSettings(updated);
-              setDoc(doc(db, 'settings', 'store_config'), cleanForFirestore(updated)).catch(() => {});
-            } else {
-              setSettings(current);
-            }
-          } else {
-            setDoc(doc(db, 'settings', 'store_config'), cleanForFirestore(settingsRef.current || INITIAL_SETTINGS))
-              .catch(e => console.warn('Firestore seed settings error:', e));
-          }
-        }, (err) => console.warn('Firestore settings listener:', err));
-        unsubs.push(unsubSettings);
-
-        // Real-time Users (Admin + Admin-created Staff + Registered Customers)
-        const unsubUsers = onSnapshot(collection(db, 'users'), (snapshot) => {
-          if (!snapshot.empty) {
-            const list: AppUser[] = [];
-            snapshot.forEach(d => {
-              const u = d.data() as AppUser;
-              if (u.id === 'usr-admin-1' || u.role === 'Admin') {
-                const normalizedAdmin: AppUser = {
-                  ...u,
-                  id: u.id || 'usr-admin-1',
-                  name: 'Aleem Ch (Owner)',
-                  phone: '03228012246',
-                  isActive: true
-                };
-                if (u.name !== 'Aleem Ch (Owner)' || u.phone !== '03228012246') {
-                  setDoc(doc(db, 'users', normalizedAdmin.id), cleanForFirestore(normalizedAdmin)).catch(() => {});
-                }
-                list.push(normalizedAdmin);
-              } else {
-                list.push(u);
-              }
-            });
-            // Always ensure Owner Admin record exists
-            if (!list.some(u => u.id === 'usr-admin-1' || u.role === 'Admin')) {
-              list.unshift(DEFAULT_SYSTEM_USERS[0]);
-            }
-            registeredUsersRef.current = list;
-            setRegisteredUsers(list);
+      // Active Mandi Demand List (1 doc)
+      const unsubActiveDemand = onSnapshot(doc(db, 'settings', 'current_demand_list'), (snapshot) => {
+        if (snapshot.exists()) {
+          const data = snapshot.data();
+          if (Array.isArray(data?.items)) {
+            setActiveDemandItems(data.items as DemandListItem[]);
             try {
-              localStorage.setItem('dogar_registered_users', JSON.stringify(list));
+              localStorage.setItem('dogar_active_demand_list', JSON.stringify(data.items));
             } catch {}
-
-            // If currently logged in as Staff and account was disabled/deleted in Firestore, log out immediately
-            const activeU = currentUserRef.current;
-            if (activeU && activeU.role === 'Staff') {
-              const liveMatch = list.find(u => u.id === activeU.id);
-              if (!liveMatch || liveMatch.isActive === false) {
-                setCurrentUser(null);
-                setSelectedOrderForInvoice(null);
-                try { localStorage.removeItem('dogar_auth_user'); } catch {}
-                showToast('Session ended: Staff account was disabled or removed by Admin.', 'error');
-              } else {
-                // Keep assignedWork and allowedModules synced in real-time
-                const syncedUser = {
-                  ...activeU,
-                  name: liveMatch.name,
-                  assignedWork: liveMatch.assignedWork,
-                  allowedModules: liveMatch.allowedModules,
-                  isActive: liveMatch.isActive
-                };
-                if (
-                  JSON.stringify(syncedUser.allowedModules) !== JSON.stringify(activeU.allowedModules) ||
-                  syncedUser.assignedWork !== activeU.assignedWork
-                ) {
-                  setCurrentUser(syncedUser);
-                  try { localStorage.setItem('dogar_auth_user', JSON.stringify(syncedUser)); } catch {}
-                }
-              }
-            }
-          } else if (!snapshot.metadata.fromCache) {
-            getDocsFromServer(collection(db, 'users'))
-              .then(serverSnap => {
-                if (!serverSnap.empty) return;
-                const batch = writeBatch(db);
-                const seedSource = registeredUsersRef.current.length > 0 ? registeredUsersRef.current : DEFAULT_SYSTEM_USERS;
-                seedSource.forEach(u => batch.set(doc(db, 'users', u.id), cleanForFirestore(u)));
-                batch.commit().catch(e => console.warn('Firestore seed users error:', e));
-              })
-              .catch(() => {});
           }
-        }, (err) => console.warn('Firestore users listener:', err));
-        unsubs.push(unsubUsers);
+        }
+      }, (err) => reportFirestoreError(err, OperationType.GET, 'settings/current_demand_list'));
+      unsubs.push(unsubActiveDemand);
 
-        // Real-time Authorized & Pending Staff Devices
-        const unsubDevices = onSnapshot(collection(db, 'authorized_devices'), (snapshot) => {
-          const list: AuthorizedStaffDevice[] = [];
-          snapshot.forEach(d => list.push(d.data() as AuthorizedStaffDevice));
-          list.sort((a, b) => {
-            const rank = (s: string) => (s === 'pending' ? 0 : s === 'active' ? 1 : 2);
-            return rank(a.status) - rank(b.status);
-          });
-          setStaffDevices(list);
-          staffDevicesRef.current = list;
-          try {
-            localStorage.setItem('dogar_staff_devices', JSON.stringify(list));
-          } catch {}
-
-          // Real-time Device Block/Removal Enforcement for logged-in Staff
-          const activeU = currentUserRef.current;
-          if (activeU && activeU.role === 'Staff') {
-            const myDev = list.find(d => d.id === currentDeviceId);
-            if (!myDev || myDev.status !== 'active') {
-              setCurrentUser(null);
-              setSelectedOrderForInvoice(null);
-              try { localStorage.removeItem('dogar_auth_user'); } catch {}
-              showToast('Access Blocked: Your device approval was revoked or removed by Admin.', 'error');
-            }
-          }
-        }, (err) => reportFirestoreError(err, OperationType.LIST, 'authorized_devices'));
-        unsubs.push(unsubDevices);
-
-        // Real-time Security Settings (Master Passkey)
-        const unsubSec = onSnapshot(doc(db, 'settings', 'security'), (d) => {
-          if (d.exists()) {
-            const data = d.data();
-            if (data?.staffMasterKey) {
-              setStaffMasterKey(data.staffMasterKey);
-              staffMasterKeyRef.current = data.staffMasterKey;
-              try {
-                localStorage.setItem('dogar_staff_master_key', data.staffMasterKey);
-              } catch {}
-            }
-          } else {
-            setDoc(doc(db, 'settings', 'security'), { 
-              staffMasterKey: '882338', 
-              updatedAt: new Date().toISOString() 
-            }).catch(() => {});
-          }
-        }, (err) => reportFirestoreError(err, OperationType.GET, 'settings/security'));
-        unsubs.push(unsubSec);
-
-        // Real-time Activity Logs
-        const unsubActivityLogs = onSnapshot(collection(db, 'activity_logs'), (snapshot) => {
-          const list: ActivityLogEntry[] = [];
-          snapshot.forEach(d => list.push(d.data() as ActivityLogEntry));
-          list.sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
-          const trimmed = list.slice(0, 300);
-          activityLogsRef.current = trimmed;
-          setActivityLogs(trimmed);
-          try {
-            localStorage.setItem('dogar_activity_logs', JSON.stringify(trimmed));
-          } catch {}
-        }, (err) => reportFirestoreError(err, OperationType.LIST, 'activity_logs'));
-        unsubs.push(unsubActivityLogs);
-
-        // Real-time Active Mandi Demand List
-        const unsubActiveDemand = onSnapshot(doc(db, 'settings', 'current_demand_list'), (snapshot) => {
-          if (snapshot.exists()) {
-            const data = snapshot.data();
-            if (Array.isArray(data?.items)) {
-              setActiveDemandItems(data.items as DemandListItem[]);
-              try {
-                localStorage.setItem('dogar_active_demand_list', JSON.stringify(data.items));
-              } catch {}
-            }
-          }
-        }, (err) => reportFirestoreError(err, OperationType.GET, 'settings/current_demand_list'));
-        unsubs.push(unsubActiveDemand);
-
-        // Real-time Saved Mandi Demand Lists
-        const unsubSavedDemand = onSnapshot(collection(db, 'demand_lists'), (snapshot) => {
+      // Saved Mandi Demand Lists (bounded to recent 60)
+      const unsubSavedDemand = onSnapshot(
+        query(collection(db, 'demand_lists'), orderBy('createdAt', 'desc'), limit(60)),
+        (snapshot) => {
           const list: SavedDemandList[] = [];
           snapshot.forEach(d => list.push(d.data() as SavedDemandList));
           list.sort((a, b) => new Date(b.updatedAt || b.createdAt).getTime() - new Date(a.updatedAt || a.createdAt).getTime());
@@ -1487,11 +1469,15 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           try {
             localStorage.setItem('dogar_saved_demand_lists', JSON.stringify(list));
           } catch {}
-        }, (err) => reportFirestoreError(err, OperationType.LIST, 'demand_lists'));
-        unsubs.push(unsubSavedDemand);
+        },
+        (err) => reportFirestoreError(err, OperationType.LIST, 'demand_lists')
+      );
+      unsubs.push(unsubSavedDemand);
 
-        // Real-time Rider Cash Settlements
-        const unsubRiderSettlements = onSnapshot(collection(db, 'rider_settlements'), (snapshot) => {
+      // Rider Cash Settlements (bounded to recent 100)
+      const unsubRiderSettlements = onSnapshot(
+        query(collection(db, 'rider_settlements'), orderBy('createdAt', 'desc'), limit(100)),
+        (snapshot) => {
           const list: RiderSettlement[] = [];
           snapshot.forEach(d => list.push(d.data() as RiderSettlement));
           list.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
@@ -1499,23 +1485,30 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           try {
             localStorage.setItem('dogar_rider_settlements', JSON.stringify(list));
           } catch {}
-        }, (err) => reportFirestoreError(err, OperationType.LIST, 'rider_settlements'));
-        unsubs.push(unsubRiderSettlements);
-
-      } catch (err) {
-        reportFirestoreError(err, OperationType.GET, 'firestore_init');
-      } finally {
-        isInitialLoad.current = false;
-        setIsLoading(false);
-      }
+        },
+        (err) => reportFirestoreError(err, OperationType.LIST, 'rider_settlements')
+      );
+      unsubs.push(unsubRiderSettlements);
+    } else if (role === 'Customer' && currentUser.phone) {
+      // Customer only reads their own orders (bounded to 50)
+      const unsubCustomerOrders = onSnapshot(
+        query(collection(db, 'orders'), where('customerPhone', '==', currentUser.phone), limit(50)),
+        (snapshot) => {
+          const list: Order[] = [];
+          snapshot.forEach(d => list.push(d.data() as Order));
+          list.sort((a, b) => new Date(b.orderDate).getTime() - new Date(a.orderDate).getTime());
+          ordersRef.current = list;
+          setOrders(list);
+        },
+        (err) => reportFirestoreError(err, OperationType.LIST, 'orders')
+      );
+      unsubs.push(unsubCustomerOrders);
     }
-
-    loadData();
 
     return () => {
       unsubs.forEach(u => u());
     };
-  }, []);
+  }, [isLoading, currentUser?.id, currentUser?.role, currentUser?.phone, isQuotaPaused]);
 
   // Periodic and debounced auto-sync of full state to backend DB and local cache
   useEffect(() => {
@@ -1999,15 +1992,6 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       inventoryMovements: newMovementsList
     });
 
-    logActivity({
-      category: 'order',
-      action: 'Order Created',
-      targetId: orderId,
-      targetLabel: orderData.customerName,
-      newValue: `Rs. ${grandTotal.toLocaleString()}`,
-      details: `Order #${orderId} placed for ${orderData.customerName} (${orderItems.length} items, ${orderData.paymentStatus} via ${orderData.paymentMethod})`
-    });
-
     showToast(`Order #${orderId} completed & saved!`);
     return { order: newOrder };
   };
@@ -2015,8 +1999,6 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   // Order Management: Status Updates & History
   const updateOrderStatus = (orderId: string, status: OrderStatus, notes?: string) => {
     const nowIso = new Date().toISOString();
-    const prevOrder = orders.find(o => o.id === orderId);
-    const previousStatus = prevOrder?.orderStatus;
     let updatedOrder: Order | null = null;
     const nextOrders = orders.map(o => {
       if (o.id === orderId) {
@@ -2041,17 +2023,6 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     if (updatedOrder) {
       persistDocToFirestore('orders', orderId, updatedOrder);
       syncToLocalAndServer({ orders: nextOrders });
-      if (previousStatus && previousStatus !== status) {
-        logActivity({
-          category: 'order',
-          action: 'Order Status Updated',
-          targetId: orderId,
-          targetLabel: prevOrder?.customerName,
-          previousValue: previousStatus,
-          newValue: status,
-          details: `Order #${orderId} (${prevOrder?.customerName || 'Customer'}) moved from ${previousStatus} to ${status}`
-        });
-      }
     }
     showToast(`Order #${orderId} marked as ${status}`);
   };
@@ -2183,16 +2154,6 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       inventoryMovements: nextMovements
     });
 
-    logActivity({
-      category: 'order',
-      action: 'Order Cancelled',
-      targetId: orderId,
-      targetLabel: targetOrder.customerName,
-      previousValue: targetOrder.orderStatus,
-      newValue: 'Cancelled',
-      details: `Order #${orderId} (${targetOrder.customerName}) cancelled & inventory restored (${reason})`
-    });
-
     showToast(`Order #${orderId} cancelled & stock restored!`, 'info');
     return true;
   };
@@ -2270,22 +2231,10 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     if (updatedCust) persistDocToFirestore('customers', target.customerId, updatedCust);
     syncToLocalAndServer({ orders: nextOrders, customers: nextCustomers });
 
-    logActivity({
-      category: 'order',
-      action: 'Order Payment Recorded',
-      targetId: orderId,
-      targetLabel: target.customerName,
-      previousValue: target.paymentStatus,
-      newValue: newStatus,
-      details: `Received Rs. ${cleanAmount.toLocaleString()} via ${paymentMethod} for Order #${orderId} (${target.customerName})`
-    });
-
     showToast(`Payment of Rs. ${cleanAmount} recorded for Order #${orderId}`);
   };
 
   const updatePaymentStatus = (orderId: string, status: PaymentStatus) => {
-    const prevOrder = orders.find(o => o.id === orderId);
-    const previousPaymentStatus = prevOrder?.paymentStatus;
     let updatedOrder: Order | null = null;
     const nextOrders = orders.map(o => {
       if (o.id === orderId) {
@@ -2305,17 +2254,6 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     if (updatedOrder) {
       persistDocToFirestore('orders', orderId, updatedOrder);
       syncToLocalAndServer({ orders: nextOrders });
-      if (previousPaymentStatus && previousPaymentStatus !== status) {
-        logActivity({
-          category: 'order',
-          action: 'Payment Status Changed',
-          targetId: orderId,
-          targetLabel: prevOrder?.customerName,
-          previousValue: previousPaymentStatus,
-          newValue: status,
-          details: `Order #${orderId} (${prevOrder?.customerName || 'Customer'}) payment marked ${previousPaymentStatus} → ${status}`
-        });
-      }
     }
     showToast(`Order #${orderId} payment status marked as ${status}`);
   };
@@ -2539,14 +2477,6 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }
 
     syncToLocalAndServer({ products: nextProducts, inventoryMovements: nextMovements });
-    logActivity({
-      category: 'price',
-      action: 'Product Added',
-      targetId: id,
-      targetLabel: newProduct.name,
-      newValue: `Rs. ${newProduct.sellingPrice}/${newProduct.baseUnit}`,
-      details: `Added ${newProduct.name} (${newProduct.category}) at Sell Rs. ${newProduct.sellingPrice} / Cost Rs. ${newProduct.purchasePrice}`
-    });
     showToast(`Product ${newProduct.name} created!`);
   };
 
@@ -2565,7 +2495,6 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       cleanUpdates.imageUrl = typeof updates.imageUrl === 'string' ? updates.imageUrl.trim() : '';
     }
     const source = (productsRef.current && productsRef.current.length > 0) ? productsRef.current : products;
-    const originalProduct = source.find(p => p.id === id);
     let updatedProduct: Product | null = null;
     const nextProducts = source.map(p => {
       if (p.id === id) {
@@ -2594,37 +2523,6 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       const savedProd: Product = updatedProduct;
       persistDocToFirestore('products', id, savedProd);
       syncToLocalAndServer({ products: nextProducts });
-
-      if (originalProduct) {
-        const sellChanged = savedProd.sellingPrice !== originalProduct.sellingPrice;
-        const costChanged = savedProd.purchasePrice !== originalProduct.purchasePrice;
-        const activeChanged = savedProd.isActive !== originalProduct.isActive;
-
-        if (sellChanged || costChanged) {
-          const changeParts: string[] = [];
-          if (sellChanged) changeParts.push(`Sell Rs. ${originalProduct.sellingPrice} → Rs. ${savedProd.sellingPrice}`);
-          if (costChanged) changeParts.push(`Mandi Cost Rs. ${originalProduct.purchasePrice} → Rs. ${savedProd.purchasePrice}`);
-          logActivity({
-            category: 'price',
-            action: 'Product Rate Changed',
-            targetId: id,
-            targetLabel: savedProd.name,
-            previousValue: sellChanged ? `Rs. ${originalProduct.sellingPrice}` : `Cost Rs. ${originalProduct.purchasePrice}`,
-            newValue: sellChanged ? `Rs. ${savedProd.sellingPrice}` : `Cost Rs. ${savedProd.purchasePrice}`,
-            details: `${savedProd.name} (${savedProd.baseUnit}): ${changeParts.join(' · ')}`
-          });
-        } else if (activeChanged) {
-          logActivity({
-            category: 'price',
-            action: 'Product Availability Changed',
-            targetId: id,
-            targetLabel: savedProd.name,
-            previousValue: originalProduct.isActive ? 'Active' : 'Hidden',
-            newValue: savedProd.isActive ? 'Active' : 'Hidden',
-            details: `${savedProd.name} marked ${savedProd.isActive ? 'Active on Storefront' : 'Hidden from Storefront'}`
-          });
-        }
-      }
     }
     showToast('Product updated successfully');
   };
@@ -2644,13 +2542,6 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       const archived = nextProducts.find(p => p.id === id);
       if (archived) persistDocToFirestore('products', id, archived);
       syncToLocalAndServer({ products: nextProducts });
-      logActivity({
-        category: 'price',
-        action: 'Product Archived',
-        targetId: id,
-        targetLabel: prod.name,
-        details: `${prod.name} archived (referenced in past orders)`
-      });
       showToast(`${prod.name} has existing orders. Archived safely instead of hard-delete.`, 'info');
       return true;
     }
@@ -2661,13 +2552,6 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     saveCachedProductsToIdb(nextProducts).catch(() => {});
     deleteDocFromFirestore('products', id);
     syncToLocalAndServer({ products: nextProducts });
-    logActivity({
-      category: 'price',
-      action: 'Product Deleted',
-      targetId: id,
-      targetLabel: prod.name,
-      details: `${prod.name} (${prod.category}) removed from catalogue`
-    });
     showToast(`${prod.name} deleted from catalog`);
     return true;
   };
@@ -2683,7 +2567,6 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   }[]) => {
     const nowIso = new Date().toISOString();
     const changedProducts: Product[] = [];
-    const generatedPriceLogs: ActivityLogEntry[] = [];
     const sourceProducts = (productsRef.current && productsRef.current.length > 0) ? productsRef.current : products;
     
     const nextProducts = sourceProducts.map(p => {
@@ -2720,31 +2603,6 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           updatedAt: nowIso
         };
         changedProducts.push(updated);
-
-        if (sellChanged || costChanged) {
-          const parts: string[] = [];
-          if (sellChanged) parts.push(`Sell Rs. ${p.sellingPrice} → Rs. ${match.sellingPrice}`);
-          if (costChanged) parts.push(`Cost Rs. ${p.purchasePrice} → Rs. ${match.purchasePrice}`);
-          generatedPriceLogs.push(buildActivityLogEntry({
-            category: 'price',
-            action: 'Daily Rate Updated',
-            targetId: p.id,
-            targetLabel: p.name,
-            previousValue: sellChanged ? `Rs. ${p.sellingPrice}` : `Cost Rs. ${p.purchasePrice}`,
-            newValue: sellChanged ? `Rs. ${match.sellingPrice}` : `Cost Rs. ${match.purchasePrice}`,
-            details: `${p.name} (${updated.baseUnit}): ${parts.join(' · ')}`
-          }));
-        } else if (activeChanged) {
-          generatedPriceLogs.push(buildActivityLogEntry({
-            category: 'price',
-            action: 'Product Availability Changed',
-            targetId: p.id,
-            targetLabel: p.name,
-            previousValue: p.isActive ? 'Active' : 'Hidden',
-            newValue: updated.isActive ? 'Active' : 'Hidden',
-            details: `${p.name} marked ${updated.isActive ? 'Active' : 'Hidden'}`
-          }));
-        }
         return updated;
       }
       return p;
@@ -2754,20 +2612,10 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setProducts(nextProducts);
     saveCachedProductsToIdb(nextProducts).catch(() => {});
 
-    if (generatedPriceLogs.length > 0) {
-      const nextLogs = [...generatedPriceLogs, ...activityLogsRef.current].slice(0, 300);
-      activityLogsRef.current = nextLogs;
-      setActivityLogs(nextLogs);
-      try {
-        localStorage.setItem('dogar_activity_logs', JSON.stringify(nextLogs));
-      } catch {}
-    }
-
     // Save batch(es) to Firestore (chunked under 500 ops limit per batch)
     try {
       const ops: Array<{ col: string; id: string; data: Record<string, unknown> }> = [
-        ...changedProducts.map(p => ({ col: 'products', id: p.id, data: cleanForFirestore(p) })),
-        ...generatedPriceLogs.map(l => ({ col: 'activity_logs', id: l.id, data: cleanForFirestore(l) }))
+        ...changedProducts.map(p => ({ col: 'products', id: p.id, data: cleanForFirestore(p) }))
       ];
       const CHUNK_SIZE = 400;
       for (let i = 0; i < ops.length; i += CHUNK_SIZE) {
@@ -2821,27 +2669,12 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setProducts(nextProducts);
     saveCachedProductsToIdb(nextProducts).catch(() => {});
 
-    const markupLog = buildActivityLogEntry({
-      category: 'price',
-      action: 'Bulk Category Markup Applied',
-      targetLabel: category === 'All' ? 'All Categories' : category,
-      newValue: `+${markupPercent}%`,
-      details: `Applied +${markupPercent}% markup across ${changedProducts.length} items in ${category === 'All' ? 'All Categories' : category}`
-    });
-    const nextLogs = [markupLog, ...activityLogsRef.current].slice(0, 300);
-    activityLogsRef.current = nextLogs;
-    setActivityLogs(nextLogs);
-    try {
-      localStorage.setItem('dogar_activity_logs', JSON.stringify(nextLogs));
-    } catch {}
-
     // Save batch to Firestore
     try {
       const batch = writeBatch(db);
       changedProducts.forEach(p => {
         batch.set(doc(db, 'products', p.id), cleanForFirestore(p));
       });
-      batch.set(doc(db, 'activity_logs', markupLog.id), cleanForFirestore(markupLog));
       batch.commit().catch(e => console.warn('Firestore apply markup batch error:', e));
     } catch (e) {
       console.warn('Firestore apply markup error:', e);
@@ -3014,14 +2847,6 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setExpenses(nextExpenses);
     persistDocToFirestore('expenses', newExp.id, newExp);
     syncToLocalAndServer({ expenses: nextExpenses });
-    logActivity({
-      category: 'expense',
-      action: 'Expense Recorded',
-      details: `${newExp.category}: ${newExp.description} (Rs. ${newExp.amount.toLocaleString()} via ${newExp.paymentMethod})`,
-      targetId: newExp.id,
-      targetLabel: newExp.category,
-      newValue: `Rs. ${newExp.amount.toLocaleString()}`
-    });
     showToast(`Expense of Rs. ${expense.amount.toLocaleString()} recorded`);
   };
 
@@ -3036,35 +2861,15 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setExpenses(nextExpenses);
     persistDocToFirestore('expenses', id, updated);
     syncToLocalAndServer({ expenses: nextExpenses });
-    logActivity({
-      category: 'expense',
-      action: 'Expense Updated',
-      details: `Updated ${updated.category}: ${updated.description}`,
-      targetId: id,
-      targetLabel: updated.category,
-      previousValue: `Rs. ${existing.amount.toLocaleString()}`,
-      newValue: `Rs. ${updated.amount.toLocaleString()}`
-    });
     showToast(`Expense updated (Rs. ${updated.amount.toLocaleString()})`);
   };
 
   const deleteExpense = (id: string) => {
-    const existing = expensesRef.current.find(e => e.id === id);
     const nextExpenses = expensesRef.current.filter(e => e.id !== id);
     expensesRef.current = nextExpenses;
     setExpenses(nextExpenses);
     deleteDocFromFirestore('expenses', id);
     syncToLocalAndServer({ expenses: nextExpenses });
-    if (existing) {
-      logActivity({
-        category: 'expense',
-        action: 'Expense Deleted',
-        details: `Removed ${existing.category}: ${existing.description} (Rs. ${existing.amount.toLocaleString()})`,
-        targetId: id,
-        targetLabel: existing.category,
-        previousValue: `Rs. ${existing.amount.toLocaleString()}`
-      });
-    }
     showToast('Expense entry removed', 'info');
   };
 
@@ -3207,14 +3012,6 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }
 
     if (found.isActive === false) {
-      logActivity({
-        category: 'auth',
-        action: 'Disabled Account Login Blocked',
-        actorName: found.name,
-        actorRole: found.role,
-        actorPhone: found.phone,
-        details: `Login rejected because ${found.name}'s account is disabled`
-      });
       return { success: false, error: 'Account Disabled: This account has been deactivated by Admin.' };
     }
 
@@ -3223,34 +3020,14 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         return { success: false, error: 'Password is required to sign in.' };
       }
       if (found.password !== cleanPass) {
-        logActivity({
-          category: 'auth',
-          action: 'Failed Login Attempt',
-          actorName: found.name,
-          actorRole: found.role,
-          actorPhone: found.phone,
-          details: `Incorrect password entered for ${found.name} (${found.role})`
-        });
         return { success: false, error: 'Incorrect password entered.' };
       }
     }
 
-    let resolvedDeviceName = detectBrowserInfo();
-
     // Strict Admin-Approved Device Gate for Staff Logins
     if (found.role === 'Staff') {
       const devState = getDeviceApprovalState();
-      resolvedDeviceName = devState.device?.deviceName || `${found.name.split(' ')[0]}'s ${detectBrowserInfo()}`;
       if (devState.status === 'blocked') {
-        logActivity({
-          category: 'auth',
-          action: 'Blocked Device Login Denied',
-          actorName: found.name,
-          actorRole: found.role,
-          actorPhone: found.phone,
-          deviceName: resolvedDeviceName,
-          details: `${found.name} attempted login from blocked device (${resolvedDeviceName})`
-        });
         return {
           success: false,
           deviceStatus: 'blocked',
@@ -3265,16 +3042,6 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           userName: found.name,
           userPhone: found.phone
         }).catch(() => {});
-
-        logActivity({
-          category: 'auth',
-          action: 'Unapproved Device Login Blocked',
-          actorName: found.name,
-          actorRole: found.role,
-          actorPhone: found.phone,
-          deviceName: resolvedDeviceName,
-          details: `${found.name} tried logging in from unapproved device (${resolvedDeviceName}) — approval request sent`
-        });
 
         return {
           success: false,
@@ -3298,17 +3065,6 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       localStorage.setItem('dogar_auth_user', JSON.stringify(found));
     } catch {}
     syncToLocalAndServer({ currentUser: found });
-    logActivity({
-      category: 'auth',
-      action: found.role === 'Staff' ? 'Staff Login' : `${found.role} Login`,
-      actorName: found.name,
-      actorRole: found.role,
-      actorPhone: found.phone,
-      deviceName: resolvedDeviceName,
-      details: found.role === 'Staff'
-        ? `${found.name} signed in from approved device (${resolvedDeviceName})`
-        : `${found.name} (${found.role}) signed in`
-    });
     showToast(`Welcome, ${found.name}! (${found.role})`, 'success');
     return { success: true, user: found, deviceStatus: found.role === 'Staff' ? 'active' : undefined };
   };
@@ -3371,15 +3127,6 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       try {
         localStorage.setItem('dogar_staff_devices', JSON.stringify(nextDevices));
       } catch {}
-      logActivity({
-        category: 'device',
-        action: 'Staff Device Approved',
-        targetId: deviceId,
-        targetLabel: updated.deviceName,
-        previousValue: existing.status,
-        newValue: 'active',
-        details: `Approved device "${updated.deviceName}" (${updated.requestedByName || updated.browserInfo})`
-      });
       showToast(`Device approved: ${updated.deviceName}`, 'success');
       return true;
     } catch (err) {
@@ -3412,15 +3159,6 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       try {
         localStorage.setItem('dogar_staff_devices', JSON.stringify(nextDevices));
       } catch {}
-      logActivity({
-        category: 'device',
-        action: 'Staff Device Blocked',
-        targetId: deviceId,
-        targetLabel: existing.deviceName,
-        previousValue: existing.status,
-        newValue: 'blocked',
-        details: `Blocked staff device "${existing.deviceName}" (${existing.requestedByName || existing.browserInfo})`
-      });
       showToast(`Device blocked: ${existing.deviceName}`, 'info');
       return true;
     } catch (err) {
@@ -3445,13 +3183,6 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       try {
         localStorage.setItem('dogar_staff_devices', JSON.stringify(nextDevices));
       } catch {}
-      logActivity({
-        category: 'device',
-        action: 'Staff Device Removed',
-        targetId: deviceId,
-        targetLabel: existing?.deviceName || deviceId,
-        details: `Permanently removed device "${existing?.deviceName || deviceId}"`
-      });
       showToast(`Device removed: ${existing?.deviceName || deviceId}`, 'info');
       return true;
     } catch (err) {
@@ -3538,13 +3269,6 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       try {
         localStorage.setItem('dogar_registered_users', JSON.stringify(nextUsers));
       } catch {}
-      logActivity({
-        category: 'staff',
-        action: 'Staff Account Created',
-        targetId: newStaff.id,
-        targetLabel: name,
-        details: `Created staff account for ${name} (${phone}) · Work: ${assignedWork}`
-      });
       showToast(`Staff account created for ${name}`, 'success');
       return { success: true, user: newStaff };
     } catch (err) {
@@ -3612,13 +3336,6 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       try {
         localStorage.setItem('dogar_registered_users', JSON.stringify(nextUsers));
       } catch {}
-      logActivity({
-        category: 'staff',
-        action: 'Staff Permissions Updated',
-        targetId: userId,
-        targetLabel: updatedUser.name,
-        details: `Updated access for ${updatedUser.name}: ${nextModules.join(', ')}`
-      });
       showToast(`Permissions updated for ${updatedUser.name}`, 'success');
       return { success: true, user: updatedUser };
     } catch (err) {
@@ -3644,15 +3361,6 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       try {
         localStorage.setItem('dogar_registered_users', JSON.stringify(nextUsers));
       } catch {}
-      logActivity({
-        category: 'staff',
-        action: updated.isActive ? 'Staff Account Activated' : 'Staff Account Disabled',
-        targetId: userId,
-        targetLabel: target.name,
-        previousValue: target.isActive === false ? 'Disabled' : 'Active',
-        newValue: updated.isActive ? 'Active' : 'Disabled',
-        details: `${target.name} account marked ${updated.isActive ? 'Active' : 'Disabled'}`
-      });
       showToast(`${target.name} is now ${updated.isActive ? 'Active' : 'Disabled'}`, 'info');
       return true;
     } catch {
@@ -3676,13 +3384,6 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       try {
         localStorage.setItem('dogar_registered_users', JSON.stringify(nextUsers));
       } catch {}
-      logActivity({
-        category: 'staff',
-        action: 'Staff Account Deleted',
-        targetId: userId,
-        targetLabel: target.name,
-        details: `Deleted staff account for ${target.name} (${target.phone})`
-      });
       showToast(`Staff account deleted: ${target.name}`, 'info');
       return true;
     } catch {
@@ -3764,17 +3465,6 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   };
 
   const logout = () => {
-    const signingOut = currentUserRef.current;
-    if (signingOut) {
-      logActivity({
-        category: 'auth',
-        action: `${signingOut.role} Signed Out`,
-        actorName: signingOut.name,
-        actorRole: signingOut.role,
-        actorPhone: signingOut.phone,
-        details: `${signingOut.name} (${signingOut.role}) signed out`
-      });
-    }
     setCurrentUser(null);
     try {
       localStorage.removeItem('dogar_auth_user');
@@ -4040,14 +3730,6 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       localStorage.setItem('dogar_rider_settlements', JSON.stringify(nextList));
     } catch {}
     await persistDocToFirestore('rider_settlements', record.id, record);
-    logActivity({
-      category: 'order',
-      action: 'Rider Cash Settled',
-      targetId: record.id,
-      targetLabel: record.riderName,
-      newValue: `Rs. ${cleanAmount}`,
-      details: `Received Rs. ${cleanAmount.toLocaleString()} from rider ${record.riderName} (${record.deliveryPartner}) via ${record.paymentMethod}`
-    });
     showToast(`Recorded Rs. ${cleanAmount.toLocaleString()} cash from ${record.riderName}!`, 'success');
     return record;
   };
@@ -4155,7 +3837,6 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       revokeStaffDevice,
       reauthorizeStaffDevice,
       updateStaffMasterKey,
-      activityLogs,
       activeDemandItems,
       savedDemandLists,
       setDemandListItems,

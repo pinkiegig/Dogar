@@ -5,7 +5,8 @@ import {
   initializeFirestore,
   persistentLocalCache,
   persistentMultipleTabManager,
-  Firestore
+  Firestore,
+  FirestoreSettings
 } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
 
@@ -18,10 +19,15 @@ const databaseId =
 
 let firestoreInstance: Firestore;
 try {
+  const transportSettings = {
+    useFetchStreams: false
+  } as FirestoreSettings;
+
   if (typeof window !== 'undefined' && typeof indexedDB !== 'undefined') {
     firestoreInstance = initializeFirestore(
       app,
       {
+        ...transportSettings,
         localCache: persistentLocalCache({
           tabManager: persistentMultipleTabManager()
         })
@@ -29,7 +35,7 @@ try {
       databaseId
     );
   } else {
-    firestoreInstance = databaseId ? getFirestore(app, databaseId) : getFirestore(app);
+    firestoreInstance = initializeFirestore(app, transportSettings, databaseId);
   }
 } catch {
   firestoreInstance = databaseId ? getFirestore(app, databaseId) : getFirestore(app);

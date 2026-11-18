@@ -21,6 +21,7 @@ import { useStore } from '../../context/StoreContext';
 import { Product, ProductCategory, BaseUnitType } from '../../types';
 import { 
   getProductImageUrl,
+  getStoredGalleryImage,
   resolveProductImage,
   resolveProductFallbackImage,
   handleImageFallback, 
@@ -81,7 +82,7 @@ export const ProductManagement: React.FC = () => {
     setBaseUnit('KG');
     setCurrentStock(50);
     setMinStockAlert(15);
-    setImage(PRESET_IMAGES[0].path);
+    setImage('');
     setImageUrl('');
     setDescription('');
     setIsActive(true);
@@ -99,7 +100,7 @@ export const ProductManagement: React.FC = () => {
     setBaseUnit(p.baseUnit);
     setCurrentStock(p.currentStock);
     setMinStockAlert(p.minStockAlert);
-    setImage(p.uploadedImage || p.image || PRESET_IMAGES[0].path);
+    setImage(getStoredGalleryImage(p));
     setImageUrl(p.imageUrl || '');
     setDescription(p.description);
     setIsActive(p.isActive !== false);
@@ -133,7 +134,7 @@ export const ProductManagement: React.FC = () => {
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    const uploadedBackup = image || PRESET_IMAGES[0].path;
+    const galleryPhoto = image.trim();
     const cleanLink = imageUrl.trim();
     if (editingProduct) {
       updateProduct(editingProduct.id, {
@@ -147,8 +148,8 @@ export const ProductManagement: React.FC = () => {
         currentStock,
         minStockAlert,
         imageUrl: cleanLink,
-        image: uploadedBackup,
-        uploadedImage: uploadedBackup,
+        image: '',
+        uploadedImage: galleryPhoto,
         description,
         isActive
       });
@@ -164,8 +165,8 @@ export const ProductManagement: React.FC = () => {
         currentStock,
         minStockAlert,
         imageUrl: cleanLink,
-        image: uploadedBackup,
-        uploadedImage: uploadedBackup,
+        image: '',
+        uploadedImage: galleryPhoto,
         description,
         isActive
       });
@@ -516,13 +517,17 @@ export const ProductManagement: React.FC = () => {
                   </label>
                   {imageUrl.trim() ? (
                     <span className="text-[10px] text-emerald-700 font-bold bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200">
-                      1st Priority: URL Link Active
+                      1st Priority: URL Link (0 KB DB)
                     </span>
                   ) : image ? (
-                    <span className="text-[10px] text-slate-600 font-semibold bg-slate-100 px-2 py-0.5 rounded-full border border-slate-200">
-                      ✓ Uploaded Backup Selected
+                    <span className="text-[10px] text-amber-700 font-semibold bg-amber-50 px-2 py-0.5 rounded-full border border-amber-200">
+                      Gallery Photo (~{Math.max(1, Math.round(image.length / 1024))} KB)
                     </span>
-                  ) : null}
+                  ) : (
+                    <span className="text-[10px] text-emerald-700 font-semibold bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200">
+                      Lightweight Placeholder (0 KB)
+                    </span>
+                  )}
                 </div>
 
                 {/* 1. First Priority External URL Link */}
@@ -549,26 +554,22 @@ export const ProductManagement: React.FC = () => {
                     className="w-full bg-white border border-emerald-300 focus:border-[#16834A] rounded-xl px-3 py-2 text-slate-800 outline-none font-mono text-xs"
                   />
                   <p className="text-[10px] text-slate-500">
-                    اگر لنک دیا گیا ہو تو سب سے پہلے یہی تصویر دکھائی جائے گی؛ لنک نہ ہونے یا ناکام ہونے پر اپلوڈ شدہ تصویر خودکار شو ہوگی۔
+                    جب لنک موجود ہوگا تو صرف یہی تصویر لوڈ ہوگی؛ لنک نہ ہونے پر گیلری تصویر یا ہلکا پلیس ہولڈر دکھے گا۔
                   </p>
                 </div>
 
-                {/* 2. Backup Uploaded Image Box */}
+                {/* 2. Optional Gallery Upload */}
                 <div className="bg-[#F4F7F5] border border-dashed border-[#16834A]/40 hover:border-[#16834A] rounded-2xl p-3.5 transition-colors">
                   <div className="flex flex-col sm:flex-row items-center gap-3.5">
                     {/* Live Preview Thumbnail */}
                     <div className="relative w-20 h-20 rounded-xl overflow-hidden bg-white border border-[#E2E8E5] shrink-0 shadow-2xs flex items-center justify-center">
-                      {imageUrl.trim() || image ? (
-                        <img 
-                          src={resolveProductImage({ imageUrl, image })} 
-                          alt="Product preview" 
-                          referrerPolicy="no-referrer"
-                          className="w-full h-full object-cover"
-                          onError={(e) => handleImageFallback(e, getProductImageUrl(image))}
-                        />
-                      ) : (
-                        <ImageIcon size={24} className="text-slate-300" />
-                      )}
+                      <img 
+                        src={resolveProductImage({ imageUrl, uploadedImage: image })} 
+                        alt="Product preview" 
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-cover"
+                        onError={(e) => handleImageFallback(e, image ? getProductImageUrl(image) : undefined)}
+                      />
                     </div>
 
                     {/* Upload Controls */}
@@ -579,7 +580,7 @@ export const ProductManagement: React.FC = () => {
                           className="px-3.5 py-1.5 rounded-xl bg-[#16834A] hover:bg-[#126B3C] text-white font-bold text-xs flex items-center gap-1.5 cursor-pointer shadow-xs transition-colors"
                         >
                           <Upload size={14} />
-                          <span>2nd Priority Backup: Upload Image (اپلوڈ کریں)</span>
+                          <span>{image ? 'Change Gallery Image' : 'Upload from Gallery (Optional)'}</span>
                         </label>
                         <input
                           id="product-image-upload"
@@ -592,15 +593,15 @@ export const ProductManagement: React.FC = () => {
                         {image && (
                           <button
                             type="button"
-                            onClick={() => setImage(PRESET_IMAGES[0].path)}
-                            className="px-2.5 py-1.5 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-700 text-xs font-semibold cursor-pointer"
+                            onClick={() => setImage('')}
+                            className="px-2.5 py-1.5 rounded-xl bg-rose-100 hover:bg-rose-200 text-rose-700 text-xs font-semibold cursor-pointer"
                           >
-                            Reset Backup
+                            Remove & Use Placeholder
                           </button>
                         )}
                       </div>
                       <p className="text-[11px] text-slate-500">
-                        موبائل یا کمپیوٹر سے بیک اپ تصویر منتخب کریں (JPG, PNG, WebP)
+                        موبائل گیلری سے صرف ضرورت پڑنے پر اپلوڈ کریں؛ ورنہ ہلکا پلیس ہولڈر زیرو اسپیس میں کام کرے گا۔
                       </p>
                     </div>
                   </div>
@@ -621,7 +622,7 @@ export const ProductManagement: React.FC = () => {
                           image === preset.path ? 'border-[#16834A] bg-emerald-50 ring-2 ring-[#16834A]' : 'border-[#E2E8E5] hover:bg-slate-50'
                         }`}
                       >
-                        <img src={preset.path} alt={preset.label} className="w-full h-12 object-cover rounded-lg mb-1" />
+                        <img src={getProductImageUrl(preset.path)} alt={preset.label} className="w-full h-12 object-cover rounded-lg mb-1" />
                         <span className="text-[10px] font-semibold text-slate-700 block truncate">{preset.label}</span>
                       </button>
                     ))}

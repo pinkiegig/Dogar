@@ -62,6 +62,9 @@ import {
 } from '../lib/firebase';
 import {
   getProductImageUrl,
+  getStoredGalleryImage,
+  isBase64DataImage,
+  isPlaceholderImage,
   resolveProductImage,
   resolveProductFallbackImage
 } from '../utils/imageUtils';
@@ -158,6 +161,7 @@ interface StoreContextType {
   addProduct: (product: Omit<Product, 'id' | 'updatedAt'>) => void;
   updateProduct: (id: string, updates: Partial<Product>) => void;
   deleteProduct: (id: string) => boolean;
+  cleanupBase64OnUrlProducts: () => { cleanedCount: number; savedBytes: number };
   quickUpdateDailyPrices: (updates: { 
     id: string; 
     sellingPrice: number; 
@@ -279,37 +283,53 @@ function cleanForFirestore<T>(data: T): any {
   );
 }
 
+function normalizeProductForState(p: Product): Product {
+  const cleanLink = typeof p.imageUrl === 'string' && p.imageUrl.trim() ? p.imageUrl.trim() : undefined;
+  const candidateGallery = getStoredGalleryImage(p);
+  const { uploadedImage: _dropUp, imageUrl: _dropUrl, ...rest } = p;
+  return {
+    ...rest,
+    image: '',
+    ...(cleanLink ? { imageUrl: cleanLink } : {}),
+    ...(candidateGallery ? { uploadedImage: candidateGallery } : {})
+  };
+}
+
 function mergeProductsPreservingCustomImages(incoming: Product[], existing: Product[]): Product[] {
   const existingById = new Map(existing.map(p => [p.id, p]));
   const merged = incoming.map(p => {
-    const normalizedImg = getProductImageUrl(p.image);
-    const normalizedLink = typeof p.imageUrl === 'string' && p.imageUrl.trim() ? p.imageUrl.trim() : undefined;
-    const normalizedUploaded = typeof p.uploadedImage === 'string' && p.uploadedImage.trim() ? getProductImageUrl(p.uploadedImage) : undefined;
+    const normalized = normalizeProductForState(p);
     const prev = existingById.get(p.id);
-    const preservedLink = normalizedLink || (prev?.imageUrl?.trim() ? prev.imageUrl.trim() : undefined);
-    const preservedUploaded =
-      normalizedUploaded ||
-      (prev?.uploadedImage && isCustomUploadedProductImage(prev.uploadedImage) ? getProductImageUrl(prev.uploadedImage) : undefined);
+    if (!prev) return normalized;
 
-    if (prev && isCustomUploadedProductImage(prev.image) && !isCustomUploadedProductImage(normalizedImg)) {
-      return {
-        ...p,
-        image: getProductImageUrl(prev.image),
-        ...(preservedLink ? { imageUrl: preservedLink } : {}),
-        ...(preservedUploaded ? { uploadedImage: preservedUploaded } : {})
-      };
-    }
+    const incomingNewer =
+      Boolean(p.updatedAt && prev.updatedAt) &&
+      new Date(p.updatedAt).getTime() > new Date(prev.updatedAt).getTime();
+
+    const preservedLink = normalized.imageUrl || (prev.imageUrl?.trim() ? prev.imageUrl.trim() : undefined);
+    const prevGallery = getStoredGalleryImage(prev);
+    const preservedGallery =
+      normalized.uploadedImage ||
+      (!normalized.imageUrl && !incomingNewer && prevGallery && isCustomUploadedProductImage(prevGallery)
+        ? prevGallery
+        : '');
+
+    const { uploadedImage: _dropUp, imageUrl: _dropUrl, ...base } = normalized;
     return {
-      ...p,
-      image: normalizedImg,
+      ...base,
+      image: '',
       ...(preservedLink ? { imageUrl: preservedLink } : {}),
-      ...(preservedUploaded ? { uploadedImage: preservedUploaded } : {})
+      ...(preservedGallery ? { uploadedImage: preservedGallery } : {})
     };
   });
   const incomingIds = new Set(incoming.map(p => p.id));
   existing.forEach(prev => {
-    if (!incomingIds.has(prev.id) && (isCustomUploadedProductImage(prev.image) || isCustomUploadedProductImage(prev.imageUrl))) {
-      merged.push(prev);
+    const prevGallery = getStoredGalleryImage(prev);
+    if (
+      !incomingIds.has(prev.id) &&
+      (isCustomUploadedProductImage(prevGallery) || isCustomUploadedProductImage(prev.imageUrl))
+    ) {
+      merged.push(normalizeProductForState(prev));
     }
   });
   return merged;
@@ -354,14 +374,11 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       if (saved) {
         const parsed = JSON.parse(saved);
         if (Array.isArray(parsed?.products) && parsed.products.length > 0) {
-          return parsed.products.map((p: Product) => ({
-            ...p,
-            image: getProductImageUrl(p.image)
-          }));
+          return parsed.products.map((p: Product) => normalizeProductForState(p));
         }
       }
     } catch {}
-    return INITIAL_PRODUCTS;
+    return INITIAL_PRODUCTS.map(p => normalizeProductForState(p));
   });
   const [customers, setCustomers] = useState<Customer[]>(INITIAL_CUSTOMERS);
   const [suppliers, setSuppliers] = useState<Supplier[]>(INITIAL_SUPPLIERS);
@@ -903,10 +920,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           if (cached) {
             const parsed = JSON.parse(cached);
             if (Array.isArray(parsed?.products) && parsed.products.length > 0) {
-              return parsed.products.map((p: Product) => ({
-                ...p,
-                image: getProductImageUrl(p.image)
-              })) as Product[];
+              return parsed.products.map((p: Product) => normalizeProductForState(p));
             }
           }
         } catch {}
@@ -916,10 +930,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       const idbProductsRaw = await loadCachedProductsFromIdb();
       if (isCancelled) return;
       const idbProducts = idbProductsRaw && idbProductsRaw.length > 0
-        ? idbProductsRaw.map((p: Product) => ({
-            ...p,
-            image: getProductImageUrl(p.image)
-          }))
+        ? idbProductsRaw.map((p: Product) => normalizeProductForState(p))
         : null;
 
       if (!hasFirestoreProductsRef.current && idbProducts && idbProducts.length > 0) {
@@ -940,10 +951,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           const serverDb = await res.json();
           if (isCancelled) return;
           if (!hasFirestoreProductsRef.current && !hasAnyCachedProducts && serverDb.products && Array.isArray(serverDb.products) && serverDb.products.length > 0) {
-            const serverProds = serverDb.products.map((p: Product) => ({
-              ...p,
-              image: getProductImageUrl(p.image)
-            }));
+            const serverProds = serverDb.products.map((p: Product) => normalizeProductForState(p));
             const nextProds = mergeProductsPreservingCustomImages(serverProds, productsRef.current);
             productsRef.current = nextProds;
             setProducts(nextProds);
@@ -962,10 +970,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           try {
             const parsed = JSON.parse(cached);
             if (!hasFirestoreProductsRef.current && (!idbProducts || idbProducts.length === 0) && parsed.products) {
-              const nextProds = parsed.products.map((p: Product) => ({
-                ...p,
-                image: getProductImageUrl(p.image)
-              }));
+              const nextProds = parsed.products.map((p: Product) => normalizeProductForState(p));
               productsRef.current = nextProds;
               setProducts(nextProds);
             }
@@ -1048,10 +1053,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             const list: Product[] = [];
             snapshot.forEach(d => {
               const p = d.data() as Product;
-              list.push({
-                ...p,
-                image: getProductImageUrl(p.image)
-              });
+              list.push(normalizeProductForState(p));
             });
             productsRef.current = list;
             setProducts(list);
@@ -1077,10 +1079,9 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
                 if (!serverSnap.empty) return;
                 const sourceProducts = productsRef.current.length > 0 ? productsRef.current : INITIAL_PRODUCTS;
                 const batch = writeBatch(db);
-                sourceProducts.forEach(p => batch.set(doc(db, 'products', p.id), cleanForFirestore({
-                  ...p,
-                  image: getProductImageUrl(p.image)
-                })));
+                sourceProducts.forEach(p =>
+                  batch.set(doc(db, 'products', p.id), cleanForFirestore(normalizeProductForState(p)))
+                );
                 batch.commit()
                   .then(() => {
                     try { localStorage.setItem('dogar_products_seeded_v1', 'true'); } catch {}
@@ -2437,12 +2438,16 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     const markup = product.purchasePrice > 0 ? Math.round(((product.sellingPrice - product.purchasePrice) / product.purchasePrice) * 100) : 0;
     
     const cleanLink = typeof product.imageUrl === 'string' ? product.imageUrl.trim() : '';
-    const cleanUploaded = getProductImageUrl(product.uploadedImage || product.image);
+    const cleanGallery = getStoredGalleryImage({
+      uploadedImage: product.uploadedImage,
+      image: product.image
+    });
 
+    const { uploadedImage: _dropUp, imageUrl: _dropUrl, ...baseProduct } = product;
     const newProduct: Product = {
-      ...product,
-      image: cleanUploaded,
-      uploadedImage: cleanUploaded,
+      ...baseProduct,
+      image: '',
+      ...(cleanGallery ? { uploadedImage: cleanGallery } : {}),
       ...(cleanLink ? { imageUrl: cleanLink } : {}),
       id,
       previousPurchasePrice: product.purchasePrice,
@@ -2482,23 +2487,50 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const updateProduct = (id: string, updates: Partial<Product>) => {
     const nowIso = new Date().toISOString();
+    const hasImageFieldUpdate = updates.image !== undefined || updates.uploadedImage !== undefined;
     const cleanUpdates: Partial<Product> = { ...updates };
-    if (typeof cleanUpdates.image === 'string' && cleanUpdates.image.trim()) {
-      cleanUpdates.image = getProductImageUrl(cleanUpdates.image);
-      if (cleanUpdates.image.startsWith('data:image/') || !cleanUpdates.uploadedImage) {
-        cleanUpdates.uploadedImage = cleanUpdates.image;
-      }
-    } else {
-      delete cleanUpdates.image;
+
+    let nextGalleryValue: string | undefined;
+    if (hasImageFieldUpdate) {
+      const rawCandidate =
+        updates.uploadedImage !== undefined
+          ? updates.uploadedImage
+          : updates.image !== undefined
+            ? updates.image
+            : '';
+      nextGalleryValue = isPlaceholderImage(rawCandidate) ? '' : getProductImageUrl(rawCandidate);
+      cleanUpdates.image = '';
+      delete cleanUpdates.uploadedImage;
     }
-    if (updates.imageUrl !== undefined) {
-      cleanUpdates.imageUrl = typeof updates.imageUrl === 'string' ? updates.imageUrl.trim() : '';
+
+    const hasUrlUpdate = updates.imageUrl !== undefined;
+    const trimmedLink = hasUrlUpdate
+      ? (typeof updates.imageUrl === 'string' ? updates.imageUrl.trim() : '')
+      : undefined;
+    if (hasUrlUpdate) {
+      delete cleanUpdates.imageUrl;
     }
+
     const source = (productsRef.current && productsRef.current.length > 0) ? productsRef.current : products;
     let updatedProduct: Product | null = null;
     const nextProducts = source.map(p => {
       if (p.id === id) {
-        const updated = { ...p, ...cleanUpdates, updatedAt: nowIso };
+        const updated: Product = { ...p, ...cleanUpdates, updatedAt: nowIso };
+        if (hasImageFieldUpdate) {
+          updated.image = '';
+          if (nextGalleryValue) {
+            updated.uploadedImage = nextGalleryValue;
+          } else {
+            delete updated.uploadedImage;
+          }
+        }
+        if (hasUrlUpdate) {
+          if (trimmedLink) {
+            updated.imageUrl = trimmedLink;
+          } else {
+            delete updated.imageUrl;
+          }
+        }
         const sellChanged = updates.sellingPrice !== undefined && updates.sellingPrice !== p.sellingPrice;
         const buyChanged = updates.purchasePrice !== undefined && updates.purchasePrice !== p.purchasePrice;
         if (sellChanged || buyChanged) {
@@ -2525,6 +2557,75 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       syncToLocalAndServer({ products: nextProducts });
     }
     showToast('Product updated successfully');
+  };
+
+  const cleanupBase64OnUrlProducts = (): { cleanedCount: number; savedBytes: number } => {
+    const source = productsRef.current && productsRef.current.length > 0 ? productsRef.current : products;
+    const nowIso = new Date().toISOString();
+    let cleanedCount = 0;
+    let savedBytes = 0;
+    const changedProducts: Product[] = [];
+
+    const nextProducts = source.map(p => {
+      const hasUrl = Boolean(typeof p.imageUrl === 'string' && p.imageUrl.trim());
+      const imgIsBase64 = isBase64DataImage(p.image);
+      const upIsBase64 = isBase64DataImage(p.uploadedImage);
+
+      if (hasUrl && (imgIsBase64 || upIsBase64)) {
+        savedBytes += (imgIsBase64 ? p.image.length : 0) + (upIsBase64 && p.uploadedImage ? p.uploadedImage.length : 0);
+        cleanedCount += 1;
+        const { uploadedImage: _dropUp, ...rest } = p;
+        const cleaned: Product = {
+          ...rest,
+          image: '',
+          imageUrl: p.imageUrl!.trim(),
+          updatedAt: nowIso
+        };
+        changedProducts.push(cleaned);
+        return cleaned;
+      }
+
+      if (imgIsBase64 && upIsBase64) {
+        savedBytes += p.image.length;
+        cleanedCount += 1;
+        const cleaned: Product = {
+          ...p,
+          image: '',
+          updatedAt: nowIso
+        };
+        changedProducts.push(cleaned);
+        return cleaned;
+      }
+
+      return p;
+    });
+
+    if (cleanedCount === 0) {
+      showToast('All URL items are already space-optimized!', 'info');
+      return { cleanedCount: 0, savedBytes: 0 };
+    }
+
+    productsRef.current = nextProducts;
+    setProducts(nextProducts);
+    saveCachedProductsToIdb(nextProducts).catch(() => {});
+    syncToLocalAndServer({ products: nextProducts });
+
+    if (!isQuotaPausedRef.current && changedProducts.length > 0) {
+      for (let i = 0; i < changedProducts.length; i += 400) {
+        const batch = writeBatch(db);
+        changedProducts.slice(i, i + 400).forEach(prod => {
+          batch.set(doc(db, 'products', prod.id), cleanForFirestore(prod));
+        });
+        batch.commit().catch(err => reportFirestoreError(err, OperationType.WRITE, 'products'));
+      }
+    }
+
+    const kbSaved = Math.max(1, Math.round(savedBytes / 1024));
+    showToast(
+      `Freed ~${kbSaved >= 1024 ? `${(kbSaved / 1024).toFixed(2)} MB` : `${kbSaved} KB`} across ${cleanedCount} item(s)!`,
+      'success'
+    );
+    return { cleanedCount, savedBytes };
   };
 
   const deleteProduct = (id: string): boolean => {
@@ -3793,6 +3894,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       addProduct,
       updateProduct,
       deleteProduct,
+      cleanupBase64OnUrlProducts,
       quickUpdateDailyPrices,
       applyMarkupToCategory,
       adjustStock,

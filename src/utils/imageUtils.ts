@@ -1,9 +1,13 @@
 import React from 'react';
 
-export const DEFAULT_PRODUCT_IMAGE = '/images/fresh_vegetables_basket_1793434096925.jpg';
+const PLACEHOLDER_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="160" height="160" viewBox="0 0 160 160"><defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#ecfdf5"/><stop offset="100%" stop-color="#d1fae5"/></linearGradient></defs><rect width="160" height="160" rx="24" fill="url(#bg)"/><rect x="34" y="64" width="92" height="54" rx="12" fill="#16a34a" fill-opacity="0.14" stroke="#16a34a" stroke-width="3"/><path d="M52 64c0-16 12-26 28-26s28 10 28 26" fill="none" stroke="#16a34a" stroke-width="3" stroke-linecap="round"/><path d="M62 84c10-12 24-12 36 0-12 10-26 10-36 0z" fill="#16a34a" fill-opacity="0.75"/><circle cx="80" cy="54" r="7" fill="#22c55e"/></svg>`;
+
+export const DEFAULT_PRODUCT_IMAGE = `data:image/svg+xml;utf8,${encodeURIComponent(PLACEHOLDER_SVG)}`;
+
+export const LEGACY_DEFAULT_BASKET_PATH = '/images/fresh_vegetables_basket_1793434096925.jpg';
 
 export const PRESET_IMAGE_OPTIONS = [
-  { label: 'Basket (سبزی ٹوکری)', path: '/images/fresh_vegetables_basket_1793434096925.jpg' },
+  { label: 'Placeholder (زیرو اسپیس پلیس ہولڈر)', path: '' },
   { label: 'Tomatoes (ٹماٹر)', path: '/images/fresh_lahore_tomatoes_1793434098553.jpg' },
   { label: 'Spinach (پالک)', path: '/images/farm_leafy_spinach_1793434098872.jpg' },
   { label: 'Potato & Onion (آلو پیاز)', path: '/images/fresh_potatoes_onions_1793434099256.jpg' },
@@ -17,15 +21,51 @@ export interface ProductImageSource {
 }
 
 /**
+ * Returns true if the image path represents an empty/default placeholder (no custom upload or link).
+ */
+export function isPlaceholderImage(src?: string | null): boolean {
+  if (!src || typeof src !== 'string') return true;
+  const trimmed = src.trim();
+  if (!trimmed) return true;
+  return (
+    trimmed === DEFAULT_PRODUCT_IMAGE ||
+    trimmed.includes('fresh_vegetables_basket_1793434096925.jpg')
+  );
+}
+
+/**
+ * Returns true if the string holds an embedded raster Base64 data URI (uploaded gallery photo).
+ */
+export function isBase64DataImage(src?: string | null): boolean {
+  if (!src || typeof src !== 'string') return false;
+  const trimmed = src.trim();
+  return trimmed.startsWith('data:image/') && !trimmed.startsWith('data:image/svg+xml');
+}
+
+/**
+ * Extracts only an explicitly stored gallery/preset image (returns '' when placeholder-only).
+ */
+export function getStoredGalleryImage(source?: ProductImageSource | null): string {
+  if (!source) return '';
+  const candidates = [source.uploadedImage, source.fallbackImage, source.image];
+  for (const cand of candidates) {
+    if (typeof cand === 'string' && cand.trim() && !isPlaceholderImage(cand)) {
+      return getProductImageUrl(cand);
+    }
+  }
+  return '';
+}
+
+/**
  * Normalizes any image URL or legacy path (e.g. /src/assets/images/...)
- * into a valid production URL path.
+ * into a valid production URL path or lightweight SVG placeholder.
  */
 export function getProductImageUrl(src?: string): string {
-  if (!src || typeof src !== 'string' || !src.trim()) {
+  if (isPlaceholderImage(src)) {
     return DEFAULT_PRODUCT_IMAGE;
   }
 
-  const trimmed = src.trim();
+  const trimmed = src!.trim();
 
   // Data URLs (e.g. base64 uploaded custom images)
   if (trimmed.startsWith('data:image/')) {
@@ -55,8 +95,8 @@ export function getProductImageUrl(src?: string): string {
 /**
  * First-priority URL resolver:
  * 1) `imageUrl` (external link provided by user)
- * 2) `uploadedImage` / `fallbackImage` / `image` (uploaded photo)
- * 3) DEFAULT_PRODUCT_IMAGE
+ * 2) `uploadedImage` / `fallbackImage` / `image` (explicitly uploaded gallery photo)
+ * 3) Lightweight inline SVG DEFAULT_PRODUCT_IMAGE placeholder (0 DB weight)
  */
 export function resolveProductImage(source?: ProductImageSource | string | null): string {
   if (!source) return DEFAULT_PRODUCT_IMAGE;
@@ -66,21 +106,23 @@ export function resolveProductImage(source?: ProductImageSource | string | null)
   if (link) {
     return getProductImageUrl(link);
   }
-  return getProductImageUrl(source.uploadedImage || source.fallbackImage || source.image);
+  const gallery = getStoredGalleryImage(source);
+  return gallery || DEFAULT_PRODUCT_IMAGE;
 }
 
 /**
  * Returns the backup uploaded/local image path for when a primary `imageUrl` link fails or is unavailable.
+ * Falls back to lightweight SVG placeholder when no gallery image exists.
  */
 export function resolveProductFallbackImage(source?: ProductImageSource | null): string {
   if (!source) return DEFAULT_PRODUCT_IMAGE;
-  return getProductImageUrl(source.uploadedImage || source.fallbackImage || source.image);
+  return getStoredGalleryImage(source) || DEFAULT_PRODUCT_IMAGE;
 }
 
 /**
  * Safe image error handler:
  * 1) If a primary `imageUrl` failed and a distinct uploaded `fallbackSrc` exists, falls back to the uploaded image first.
- * 2) Otherwise falls back cleanly to DEFAULT_PRODUCT_IMAGE without looping infinitely.
+ * 2) Otherwise falls back cleanly to lightweight inline SVG DEFAULT_PRODUCT_IMAGE without looping infinitely.
  */
 export function handleImageFallback(
   e: React.SyntheticEvent<HTMLImageElement, Event>,
@@ -89,7 +131,9 @@ export function handleImageFallback(
   const target = e.currentTarget;
   if (!target) return;
 
-  const normalizedFallback = fallbackSrc ? getProductImageUrl(fallbackSrc) : '';
+  const normalizedFallback = fallbackSrc && !isPlaceholderImage(fallbackSrc)
+    ? getProductImageUrl(fallbackSrc)
+    : '';
   const currentSrc = target.getAttribute('src') || target.src || '';
 
   if (
@@ -104,7 +148,8 @@ export function handleImageFallback(
     return;
   }
 
-  if (!target.src.includes('fresh_vegetables_basket_1793434096925.jpg')) {
+  if (target.dataset.triedPlaceholder !== '1') {
+    target.dataset.triedPlaceholder = '1';
     target.src = DEFAULT_PRODUCT_IMAGE;
   }
 }

@@ -27,6 +27,8 @@ import { useStore } from '../../context/StoreContext';
 import { Product, ProductCategory, BaseUnitType } from '../../types';
 import { 
   getProductImageUrl,
+  getStoredGalleryImage,
+  isBase64DataImage,
   resolveProductImage,
   resolveProductFallbackImage,
   handleImageFallback, 
@@ -46,6 +48,7 @@ export const DogarProductEditView: React.FC = () => {
     addProduct, 
     updateProduct, 
     deleteProduct, 
+    cleanupBase64OnUrlProducts,
     quickUpdateDailyPrices, 
     showToast, 
     darkMode, 
@@ -144,7 +147,7 @@ export const DogarProductEditView: React.FC = () => {
   const [formBaseUnit, setFormBaseUnit] = useState<BaseUnitType>('KG');
   const [formSellingPrice, setFormSellingPrice] = useState<number>(100);
   const [formPurchasePrice, setFormPurchasePrice] = useState<number>(80);
-  const [formImage, setFormImage] = useState<string>(PRESET_IMAGE_OPTIONS[0].path);
+  const [formImage, setFormImage] = useState<string>('');
   const [formIsActive, setFormIsActive] = useState<boolean>(true);
   const [customImageUrl, setCustomImageUrl] = useState<string>('');
   const [isUploadingImage, setIsUploadingImage] = useState<boolean>(false);
@@ -157,7 +160,7 @@ export const DogarProductEditView: React.FC = () => {
     setFormBaseUnit('KG');
     setFormSellingPrice(100);
     setFormPurchasePrice(80);
-    setFormImage(PRESET_IMAGE_OPTIONS[0].path);
+    setFormImage('');
     setFormIsActive(true);
     setCustomImageUrl('');
     setIsEditModalOpen(true);
@@ -171,7 +174,7 @@ export const DogarProductEditView: React.FC = () => {
     setFormBaseUnit(p.baseUnit);
     setFormSellingPrice(p.sellingPrice);
     setFormPurchasePrice(p.purchasePrice || Math.round(p.sellingPrice * 0.8));
-    setFormImage(p.uploadedImage || p.image || PRESET_IMAGE_OPTIONS[0].path);
+    setFormImage(getStoredGalleryImage(p));
     setFormIsActive(p.isActive !== false);
     setCustomImageUrl(p.imageUrl || '');
     setIsEditModalOpen(true);
@@ -210,7 +213,7 @@ export const DogarProductEditView: React.FC = () => {
     }
 
     const trimmedLink = customImageUrl.trim();
-    const uploadedBackup = formImage || PRESET_IMAGE_OPTIONS[0].path;
+    const galleryPhoto = formImage.trim();
     const standardizedName = formName.trim();
 
     if (editingProduct) {
@@ -222,8 +225,8 @@ export const DogarProductEditView: React.FC = () => {
         sellingPrice: Number(formSellingPrice) || 0,
         purchasePrice: Number(formPurchasePrice) || 0,
         imageUrl: trimmedLink,
-        image: uploadedBackup,
-        uploadedImage: uploadedBackup,
+        image: '',
+        uploadedImage: galleryPhoto,
         isActive: formIsActive
       });
       showToast(`${standardizedName} updated successfully!`);
@@ -241,8 +244,8 @@ export const DogarProductEditView: React.FC = () => {
         currentStock: 50,
         minStockAlert: 10,
         imageUrl: trimmedLink,
-        image: uploadedBackup,
-        uploadedImage: uploadedBackup,
+        image: '',
+        uploadedImage: galleryPhoto,
         description: `${standardizedName} fresh mandi quality from Dogar Sabzi`,
         isActive: formIsActive
       });
@@ -418,6 +421,25 @@ export const DogarProductEditView: React.FC = () => {
         { lossCount: 0, lowMarginCount: 0, changedCount: 0 }
       )
     : { lossCount: 0, lowMarginCount: 0, changedCount: 0 };
+
+  const redundantBase64Stats = isOwner
+    ? products.reduce(
+        (acc, p) => {
+          const hasUrl = Boolean(typeof p.imageUrl === 'string' && p.imageUrl.trim());
+          const imgB64 = isBase64DataImage(p.image);
+          const upB64 = isBase64DataImage(p.uploadedImage);
+          if (hasUrl && (imgB64 || upB64)) {
+            acc.count += 1;
+            acc.bytes += (imgB64 ? p.image.length : 0) + (upB64 && p.uploadedImage ? p.uploadedImage.length : 0);
+          } else if (imgB64 && upB64) {
+            acc.count += 1;
+            acc.bytes += p.image.length;
+          }
+          return acc;
+        },
+        { count: 0, bytes: 0 }
+      )
+    : { count: 0, bytes: 0 };
 
   const handleAutoFixLossRates = () => {
     if (!isOwner) return;
@@ -638,6 +660,33 @@ export const DogarProductEditView: React.FC = () => {
           </button>
         </div>
       </div>
+
+      {/* 2.0 Space Optimizer Banner when URL-linked items still carry old Base64 photo data */}
+      {isOwner && redundantBase64Stats.count > 0 && (
+        <div
+          className={`max-w-full overflow-x-hidden min-w-0 rounded-2xl p-3.5 border flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 ${
+            darkMode ? 'bg-emerald-950/35 border-emerald-500/30 text-emerald-100' : 'bg-emerald-50 border-emerald-200 text-emerald-950'
+          }`}
+        >
+          <div className="min-w-0">
+            <div className="text-xs font-black">
+              Free ~{redundantBase64Stats.bytes >= 1024 * 1024
+                ? `${(redundantBase64Stats.bytes / (1024 * 1024)).toFixed(2)} MB`
+                : `${Math.max(1, Math.round(redundantBase64Stats.bytes / 1024))} KB`} Storage Space ({redundantBase64Stats.count} URL item{redundantBase64Stats.count > 1 ? 's' : ''})
+            </div>
+            <p className="text-[11px] opacity-80 mt-0.5">
+              ان آئٹمز پر URL لنک پہلے سے موجود ہے — پرانی اپلوڈڈ Base64 امیج ہٹا کر اسپیس خالی کریں (URL تصویر محفوظ رہے گی)۔
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => cleanupBase64OnUrlProducts()}
+            className="px-3.5 min-h-[38px] rounded-xl bg-[#22C55E] hover:bg-[#1fa950] text-slate-950 font-black text-xs cursor-pointer shrink-0 whitespace-nowrap"
+          >
+            Clean Old Base64 & Free Space
+          </button>
+        </div>
+      )}
 
       {/* 2A. Admin-Only Smart Rate Alerts & Yesterday vs Today Mandi Comparison */}
       {isOwner && (
@@ -1463,18 +1512,18 @@ export const DogarProductEditView: React.FC = () => {
                   </p>
                 </div>
 
-                {/* 2nd Priority: Uploaded Photo Backup */}
+                {/* 2. Optional Gallery Upload (Saved ONLY if uploaded; otherwise lightweight 0 KB placeholder is used) */}
                 <div>
                   <label className="block font-bold mb-1 opacity-90 text-[11px]">
-                    2nd Priority (Backup): Upload Image (بیک اپ تصویر)
+                    2nd Priority (Optional): Gallery Photo (گیلری سے اپلوڈ — ورنہ ہلکا پلیس ہولڈر)
                   </label>
                   <div className="flex items-center gap-3">
                     <div className="w-14 h-14 rounded-xl overflow-hidden bg-black/20 border border-white/10 shrink-0 flex items-center justify-center">
                       <img
-                        src={resolveProductImage({ imageUrl: customImageUrl, image: formImage })}
+                        src={resolveProductImage({ imageUrl: customImageUrl, uploadedImage: formImage })}
                         alt="Preview"
                         referrerPolicy="no-referrer"
-                        onError={(e) => handleImageFallback(e, getProductImageUrl(formImage))}
+                        onError={(e) => handleImageFallback(e, formImage ? getProductImageUrl(formImage) : undefined)}
                         className="w-full h-full object-cover"
                       />
                     </div>
@@ -1485,7 +1534,7 @@ export const DogarProductEditView: React.FC = () => {
                         ${darkMode ? 'bg-[#18261D] border-[#273B2C] hover:bg-[#203327]' : 'bg-slate-100 border-slate-200 hover:bg-slate-200'}
                       `}>
                         <Upload size={13} />
-                        <span>{isUploadingImage ? 'Uploading...' : 'Upload Image'}</span>
+                        <span>{isUploadingImage ? 'Uploading...' : formImage ? 'Change Photo' : 'Upload from Gallery'}</span>
                         <input
                           type="file"
                           accept="image/*"
@@ -1494,13 +1543,26 @@ export const DogarProductEditView: React.FC = () => {
                           className="hidden"
                         />
                       </label>
+                      {formImage && (
+                        <button
+                          type="button"
+                          onClick={() => setFormImage('')}
+                          className="px-3 min-h-[38px] py-1.5 rounded-xl border border-rose-500/35 bg-rose-500/10 text-rose-400 hover:bg-rose-500/20 text-[11px] font-bold cursor-pointer"
+                        >
+                          Remove Photo (Free Space)
+                        </button>
+                      )}
                       {customImageUrl.trim() ? (
                         <span className="text-[10px] font-bold px-2 py-1 rounded-lg bg-[#22C55E]/15 text-[#16834A] dark:text-[#22C55E]">
-                          Active: URL Link (1st Priority)
+                          Active: URL Link (Zero Image Bloat)
+                        </span>
+                      ) : formImage ? (
+                        <span className="text-[10px] font-semibold px-2 py-1 rounded-lg bg-amber-500/15 text-amber-400">
+                          Active: Gallery Photo (~{Math.max(1, Math.round(formImage.length / 1024))} KB)
                         </span>
                       ) : (
-                        <span className="text-[10px] font-semibold opacity-70">
-                          Active: Uploaded Photo
+                        <span className="text-[10px] font-semibold px-2 py-1 rounded-lg bg-emerald-500/10 text-emerald-400">
+                          Active: Lightweight Placeholder (0 KB)
                         </span>
                       )}
                     </div>

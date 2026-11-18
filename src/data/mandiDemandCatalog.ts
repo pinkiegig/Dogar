@@ -1,5 +1,10 @@
 import { DemandListItem, DemandUnitType, Product } from '../types';
-import { resolveProductImage, resolveProductFallbackImage } from '../utils/imageUtils';
+import {
+  DEFAULT_PRODUCT_IMAGE,
+  isPlaceholderImage,
+  resolveProductImage,
+  resolveProductFallbackImage
+} from '../utils/imageUtils';
 
 export interface MandiCatalogEntry {
   key: string;
@@ -32,22 +37,22 @@ interface StandardMandiItem {
   aliases: string;
 }
 
-const IMG_BASKET = '/images/fresh_vegetables_basket_1793434096925.jpg';
+const IMG_BASKET = DEFAULT_PRODUCT_IMAGE;
 const IMG_TOMATO = '/images/fresh_lahore_tomatoes_1793434098553.jpg';
 const IMG_SPINACH = '/images/farm_leafy_spinach_1793434098872.jpg';
 const IMG_POTATO_ONION = '/images/fresh_potatoes_onions_1793434099256.jpg';
 
 const DEFAULT_STOCK_IMAGES = new Set([
   IMG_BASKET,
+  '/images/fresh_vegetables_basket_1793434096925.jpg',
   IMG_TOMATO,
   IMG_SPINACH,
   IMG_POTATO_ONION
 ]);
 
 export const isCustomUploadedProductImage = (img?: string): boolean => {
-  if (!img || typeof img !== 'string') return false;
-  const trimmed = img.trim();
-  if (!trimmed) return false;
+  if (isPlaceholderImage(img)) return false;
+  const trimmed = img!.trim();
   return !DEFAULT_STOCK_IMAGES.has(trimmed);
 };
 

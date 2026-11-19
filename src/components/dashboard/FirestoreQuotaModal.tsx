@@ -16,11 +16,12 @@ import { useStore } from '../../context/StoreContext';
 import { FIRESTORE_QUOTA_UPGRADE_URL, FIRESTORE_USAGE_CONSOLE_URL } from '../../lib/firebase';
 import {
   FIRESTORE_FREE_TIER_LIMITS,
-  FirestoreDailyUsage,
+  FirestoreUsageMetrics,
   estimateUtf8Bytes,
   fetchFirestoreUsageMetrics,
   formatBytesCompact,
-  getFirestoreDailyUsage,
+  formatExactQuotaPct,
+  getSynchronizedUsageMetrics,
   getTimeUntilQuotaReset,
   resetTodayUsageCounter,
   subscribeFirestoreUsage
@@ -52,14 +53,14 @@ export const FirestoreQuotaModal: React.FC<FirestoreQuotaModalProps> = ({ isOpen
     showToast
   } = useStore();
 
-  const [usage, setUsage] = useState<FirestoreDailyUsage>(() => getFirestoreDailyUsage());
+  const [usage, setUsage] = useState<FirestoreUsageMetrics>(() => getSynchronizedUsageMetrics());
   const [resetCountdown, setResetCountdown] = useState(() => getTimeUntilQuotaReset());
   const [isRetryingSync, setIsRetryingSync] = useState(false);
   const [isOptimizing, setIsOptimizing] = useState(false);
 
   useEffect(() => {
     if (!isOpen) return;
-    setUsage(getFirestoreDailyUsage());
+    setUsage(getSynchronizedUsageMetrics());
     setResetCountdown(getTimeUntilQuotaReset());
 
     fetchFirestoreUsageMetrics()
@@ -68,30 +69,8 @@ export const FirestoreQuotaModal: React.FC<FirestoreQuotaModalProps> = ({ isOpen
       })
       .catch(() => {});
 
-    const unsub = subscribeFirestoreUsage((next) => {
-      const wasExplicitReset =
-        next.reads === 0 &&
-        next.writes === 0 &&
-        next.deletes === 0 &&
-        next.cacheHits === 0 &&
-        next.quotaExceededAt === null;
-
-      if (wasExplicitReset) {
-        setUsage(next);
-        return;
-      }
-
-      setUsage((prev) => ({
-        ...prev,
-        dayKey: next.dayKey,
-        reads: Math.max(prev.reads, next.reads),
-        writes: Math.max(prev.writes, next.writes),
-        deletes: Math.max(prev.deletes, next.deletes),
-        cacheHits: Math.max(prev.cacheHits, next.cacheHits),
-        quotaExceededAt: prev.quotaExceededAt || next.quotaExceededAt,
-        lastUpdatedAt: next.lastUpdatedAt,
-        byCollection: next.byCollection
-      }));
+    const unsub = subscribeFirestoreUsage((synced) => {
+      setUsage(synced);
     });
     const timer = window.setInterval(() => {
       setResetCountdown(getTimeUntilQuotaReset());
@@ -153,30 +132,24 @@ export const FirestoreQuotaModal: React.FC<FirestoreQuotaModalProps> = ({ isOpen
 
   const isExhausted = isQuotaPaused || Boolean(usage.quotaExceededAt);
 
-  const readPct = Math.min(100, Math.round((usage.reads / FIRESTORE_FREE_TIER_LIMITS.readsPerDay) * 100));
-  const writePct = Math.min(100, Math.round((usage.writes / FIRESTORE_FREE_TIER_LIMITS.writesPerDay) * 100));
-  const deletePct = Math.min(100, Math.round((usage.deletes / FIRESTORE_FREE_TIER_LIMITS.deletesPerDay) * 100));
-  const storagePct = Math.min(
-    100,
-    Math.max(
-      totalStorageBytes > 0 ? 0.1 : 0,
-      Number(((totalStorageBytes / FIRESTORE_FREE_TIER_LIMITS.storageBytesLimit) * 100).toFixed(2))
-    )
-  );
+  const readPctObj = formatExactQuotaPct(usage.reads, FIRESTORE_FREE_TIER_LIMITS.readsPerDay);
+  const writePctObj = formatExactQuotaPct(usage.writes, FIRESTORE_FREE_TIER_LIMITS.writesPerDay);
+  const deletePctObj = formatExactQuotaPct(usage.deletes, FIRESTORE_FREE_TIER_LIMITS.deletesPerDay);
+  const storagePctObj = formatExactQuotaPct(totalStorageBytes, FIRESTORE_FREE_TIER_LIMITS.storageBytesLimit);
 
-  const readsRemaining = isExhausted ? 0 : Math.max(0, FIRESTORE_FREE_TIER_LIMITS.readsPerDay - usage.reads);
-  const writesRemaining = isExhausted ? 0 : Math.max(0, FIRESTORE_FREE_TIER_LIMITS.writesPerDay - usage.writes);
-  const deletesRemaining = isExhausted ? 0 : Math.max(0, FIRESTORE_FREE_TIER_LIMITS.deletesPerDay - usage.deletes);
+  const readsRemaining = Math.max(0, FIRESTORE_FREE_TIER_LIMITS.readsPerDay - usage.reads);
+  const writesRemaining = Math.max(0, FIRESTORE_FREE_TIER_LIMITS.writesPerDay - usage.writes);
+  const deletesRemaining = Math.max(0, FIRESTORE_FREE_TIER_LIMITS.deletesPerDay - usage.deletes);
 
   const getBarColor = (pct: number) => {
-    if (isExhausted || pct >= 90) return 'bg-rose-500';
+    if (pct >= 90) return 'bg-rose-500';
     if (pct >= 65) return 'bg-amber-500';
     return 'bg-[#22C55E]';
   };
 
   const handleResetLocal = () => {
     resetTodayUsageCounter();
-    setUsage(getFirestoreDailyUsage());
+    setUsage(getSynchronizedUsageMetrics());
     showToast('Today’s local device quota counter reset to 0.');
   };
 
@@ -264,14 +237,14 @@ export const FirestoreQuotaModal: React.FC<FirestoreQuotaModalProps> = ({ isOpen
               <div className="text-xs min-w-0">
                 <div className="font-black">
                   {isExhausted
-                    ? 'Daily Free Quota Reached — Cloud Sync Paused'
+                    ? 'Firebase Quota Limit Triggered — Cloud Sync Paused'
                     : isFirestoreConnected
                       ? 'Firestore Cloud Sync Healthy (Free Tier Active)'
                       : 'Running on Local Cache (Waiting for Cloud Connection)'}
                 </div>
                 <p className={`text-[11px] mt-0.5 ${darkMode ? 'text-slate-300' : 'text-slate-600'}`}>
                   {isExhausted
-                    ? `Project quota limit hit today. All data stays safe in local cache & resets in ${resetCountdown.label}.`
+                    ? `Firebase returned resource-exhausted for this project. Tracked server usage below is exact (${usage.reads.toLocaleString()} reads / ${readPctObj.label}); external traffic or other app URLs sharing this Firebase DB used the rest.`
                     : `Local cache hits today: ${usage.cacheHits.toLocaleString()} (0 Firestore reads spent). Next reset in ${resetCountdown.label}.`}
                 </p>
               </div>
@@ -307,7 +280,7 @@ export const FirestoreQuotaModal: React.FC<FirestoreQuotaModalProps> = ({ isOpen
             </div>
           </div>
 
-          {/* 4 Main Daily Quota Cards */}
+          {/* 4 Main Daily Quota Cards (100% Exact Backend Numbers, Zero Distortion) */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             {/* Card 1: Reads */}
             <div
@@ -320,15 +293,16 @@ export const FirestoreQuotaModal: React.FC<FirestoreQuotaModalProps> = ({ isOpen
                   <ArrowDownUp size={15} className="text-[#22C55E]" />
                   <span>Daily Document Reads</span>
                 </div>
-                <span className="text-xs font-black tabular-nums">
-                  {isExhausted ? '100%' : `${readPct}%`}
-                </span>
+                <span className="text-xs font-black tabular-nums">{readPctObj.label}</span>
               </div>
 
               <div className="w-full h-2.5 rounded-lg bg-slate-700/25 overflow-hidden">
                 <div
-                  className={`h-full transition-all duration-300 ${getBarColor(readPct)}`}
-                  style={{ width: `${isExhausted ? 100 : Math.max(usage.reads > 0 ? 2 : 0, readPct)}%` }}
+                  className={`h-full transition-all duration-300 ${getBarColor(readPctObj.pct)}`}
+                  style={{
+                    width: `${readPctObj.pct}%`,
+                    minWidth: usage.reads > 0 ? '2px' : undefined
+                  }}
                 />
               </div>
 
@@ -353,15 +327,16 @@ export const FirestoreQuotaModal: React.FC<FirestoreQuotaModalProps> = ({ isOpen
                   <Zap size={15} className="text-sky-400" />
                   <span>Daily Document Writes</span>
                 </div>
-                <span className="text-xs font-black tabular-nums">
-                  {isExhausted ? '100%' : `${writePct}%`}
-                </span>
+                <span className="text-xs font-black tabular-nums">{writePctObj.label}</span>
               </div>
 
               <div className="w-full h-2.5 rounded-lg bg-slate-700/25 overflow-hidden">
                 <div
-                  className={`h-full transition-all duration-300 ${getBarColor(writePct)}`}
-                  style={{ width: `${isExhausted ? 100 : Math.max(usage.writes > 0 ? 2 : 0, writePct)}%` }}
+                  className={`h-full transition-all duration-300 ${getBarColor(writePctObj.pct)}`}
+                  style={{
+                    width: `${writePctObj.pct}%`,
+                    minWidth: usage.writes > 0 ? '2px' : undefined
+                  }}
                 />
               </div>
 
@@ -386,13 +361,16 @@ export const FirestoreQuotaModal: React.FC<FirestoreQuotaModalProps> = ({ isOpen
                   <Trash2 size={15} className="text-amber-400" />
                   <span>Daily Document Deletes</span>
                 </div>
-                <span className="text-xs font-black tabular-nums">{deletePct}%</span>
+                <span className="text-xs font-black tabular-nums">{deletePctObj.label}</span>
               </div>
 
               <div className="w-full h-2.5 rounded-lg bg-slate-700/25 overflow-hidden">
                 <div
-                  className={`h-full transition-all duration-300 ${getBarColor(deletePct)}`}
-                  style={{ width: `${Math.max(usage.deletes > 0 ? 2 : 0, deletePct)}%` }}
+                  className={`h-full transition-all duration-300 ${getBarColor(deletePctObj.pct)}`}
+                  style={{
+                    width: `${deletePctObj.pct}%`,
+                    minWidth: usage.deletes > 0 ? '2px' : undefined
+                  }}
                 />
               </div>
 
@@ -417,13 +395,16 @@ export const FirestoreQuotaModal: React.FC<FirestoreQuotaModalProps> = ({ isOpen
                   <HardDrive size={15} className="text-violet-400" />
                   <span>Stored Database Size</span>
                 </div>
-                <span className="text-xs font-black tabular-nums">{storagePct}%</span>
+                <span className="text-xs font-black tabular-nums">{storagePctObj.label}</span>
               </div>
 
               <div className="w-full h-2.5 rounded-lg bg-slate-700/25 overflow-hidden">
                 <div
                   className="h-full bg-violet-500 transition-all duration-300"
-                  style={{ width: `${Math.max(totalStorageBytes > 0 ? 2 : 0, storagePct)}%` }}
+                  style={{
+                    width: `${storagePctObj.pct}%`,
+                    minWidth: totalStorageBytes > 0 ? '2px' : undefined
+                  }}
                 />
               </div>
 
@@ -450,7 +431,8 @@ export const FirestoreQuotaModal: React.FC<FirestoreQuotaModalProps> = ({ isOpen
               }`}
             >
               <h4 className="text-xs font-black uppercase tracking-wide">
-                Collection-Wise Storage &amp; Today&apos;s Usage (This Device)
+                Collection-Wise Storage &amp; Today&apos;s Usage ({usage.activeDevicesCount}{' '}
+                {usage.activeDevicesCount === 1 ? 'Device' : 'Devices'})
               </h4>
               <span className="text-[11px] text-slate-400 tabular-nums">
                 {collectionStats.reduce((s, c) => s + c.count, 0)} docs loaded
@@ -510,12 +492,12 @@ export const FirestoreQuotaModal: React.FC<FirestoreQuotaModalProps> = ({ isOpen
                 : 'bg-slate-50 border-slate-200 text-slate-600'
             }`}
           >
-            <div className="font-bold text-[#22C55E]">Note (Quota Tracking Details):</div>
+            <div className="font-bold text-[#22C55E]">Note (Exact Backend Telemetry):</div>
             <p>
-              • Ye meter is device/browser par aaj (Pacific Time day) hone wale har Firestore server read, write aur delete ko live count karta hai. Local cache reads par <strong>0</strong> quota kharch hota hai.
+              • Ye meter backend server (<code>/api/firestore/usage</code>) par aaj (Pacific Time day) record hone wale tamam terminals ke exact reads, writes aur deletes ko bina kisi adjustment ke dikhata hai. Local cache reads par <strong>0</strong> quota kharch hota hai.
             </p>
             <p>
-              • Agar ek hi waqt par customers ya staff ke multiple phones app khole hue hain, to poore Firebase project ka combined live graph aur exact billing usage dekhne ke liye{' '}
+              • Poore Firebase project ka official billing graph dekhne ke liye{' '}
               <a
                 href={FIRESTORE_USAGE_CONSOLE_URL}
                 target="_blank"

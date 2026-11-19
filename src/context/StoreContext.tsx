@@ -74,6 +74,7 @@ import {
 import { loadCachedProductsFromIdb, saveCachedProductsToIdb } from '../utils/idbCache';
 import { isCustomUploadedProductImage } from '../data/mandiDemandCatalog';
 import {
+  clearLocalQuotaExceededFlag,
   clearQuotaExceededFlag,
   getFirestoreDailyUsage,
   getFirestoreQuotaDayKey,
@@ -714,10 +715,9 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       localStorage.setItem('dogar_categories', JSON.stringify(nextCats));
     } catch {}
     if (!isQuotaPausedRef.current) {
-      trackFirestoreWrite('settings', 1);
-      setDoc(doc(db, 'settings', 'categories'), { list: nextCats }).catch((e) =>
-        reportFirestoreError(e, OperationType.WRITE, 'settings/categories')
-      );
+      setDoc(doc(db, 'settings', 'categories'), { list: nextCats })
+        .then(() => trackFirestoreWrite('settings', 1))
+        .catch((e) => reportFirestoreError(e, OperationType.WRITE, 'settings/categories'));
     }
     showToast(`Category "${trimmed}" added!`, 'success');
     return true;
@@ -735,10 +735,9 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       localStorage.setItem('dogar_categories', JSON.stringify(nextCats));
     } catch {}
     if (!isQuotaPausedRef.current) {
-      trackFirestoreWrite('settings', 1);
-      setDoc(doc(db, 'settings', 'categories'), { list: nextCats }).catch((e) =>
-        reportFirestoreError(e, OperationType.WRITE, 'settings/categories')
-      );
+      setDoc(doc(db, 'settings', 'categories'), { list: nextCats })
+        .then(() => trackFirestoreWrite('settings', 1))
+        .catch((e) => reportFirestoreError(e, OperationType.WRITE, 'settings/categories'));
     }
     showToast(`Category "${name}" removed!`, 'success');
     return true;
@@ -862,8 +861,8 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     if (isQuotaPausedRef.current) return;
     try {
       const clean = cleanForFirestore(data);
-      trackFirestoreWrite(collectionName, 1);
       await setDoc(doc(db, collectionName, id), clean);
+      trackFirestoreWrite(collectionName, 1);
     } catch (err) {
       reportFirestoreError(err, OperationType.WRITE, `${collectionName}/${id}`);
     }
@@ -872,8 +871,8 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const deleteDocFromFirestore = async (collectionName: string, id: string) => {
     if (isQuotaPausedRef.current) return;
     try {
-      trackFirestoreDelete(collectionName, 1);
       await deleteDoc(doc(db, collectionName, id));
+      trackFirestoreDelete(collectionName, 1);
     } catch (err) {
       reportFirestoreError(err, OperationType.DELETE, `${collectionName}/${id}`);
     }
@@ -887,8 +886,8 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         updatedAt: new Date().toISOString(),
         products: buildCatalogBundleProducts(productsList)
       });
-      trackFirestoreWrite('settings', 1);
       await setDoc(doc(db, 'settings', 'catalog_bundle'), bundlePayload);
+      trackFirestoreWrite('settings', 1);
     } catch (err) {
       reportFirestoreError(err, OperationType.WRITE, 'settings/catalog_bundle');
     }
@@ -1118,15 +1117,12 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
       // 2. Connect to Cloud Firestore with minimal Tier-1 Storefront listeners (uses persistent IndexedDB cache)
       try {
-        if (isQuotaPausedRef.current) {
-          await pauseFirestoreNetwork();
-          return;
-        }
-
-        // Fast check against server usage telemetry (0 Firestore reads) to avoid triggering backoff errors on an already-exhausted day
+        // Fast check against server usage telemetry (0 Firestore reads) to synchronize quota status across devices & avoid stale browser flags
+        let serverQuotaStatusChecked = false;
         try {
           const usageRes = await fetch(`/api/firestore/usage?dayKey=${encodeURIComponent(getFirestoreQuotaDayKey())}`);
           if (usageRes.ok) {
+            serverQuotaStatusChecked = true;
             const usageJson = await usageRes.json();
             if (usageJson?.quotaExceededAt) {
               markFirestoreQuotaExceeded();
@@ -1138,9 +1134,20 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
               );
               await pauseFirestoreNetwork();
               return;
+            } else if (isQuotaPausedRef.current) {
+              // Server says quota flag is cleared (e.g., Admin clicked Retry Sync on another tab/device)
+              clearLocalQuotaExceededFlag();
+              isQuotaPausedRef.current = false;
+              setIsQuotaPaused(false);
+              setFirestoreQuotaError(null);
             }
           }
         } catch {}
+
+        if (!serverQuotaStatusChecked && isQuotaPausedRef.current) {
+          await pauseFirestoreNetwork();
+          return;
+        }
 
         if (isCancelled || isQuotaPausedRef.current) {
           return;
@@ -2184,7 +2191,8 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       try {
         const batch = writeBatch(db);
         batch.set(doc(db, 'orders', orderId), cleanForFirestore(newOrder));
-        trackFirestoreWrite('orders', 1);
+        let settingsWritesCount = 0;
+        let customerWritesCount = 0;
         if (changedProducts.length > 0) {
           batch.set(
             doc(db, 'settings', 'catalog_bundle'),
@@ -2194,13 +2202,20 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
               products: buildCatalogBundleProducts(updatedProducts)
             })
           );
-          trackFirestoreWrite('settings', 1);
+          settingsWritesCount = 1;
         }
         if (updatedCustomerRecord) {
           batch.set(doc(db, 'customers', (updatedCustomerRecord as Customer).id), cleanForFirestore(updatedCustomerRecord));
-          trackFirestoreWrite('customers', 1);
+          customerWritesCount = 1;
         }
-        batch.commit().catch(err => reportFirestoreError(err, OperationType.WRITE, 'orders'));
+        batch
+          .commit()
+          .then(() => {
+            trackFirestoreWrite('orders', 1);
+            if (settingsWritesCount > 0) trackFirestoreWrite('settings', settingsWritesCount);
+            if (customerWritesCount > 0) trackFirestoreWrite('customers', customerWritesCount);
+          })
+          .catch(err => reportFirestoreError(err, OperationType.WRITE, 'orders'));
       } catch (err) {
         reportFirestoreError(err, OperationType.WRITE, 'orders');
       }
@@ -2355,9 +2370,12 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     if (!isQuotaPausedRef.current) {
       try {
         const batch = writeBatch(db);
+        let orderWritesCount = 0;
+        let settingsWritesCount = 0;
+        let customerWritesCount = 0;
         if (cancelledOrder) {
           batch.set(doc(db, 'orders', orderId), cleanForFirestore(cancelledOrder));
-          trackFirestoreWrite('orders', 1);
+          orderWritesCount = 1;
         }
         if (restoredProducts.length > 0) {
           batch.set(
@@ -2368,13 +2386,20 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
               products: buildCatalogBundleProducts(updatedProducts)
             })
           );
-          trackFirestoreWrite('settings', 1);
+          settingsWritesCount = 1;
         }
         if (updatedCustomerRecord) {
           batch.set(doc(db, 'customers', (updatedCustomerRecord as Customer).id), cleanForFirestore(updatedCustomerRecord));
-          trackFirestoreWrite('customers', 1);
+          customerWritesCount = 1;
         }
-        batch.commit().catch(e => reportFirestoreError(e, OperationType.WRITE, 'orders'));
+        batch
+          .commit()
+          .then(() => {
+            if (orderWritesCount > 0) trackFirestoreWrite('orders', orderWritesCount);
+            if (settingsWritesCount > 0) trackFirestoreWrite('settings', settingsWritesCount);
+            if (customerWritesCount > 0) trackFirestoreWrite('customers', customerWritesCount);
+          })
+          .catch(e => reportFirestoreError(e, OperationType.WRITE, 'orders'));
       } catch (e) {
         reportFirestoreError(e, OperationType.WRITE, 'orders');
       }

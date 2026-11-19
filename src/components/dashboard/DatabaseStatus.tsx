@@ -18,7 +18,8 @@ import {
   estimateUtf8Bytes,
   fetchFirestoreUsageMetrics,
   formatBytesCompact,
-  getFirestoreDailyUsage,
+  formatExactQuotaPct,
+  getSynchronizedUsageMetrics,
   getTimeUntilQuotaReset,
   subscribeFirestoreUsage
 } from '../../utils/firestoreQuotaTracker';
@@ -47,16 +48,7 @@ export const DatabaseStatus: React.FC<DatabaseStatusProps> = ({ onOpenDetails })
     darkMode
   } = useStore();
 
-  const [metrics, setMetrics] = useState<FirestoreUsageMetrics>(() => {
-    const local = getFirestoreDailyUsage();
-    return {
-      ...local,
-      activeDevicesCount: 1,
-      fetchedAt: new Date().toISOString(),
-      source: 'local',
-      serverReachable: false
-    };
-  });
+  const [metrics, setMetrics] = useState<FirestoreUsageMetrics>(() => getSynchronizedUsageMetrics());
   const [isInitialLoading, setIsInitialLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [isRetryingCloud, setIsRetryingCloud] = useState(false);
@@ -71,10 +63,10 @@ export const DatabaseStatus: React.FC<DatabaseStatusProps> = ({ onOpenDetails })
       const next = await fetchFirestoreUsageMetrics();
       setMetrics(next);
       if (!next.serverReachable) {
-        setFetchWarning('Telemetry server offline — displaying local device metrics.');
+        setFetchWarning('Backend telemetry unreachable — displaying exact local device metrics.');
       }
     } catch {
-      setFetchWarning('Unable to fetch remote usage metrics — displaying local device count.');
+      setFetchWarning('Unable to fetch backend usage metrics — displaying local device count.');
     } finally {
       setIsInitialLoading(false);
       setIsRefreshing(false);
@@ -84,29 +76,8 @@ export const DatabaseStatus: React.FC<DatabaseStatusProps> = ({ onOpenDetails })
   useEffect(() => {
     loadMetrics(false);
 
-    const unsub = subscribeFirestoreUsage((localUsage) => {
-      const wasExplicitReset =
-        localUsage.reads === 0 &&
-        localUsage.writes === 0 &&
-        localUsage.deletes === 0 &&
-        localUsage.cacheHits === 0 &&
-        localUsage.quotaExceededAt === null;
-
-      if (wasExplicitReset) {
-        loadMetrics(false);
-        return;
-      }
-
-      setMetrics((prev) => ({
-        ...prev,
-        dayKey: localUsage.dayKey,
-        reads: Math.max(prev.reads, localUsage.reads),
-        writes: Math.max(prev.writes, localUsage.writes),
-        deletes: Math.max(prev.deletes, localUsage.deletes),
-        cacheHits: Math.max(prev.cacheHits, localUsage.cacheHits),
-        quotaExceededAt: prev.quotaExceededAt || localUsage.quotaExceededAt,
-        lastUpdatedAt: localUsage.lastUpdatedAt
-      }));
+    const unsub = subscribeFirestoreUsage((synced) => {
+      setMetrics(synced);
     });
 
     const timer = window.setInterval(() => {
@@ -149,24 +120,25 @@ export const DatabaseStatus: React.FC<DatabaseStatusProps> = ({ onOpenDetails })
 
   const isExhausted = isQuotaPaused || Boolean(metrics.quotaExceededAt);
 
-  const readRatio = (metrics.reads / FIRESTORE_FREE_TIER_LIMITS.readsPerDay) * 100;
-  const writeRatio = (metrics.writes / FIRESTORE_FREE_TIER_LIMITS.writesPerDay) * 100;
-  const deleteRatio = (metrics.deletes / FIRESTORE_FREE_TIER_LIMITS.deletesPerDay) * 100;
+  const readPctObj = formatExactQuotaPct(metrics.reads, FIRESTORE_FREE_TIER_LIMITS.readsPerDay);
+  const writePctObj = formatExactQuotaPct(metrics.writes, FIRESTORE_FREE_TIER_LIMITS.writesPerDay);
+  const deletePctObj = formatExactQuotaPct(metrics.deletes, FIRESTORE_FREE_TIER_LIMITS.deletesPerDay);
+  const storagePctObj = formatExactQuotaPct(totalStorageBytes, FIRESTORE_FREE_TIER_LIMITS.storageBytesLimit);
 
-  const readPct = Math.min(100, Math.round(readRatio));
-  const writePct = Math.min(100, Math.round(writeRatio));
-  const deletePct = Math.min(100, Math.round(deleteRatio));
-  const storagePct = Math.min(
-    100,
-    Number(((totalStorageBytes / FIRESTORE_FREE_TIER_LIMITS.storageBytesLimit) * 100).toFixed(2))
-  );
-
-  const overallDailyPct = isExhausted
-    ? 100
-    : Math.min(100, Number(Math.max(readRatio, writeRatio, deleteRatio).toFixed(1)));
+  const overallDailyPct = useMemo(() => {
+    const rawMax = Math.max(
+      (metrics.reads / FIRESTORE_FREE_TIER_LIMITS.readsPerDay) * 100,
+      (metrics.writes / FIRESTORE_FREE_TIER_LIMITS.writesPerDay) * 100,
+      (metrics.deletes / FIRESTORE_FREE_TIER_LIMITS.deletesPerDay) * 100
+    );
+    return formatExactQuotaPct(rawMax, 100);
+  }, [metrics.reads, metrics.writes, metrics.deletes]);
 
   const peakMetricLabel = useMemo(() => {
-    if (isExhausted) return 'Free tier daily limit reached';
+    const readRatio = metrics.reads / FIRESTORE_FREE_TIER_LIMITS.readsPerDay;
+    const writeRatio = metrics.writes / FIRESTORE_FREE_TIER_LIMITS.writesPerDay;
+    const deleteRatio = metrics.deletes / FIRESTORE_FREE_TIER_LIMITS.deletesPerDay;
+
     if (writeRatio >= readRatio && writeRatio >= deleteRatio && metrics.writes > 0) {
       return `Driven by writes (${metrics.writes.toLocaleString()} / 20,000)`;
     }
@@ -174,18 +146,18 @@ export const DatabaseStatus: React.FC<DatabaseStatusProps> = ({ onOpenDetails })
       return `Driven by deletes (${metrics.deletes.toLocaleString()} / 20,000)`;
     }
     return `Driven by reads (${metrics.reads.toLocaleString()} / 50,000)`;
-  }, [isExhausted, readRatio, writeRatio, deleteRatio, metrics.reads, metrics.writes, metrics.deletes]);
+  }, [metrics.reads, metrics.writes, metrics.deletes]);
 
-  const readsRemaining = isExhausted ? 0 : Math.max(0, FIRESTORE_FREE_TIER_LIMITS.readsPerDay - metrics.reads);
-  const writesRemaining = isExhausted ? 0 : Math.max(0, FIRESTORE_FREE_TIER_LIMITS.writesPerDay - metrics.writes);
-  const deletesRemaining = isExhausted ? 0 : Math.max(0, FIRESTORE_FREE_TIER_LIMITS.deletesPerDay - metrics.deletes);
+  const readsRemaining = Math.max(0, FIRESTORE_FREE_TIER_LIMITS.readsPerDay - metrics.reads);
+  const writesRemaining = Math.max(0, FIRESTORE_FREE_TIER_LIMITS.writesPerDay - metrics.writes);
+  const deletesRemaining = Math.max(0, FIRESTORE_FREE_TIER_LIMITS.deletesPerDay - metrics.deletes);
 
-  const getSemanticTone = (pct: number) => {
-    if (isExhausted || pct >= 90) {
+  const getSemanticTone = (pct: number, overrideAlert = false) => {
+    if (pct >= 90 || overrideAlert) {
       return {
-        bar: 'bg-rose-600 dark:bg-rose-500',
-        text: 'text-rose-600 dark:text-rose-400',
-        label: isExhausted ? 'Quota Reached' : 'Critical Usage'
+        bar: pct >= 90 ? 'bg-rose-600 dark:bg-rose-500' : 'bg-amber-600 dark:bg-amber-500',
+        text: pct >= 90 ? 'text-rose-600 dark:text-rose-400' : 'text-amber-600 dark:text-amber-400',
+        label: isExhausted ? 'Project Limit Triggered' : 'Critical Usage'
       };
     }
     if (pct >= 65) {
@@ -202,7 +174,7 @@ export const DatabaseStatus: React.FC<DatabaseStatusProps> = ({ onOpenDetails })
     };
   };
 
-  const overallTone = getSemanticTone(overallDailyPct);
+  const overallTone = getSemanticTone(overallDailyPct.pct, isExhausted);
 
   const lastSyncedLabel = useMemo(() => {
     try {
@@ -246,7 +218,7 @@ export const DatabaseStatus: React.FC<DatabaseStatusProps> = ({ onOpenDetails })
               )}
               <span>
                 {isExhausted
-                  ? 'Daily Quota Exhausted'
+                  ? 'Firebase Quota Paused'
                   : isFirestoreConnected
                     ? 'Firestore Connected'
                     : 'Local Cache Active'}
@@ -373,6 +345,22 @@ export const DatabaseStatus: React.FC<DatabaseStatusProps> = ({ onOpenDetails })
             </div>
           )}
 
+          {/* Honest notice when Firebase returned resource-exhausted while server tracked < 100% */}
+          {isExhausted && overallDailyPct.pct < 100 && (
+            <div
+              className={`px-4 sm:px-6 py-2.5 border-b flex items-center justify-between gap-2 text-[11px] ${
+                darkMode
+                  ? 'bg-rose-950/30 border-rose-500/25 text-rose-200'
+                  : 'bg-rose-50 border-rose-200 text-rose-800'
+              }`}
+            >
+              <span>
+                Firebase returned quota-exceeded for this project. Tracked server usage is exact at{' '}
+                <strong>{overallDailyPct.label}</strong>; remaining project quota was used externally or from another preview URL/session.
+              </span>
+            </div>
+          )}
+
           {/* Primary Daily Free Quota Consumption Progress Bar */}
           <div
             className={`p-4 sm:px-6 sm:py-5 border-b space-y-2.5 ${
@@ -391,7 +379,7 @@ export const DatabaseStatus: React.FC<DatabaseStatusProps> = ({ onOpenDetails })
 
               <div className="flex items-baseline gap-2 shrink-0 tabular-nums">
                 <span className={`text-xl sm:text-2xl font-black tracking-tight ${overallTone.text}`}>
-                  {overallDailyPct}%
+                  {overallDailyPct.label}
                 </span>
                 <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400">
                   {overallTone.label}
@@ -404,7 +392,7 @@ export const DatabaseStatus: React.FC<DatabaseStatusProps> = ({ onOpenDetails })
               aria-label="Daily Firestore free quota consumed today"
               aria-valuemin={0}
               aria-valuemax={100}
-              aria-valuenow={Math.round(overallDailyPct)}
+              aria-valuenow={Math.round(overallDailyPct.pct)}
               className={`w-full h-3 rounded-lg overflow-hidden ${
                 darkMode ? 'bg-[#1B2B21]' : 'bg-slate-100'
               }`}
@@ -412,7 +400,8 @@ export const DatabaseStatus: React.FC<DatabaseStatusProps> = ({ onOpenDetails })
               <div
                 className={`h-full rounded-lg transition-all duration-300 ${overallTone.bar}`}
                 style={{
-                  width: `${isExhausted ? 100 : Math.max(overallDailyPct > 0 ? 2 : 0, overallDailyPct)}%`
+                  width: `${overallDailyPct.pct}%`,
+                  minWidth: overallDailyPct.pct > 0 ? '3px' : undefined
                 }}
               />
             </div>
@@ -444,7 +433,7 @@ export const DatabaseStatus: React.FC<DatabaseStatusProps> = ({ onOpenDetails })
                   <ArrowDownUp size={13} className="text-[#22C55E] shrink-0" />
                   <span>Document Reads</span>
                 </span>
-                <span className="font-black tabular-nums">{isExhausted ? '100%' : `${readPct}%`}</span>
+                <span className="font-black tabular-nums">{readPctObj.label}</span>
               </div>
               <div className="text-sm sm:text-base font-black tabular-nums">
                 {metrics.reads.toLocaleString()}{' '}
@@ -452,8 +441,11 @@ export const DatabaseStatus: React.FC<DatabaseStatusProps> = ({ onOpenDetails })
               </div>
               <div className={`w-full h-1.5 rounded-md overflow-hidden ${darkMode ? 'bg-[#1B2B21]' : 'bg-slate-100'}`}>
                 <div
-                  className={`h-full transition-all duration-300 ${getSemanticTone(readPct).bar}`}
-                  style={{ width: `${isExhausted ? 100 : Math.max(metrics.reads > 0 ? 2 : 0, readPct)}%` }}
+                  className={`h-full transition-all duration-300 ${getSemanticTone(readPctObj.pct).bar}`}
+                  style={{
+                    width: `${readPctObj.pct}%`,
+                    minWidth: metrics.reads > 0 ? '2px' : undefined
+                  }}
                 />
               </div>
               <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 tabular-nums">
@@ -468,7 +460,7 @@ export const DatabaseStatus: React.FC<DatabaseStatusProps> = ({ onOpenDetails })
                   <Zap size={13} className="text-sky-500 shrink-0" />
                   <span>Document Writes</span>
                 </span>
-                <span className="font-black tabular-nums">{isExhausted ? '100%' : `${writePct}%`}</span>
+                <span className="font-black tabular-nums">{writePctObj.label}</span>
               </div>
               <div className="text-sm sm:text-base font-black tabular-nums">
                 {metrics.writes.toLocaleString()}{' '}
@@ -476,8 +468,11 @@ export const DatabaseStatus: React.FC<DatabaseStatusProps> = ({ onOpenDetails })
               </div>
               <div className={`w-full h-1.5 rounded-md overflow-hidden ${darkMode ? 'bg-[#1B2B21]' : 'bg-slate-100'}`}>
                 <div
-                  className={`h-full transition-all duration-300 ${getSemanticTone(writePct).bar}`}
-                  style={{ width: `${isExhausted ? 100 : Math.max(metrics.writes > 0 ? 2 : 0, writePct)}%` }}
+                  className={`h-full transition-all duration-300 ${getSemanticTone(writePctObj.pct).bar}`}
+                  style={{
+                    width: `${writePctObj.pct}%`,
+                    minWidth: metrics.writes > 0 ? '2px' : undefined
+                  }}
                 />
               </div>
               <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 tabular-nums">
@@ -492,7 +487,7 @@ export const DatabaseStatus: React.FC<DatabaseStatusProps> = ({ onOpenDetails })
                   <Trash2 size={13} className="text-amber-500 shrink-0" />
                   <span>Document Deletes</span>
                 </span>
-                <span className="font-black tabular-nums">{deletePct}%</span>
+                <span className="font-black tabular-nums">{deletePctObj.label}</span>
               </div>
               <div className="text-sm sm:text-base font-black tabular-nums">
                 {metrics.deletes.toLocaleString()}{' '}
@@ -500,8 +495,11 @@ export const DatabaseStatus: React.FC<DatabaseStatusProps> = ({ onOpenDetails })
               </div>
               <div className={`w-full h-1.5 rounded-md overflow-hidden ${darkMode ? 'bg-[#1B2B21]' : 'bg-slate-100'}`}>
                 <div
-                  className={`h-full transition-all duration-300 ${getSemanticTone(deletePct).bar}`}
-                  style={{ width: `${Math.max(metrics.deletes > 0 ? 2 : 0, deletePct)}%` }}
+                  className={`h-full transition-all duration-300 ${getSemanticTone(deletePctObj.pct).bar}`}
+                  style={{
+                    width: `${deletePctObj.pct}%`,
+                    minWidth: metrics.deletes > 0 ? '2px' : undefined
+                  }}
                 />
               </div>
               <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 tabular-nums">
@@ -516,7 +514,7 @@ export const DatabaseStatus: React.FC<DatabaseStatusProps> = ({ onOpenDetails })
                   <HardDrive size={13} className="text-violet-500 shrink-0" />
                   <span>Stored Size</span>
                 </span>
-                <span className="font-black tabular-nums">{storagePct}%</span>
+                <span className="font-black tabular-nums">{storagePctObj.label}</span>
               </div>
               <div className="text-sm sm:text-base font-black tabular-nums">
                 {formatBytesCompact(totalStorageBytes)}{' '}
@@ -525,7 +523,10 @@ export const DatabaseStatus: React.FC<DatabaseStatusProps> = ({ onOpenDetails })
               <div className={`w-full h-1.5 rounded-md overflow-hidden ${darkMode ? 'bg-[#1B2B21]' : 'bg-slate-100'}`}>
                 <div
                   className="h-full bg-violet-500 transition-all duration-300"
-                  style={{ width: `${Math.max(totalStorageBytes > 0 ? 2 : 0, storagePct)}%` }}
+                  style={{
+                    width: `${storagePctObj.pct}%`,
+                    minWidth: totalStorageBytes > 0 ? '2px' : undefined
+                  }}
                 />
               </div>
               <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 tabular-nums">

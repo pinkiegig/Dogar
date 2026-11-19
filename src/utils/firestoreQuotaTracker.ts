@@ -13,6 +13,16 @@ export interface FirestoreCollectionBreakdown {
   deletes: number;
 }
 
+export interface FirestoreDeviceSummary {
+  deviceId: string;
+  deviceLabel: string;
+  reads: number;
+  writes: number;
+  deletes: number;
+  cacheHits: number;
+  lastUpdatedAt: string;
+}
+
 export interface FirestoreDailyUsage {
   dayKey: string;
   reads: number;
@@ -22,6 +32,28 @@ export interface FirestoreDailyUsage {
   quotaExceededAt: string | null;
   lastUpdatedAt: string;
   byCollection: Record<string, FirestoreCollectionBreakdown>;
+}
+
+export interface FirestoreUsageMetrics extends FirestoreDailyUsage {
+  activeDevicesCount: number;
+  devices: FirestoreDeviceSummary[];
+  fetchedAt: string;
+  source: 'server' | 'local';
+  serverReachable: boolean;
+}
+
+export function formatExactQuotaPct(used: number, limit: number): { pct: number; label: string } {
+  if (!Number.isFinite(used) || used <= 0 || !Number.isFinite(limit) || limit <= 0) {
+    return { pct: 0, label: '0%' };
+  }
+  const rawPct = Math.min(100, (used / limit) * 100);
+  if (rawPct >= 100) return { pct: 100, label: '100%' };
+  if (rawPct < 0.01) {
+    const p4 = Number(rawPct.toFixed(4));
+    return { pct: p4, label: `${rawPct.toFixed(3)}%` };
+  }
+  const p2 = Number(rawPct.toFixed(2));
+  return { pct: p2, label: `${p2}%` };
 }
 
 const STORAGE_KEY = 'dogar_firestore_daily_usage_v1';
@@ -110,7 +142,7 @@ function loadInitialUsage(): FirestoreDailyUsage {
 }
 
 let usageState: FirestoreDailyUsage = loadInitialUsage();
-const listeners = new Set<(usage: FirestoreDailyUsage) => void>();
+const listeners = new Set<(usage: FirestoreUsageMetrics) => void>();
 let persistTimer: number | null = null;
 let notifyTimer: number | null = null;
 
@@ -118,19 +150,108 @@ function ensureTodayUsage() {
   const todayKey = getFirestoreQuotaDayKey();
   if (usageState.dayKey !== todayKey) {
     usageState = createEmptyUsage(todayKey);
+    lastServerMetrics = null;
+    lastReportedSnapshot = null;
   }
-}
-
-export interface FirestoreUsageMetrics extends FirestoreDailyUsage {
-  activeDevicesCount: number;
-  fetchedAt: string;
-  source: 'server' | 'local';
-  serverReachable: boolean;
 }
 
 const DEVICE_ID_STORAGE_KEY = 'dogar_device_id';
 let serverSyncTimer: number | null = null;
 let lastServerMetrics: FirestoreUsageMetrics | null = null;
+let lastReportedSnapshot: {
+  dayKey: string;
+  reads: number;
+  writes: number;
+  deletes: number;
+  cacheHits: number;
+  byCollection: Record<string, FirestoreCollectionBreakdown>;
+} | null = null;
+
+function cloneCollections(
+  source: Record<string, FirestoreCollectionBreakdown>
+): Record<string, FirestoreCollectionBreakdown> {
+  const out: Record<string, FirestoreCollectionBreakdown> = {};
+  for (const [k, v] of Object.entries(source || {})) {
+    out[k] = {
+      reads: Number(v?.reads) || 0,
+      writes: Number(v?.writes) || 0,
+      deletes: Number(v?.deletes) || 0
+    };
+  }
+  return out;
+}
+
+/**
+ * Returns the exact merged metrics (server multi-device base + any unreported local deltas),
+ * guaranteeing reads/writes/deletes and byCollection always stay 100% consistent with the backend.
+ */
+export function getSynchronizedUsageMetrics(): FirestoreUsageMetrics {
+  ensureTodayUsage();
+  const base = lastServerMetrics;
+  if (!base || base.dayKey !== usageState.dayKey) {
+    return {
+      ...usageState,
+      byCollection: cloneCollections(usageState.byCollection),
+      activeDevicesCount: 1,
+      devices: [],
+      fetchedAt: new Date().toISOString(),
+      source: 'local',
+      serverReachable: false
+    };
+  }
+
+  const snap =
+    lastReportedSnapshot && lastReportedSnapshot.dayKey === usageState.dayKey
+      ? lastReportedSnapshot
+      : { dayKey: usageState.dayKey, reads: 0, writes: 0, deletes: 0, cacheHits: 0, byCollection: {} };
+
+  const deltaReads = Math.max(0, usageState.reads - snap.reads);
+  const deltaWrites = Math.max(0, usageState.writes - snap.writes);
+  const deltaDeletes = Math.max(0, usageState.deletes - snap.deletes);
+  const deltaCacheHits = Math.max(0, usageState.cacheHits - snap.cacheHits);
+
+  const mergedByCollection = cloneCollections(base.byCollection);
+  for (const [col, stats] of Object.entries(usageState.byCollection)) {
+    const reportedCol = snap.byCollection[col] || { reads: 0, writes: 0, deletes: 0 };
+    const dR = Math.max(0, stats.reads - reportedCol.reads);
+    const dW = Math.max(0, stats.writes - reportedCol.writes);
+    const dD = Math.max(0, stats.deletes - reportedCol.deletes);
+    if (dR > 0 || dW > 0 || dD > 0) {
+      const existing = mergedByCollection[col] || { reads: 0, writes: 0, deletes: 0 };
+      mergedByCollection[col] = {
+        reads: existing.reads + dR,
+        writes: existing.writes + dW,
+        deletes: existing.deletes + dD
+      };
+    }
+  }
+
+  return {
+    dayKey: usageState.dayKey,
+    reads: Math.max(usageState.reads, base.reads + deltaReads),
+    writes: Math.max(usageState.writes, base.writes + deltaWrites),
+    deletes: Math.max(usageState.deletes, base.deletes + deltaDeletes),
+    cacheHits: Math.max(usageState.cacheHits, base.cacheHits + deltaCacheHits),
+    quotaExceededAt: base.quotaExceededAt || usageState.quotaExceededAt || null,
+    lastUpdatedAt:
+      usageState.lastUpdatedAt > base.lastUpdatedAt ? usageState.lastUpdatedAt : base.lastUpdatedAt,
+    byCollection: mergedByCollection,
+    activeDevicesCount: base.activeDevicesCount,
+    devices: base.devices || [],
+    fetchedAt: base.fetchedAt,
+    source: base.source,
+    serverReachable: base.serverReachable
+  };
+}
+
+function notifyAllSubscribers() {
+  const snapshot = getSynchronizedUsageMetrics();
+  listeners.forEach(fn => {
+    try {
+      fn(snapshot);
+    } catch {}
+  });
+}
 
 function getQuotaDeviceId(): string {
   try {
@@ -162,42 +283,53 @@ function getQuotaDeviceLabel(): string {
 export async function reportUsageToServer(keepalive = false): Promise<FirestoreUsageMetrics | null> {
   if (typeof window === 'undefined' || typeof fetch === 'undefined') return null;
   ensureTodayUsage();
+  const sentSnapshot = {
+    dayKey: usageState.dayKey,
+    reads: usageState.reads,
+    writes: usageState.writes,
+    deletes: usageState.deletes,
+    cacheHits: usageState.cacheHits,
+    byCollection: cloneCollections(usageState.byCollection)
+  };
   try {
     const res = await fetch('/api/firestore/usage/report', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       keepalive,
       body: JSON.stringify({
-        dayKey: usageState.dayKey,
+        dayKey: sentSnapshot.dayKey,
         deviceId: getQuotaDeviceId(),
         deviceLabel: getQuotaDeviceLabel(),
-        reads: usageState.reads,
-        writes: usageState.writes,
-        deletes: usageState.deletes,
-        cacheHits: usageState.cacheHits,
+        reads: sentSnapshot.reads,
+        writes: sentSnapshot.writes,
+        deletes: sentSnapshot.deletes,
+        cacheHits: sentSnapshot.cacheHits,
         quotaExceededAt: usageState.quotaExceededAt,
-        byCollection: usageState.byCollection
+        byCollection: sentSnapshot.byCollection
       })
     });
     if (!res.ok) return null;
     const payload = await res.json();
     if (payload?.usage) {
+      lastReportedSnapshot = sentSnapshot;
       const merged: FirestoreUsageMetrics = {
         dayKey: payload.usage.dayKey || usageState.dayKey,
         reads: Math.max(usageState.reads, Number(payload.usage.reads) || 0),
         writes: Math.max(usageState.writes, Number(payload.usage.writes) || 0),
         deletes: Math.max(usageState.deletes, Number(payload.usage.deletes) || 0),
         cacheHits: Math.max(usageState.cacheHits, Number(payload.usage.cacheHits) || 0),
-        quotaExceededAt: payload.usage.quotaExceededAt || usageState.quotaExceededAt || null,
+        quotaExceededAt: payload.usage.quotaExceededAt || null,
         lastUpdatedAt: payload.usage.lastUpdatedAt || usageState.lastUpdatedAt,
-        byCollection: payload.usage.byCollection || { ...usageState.byCollection },
+        byCollection: cloneCollections(payload.usage.byCollection || usageState.byCollection),
         activeDevicesCount: Math.max(1, Number(payload.usage.activeDevicesCount) || 1),
+        devices: Array.isArray(payload.usage.devices) ? payload.usage.devices : [],
         fetchedAt: payload.usage.fetchedAt || new Date().toISOString(),
         source: 'server',
         serverReachable: true
       };
       lastServerMetrics = merged;
-      return merged;
+      notifyAllSubscribers();
+      return getSynchronizedUsageMetrics();
     }
     return null;
   } catch {
@@ -221,32 +353,37 @@ export async function fetchFirestoreUsageMetrics(): Promise<FirestoreUsageMetric
           writes: Math.max(usageState.writes, Number(data.writes) || 0),
           deletes: Math.max(usageState.deletes, Number(data.deletes) || 0),
           cacheHits: Math.max(usageState.cacheHits, Number(data.cacheHits) || 0),
-          quotaExceededAt: data.quotaExceededAt || usageState.quotaExceededAt || null,
+          quotaExceededAt: data.quotaExceededAt || null,
           lastUpdatedAt: data.lastUpdatedAt || usageState.lastUpdatedAt,
-          byCollection: data.byCollection || { ...usageState.byCollection },
+          byCollection: cloneCollections(data.byCollection || usageState.byCollection),
           activeDevicesCount: Math.max(1, Number(data.activeDevicesCount) || 1),
+          devices: Array.isArray(data.devices) ? data.devices : [],
           fetchedAt: data.fetchedAt || new Date().toISOString(),
           source: 'server',
           serverReachable: true
         };
         lastServerMetrics = metrics;
-        return metrics;
+        notifyAllSubscribers();
+        return getSynchronizedUsageMetrics();
       }
     } catch {}
   }
 
-  return {
-    ...usageState,
-    byCollection: { ...usageState.byCollection },
-    activeDevicesCount: 1,
-    fetchedAt: new Date().toISOString(),
-    source: 'local',
-    serverReachable: false
-  };
+  return getSynchronizedUsageMetrics();
 }
 
 export function getLastFetchedServerMetrics(): FirestoreUsageMetrics | null {
   return lastServerMetrics;
+}
+
+if (typeof window !== 'undefined' && typeof document !== 'undefined') {
+  const flushTelemetryOnLeave = () => {
+    reportUsageToServer(true).catch(() => {});
+  };
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') flushTelemetryOnLeave();
+  });
+  window.addEventListener('pagehide', flushTelemetryOnLeave);
 }
 
 function scheduleServerSync() {
@@ -255,7 +392,7 @@ function scheduleServerSync() {
   serverSyncTimer = window.setTimeout(() => {
     serverSyncTimer = null;
     reportUsageToServer().catch(() => {});
-  }, 2200);
+  }, 700);
 }
 
 function schedulePersistAndNotify() {
@@ -264,16 +401,8 @@ function schedulePersistAndNotify() {
   if (notifyTimer === null) {
     notifyTimer = window.setTimeout(() => {
       notifyTimer = null;
-      const snapshot = {
-        ...usageState,
-        byCollection: { ...usageState.byCollection }
-      };
-      listeners.forEach(fn => {
-        try {
-          fn(snapshot);
-        } catch {}
-      });
-    }, 180);
+      notifyAllSubscribers();
+    }, 150);
   }
 
   if (persistTimer === null) {
@@ -282,7 +411,7 @@ function schedulePersistAndNotify() {
       try {
         window.localStorage.setItem(STORAGE_KEY, JSON.stringify(usageState));
       } catch {}
-    }, 450);
+    }, 300);
   }
 
   scheduleServerSync();
@@ -382,10 +511,9 @@ export function markFirestoreQuotaExceeded() {
   schedulePersistAndNotify();
 }
 
-export async function clearQuotaExceededFlag() {
+export function clearLocalQuotaExceededFlag() {
   ensureTodayUsage();
   usageState.quotaExceededAt = null;
-  usageState.lastUpdatedAt = new Date().toISOString();
   if (lastServerMetrics) {
     lastServerMetrics = { ...lastServerMetrics, quotaExceededAt: null };
   }
@@ -394,11 +522,11 @@ export async function clearQuotaExceededFlag() {
       window.localStorage.setItem(STORAGE_KEY, JSON.stringify(usageState));
     }
   } catch {}
-  listeners.forEach(fn => {
-    try {
-      fn({ ...usageState, byCollection: { ...usageState.byCollection } });
-    } catch {}
-  });
+  notifyAllSubscribers();
+}
+
+export async function clearQuotaExceededFlag() {
+  clearLocalQuotaExceededFlag();
   if (typeof window !== 'undefined' && typeof fetch !== 'undefined') {
     await fetch('/api/firestore/usage/clear-quota', {
       method: 'POST',
@@ -411,6 +539,7 @@ export async function clearQuotaExceededFlag() {
 export function resetTodayUsageCounter() {
   usageState = createEmptyUsage(getFirestoreQuotaDayKey());
   lastServerMetrics = null;
+  lastReportedSnapshot = null;
   try {
     if (typeof window !== 'undefined' && window.localStorage) {
       window.localStorage.setItem(STORAGE_KEY, JSON.stringify(usageState));
@@ -426,22 +555,18 @@ export function resetTodayUsageCounter() {
       })
     }).catch(() => {});
   }
-  listeners.forEach(fn => {
-    try {
-      fn({ ...usageState, byCollection: {} });
-    } catch {}
-  });
+  notifyAllSubscribers();
 }
 
 export function getFirestoreDailyUsage(): FirestoreDailyUsage {
   ensureTodayUsage();
   return {
     ...usageState,
-    byCollection: { ...usageState.byCollection }
+    byCollection: cloneCollections(usageState.byCollection)
   };
 }
 
-export function subscribeFirestoreUsage(listener: (usage: FirestoreDailyUsage) => void): () => void {
+export function subscribeFirestoreUsage(listener: (usage: FirestoreUsageMetrics) => void): () => void {
   listeners.add(listener);
   return () => {
     listeners.delete(listener);

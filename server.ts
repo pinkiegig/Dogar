@@ -92,6 +92,20 @@ function saveUsageStore(store: UsageStore) {
   }
 }
 
+function computeExactQuotaPct(used: number, limit: number): { pct: number; label: string } {
+  if (!Number.isFinite(used) || used <= 0 || !Number.isFinite(limit) || limit <= 0) {
+    return { pct: 0, label: '0%' };
+  }
+  const rawPct = Math.min(100, (used / limit) * 100);
+  if (rawPct >= 100) return { pct: 100, label: '100%' };
+  if (rawPct < 0.01) {
+    const p4 = Number(rawPct.toFixed(4));
+    return { pct: p4, label: `${rawPct.toFixed(3)}%` };
+  }
+  const p2 = Number(rawPct.toFixed(2));
+  return { pct: p2, label: `${p2}%` };
+}
+
 function aggregateDayUsage(store: UsageStore, dayKey: string) {
   const dayBucket = store.days[dayKey] || { devices: {} };
   const devicesList = Object.values(dayBucket.devices || {});
@@ -126,6 +140,31 @@ function aggregateDayUsage(store: UsageStore, dayKey: string) {
     }
   }
 
+  const readsPct = computeExactQuotaPct(reads, FIRESTORE_FREE_TIER_LIMITS.readsPerDay);
+  const writesPct = computeExactQuotaPct(writes, FIRESTORE_FREE_TIER_LIMITS.writesPerDay);
+  const deletesPct = computeExactQuotaPct(deletes, FIRESTORE_FREE_TIER_LIMITS.deletesPerDay);
+  const overallPctRaw = Math.max(readsPct.pct, writesPct.pct, deletesPct.pct);
+  const overallLabel =
+    overallPctRaw >= 100
+      ? '100%'
+      : overallPctRaw <= 0
+        ? '0%'
+        : overallPctRaw < 0.01
+          ? `${overallPctRaw.toFixed(3)}%`
+          : `${Number(overallPctRaw.toFixed(2))}%`;
+
+  const devices = devicesList
+    .map((d) => ({
+      deviceId: d.deviceId,
+      deviceLabel: d.deviceLabel || 'Terminal',
+      reads: Number(d.reads) || 0,
+      writes: Number(d.writes) || 0,
+      deletes: Number(d.deletes) || 0,
+      cacheHits: Number(d.cacheHits) || 0,
+      lastUpdatedAt: d.lastUpdatedAt
+    }))
+    .sort((a, b) => b.reads + b.writes + b.deletes - (a.reads + a.writes + a.deletes));
+
   return {
     dayKey,
     reads,
@@ -134,8 +173,24 @@ function aggregateDayUsage(store: UsageStore, dayKey: string) {
     cacheHits,
     quotaExceededAt,
     activeDevicesCount: devicesList.length,
+    devices,
     byCollection,
     limits: FIRESTORE_FREE_TIER_LIMITS,
+    remaining: {
+      reads: Math.max(0, FIRESTORE_FREE_TIER_LIMITS.readsPerDay - reads),
+      writes: Math.max(0, FIRESTORE_FREE_TIER_LIMITS.writesPerDay - writes),
+      deletes: Math.max(0, FIRESTORE_FREE_TIER_LIMITS.deletesPerDay - deletes)
+    },
+    percentages: {
+      reads: readsPct.pct,
+      readsLabel: readsPct.label,
+      writes: writesPct.pct,
+      writesLabel: writesPct.label,
+      deletes: deletesPct.pct,
+      deletesLabel: deletesPct.label,
+      overall: overallPctRaw,
+      overallLabel
+    },
     lastUpdatedAt,
     fetchedAt: new Date().toISOString()
   };

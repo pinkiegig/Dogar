@@ -292,6 +292,26 @@ app.post('/api/firestore/usage/reset', (req, res) => {
   }
 });
 
+app.post('/api/firestore/usage/clear-quota', (req, res) => {
+  try {
+    const body = req.body || {};
+    const dayKey =
+      typeof body.dayKey === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.dayKey)
+        ? body.dayKey
+        : getQuotaDayKey();
+    const store = loadUsageStore();
+    if (store.days[dayKey]?.devices) {
+      Object.values(store.days[dayKey].devices).forEach((dev) => {
+        dev.quotaExceededAt = null;
+      });
+      saveUsageStore(store);
+    }
+    res.json({ success: true, usage: aggregateDayUsage(store, dayKey) });
+  } catch {
+    res.status(500).json({ error: 'Failed to clear quota flag' });
+  }
+});
+
 // Full DB State
 app.get('/api/db', (req, res) => {
   const db = loadDatabase();
@@ -370,6 +390,51 @@ app.post('/api/db/import', (req, res) => {
   }
 });
 
+// Image upload endpoint: saves compressed product images to disk (/uploads/...) so Firestore stays lightweight
+const UPLOAD_DIR = path.join(__dirname, 'public', 'uploads');
+if (!fs.existsSync(UPLOAD_DIR)) {
+  fs.mkdirSync(UPLOAD_DIR, { recursive: true });
+}
+
+app.post('/api/upload-image', (req, res) => {
+  try {
+    const body = req.body || {};
+    const dataUrl = typeof body.dataUrl === 'string' ? body.dataUrl.trim() : '';
+    const match = dataUrl.match(/^data:image\/(png|jpeg|jpg|webp|gif);base64,([A-Za-z0-9+/=]+)$/i);
+    if (!match) {
+      return res.status(400).json({ error: 'Invalid image data URI' });
+    }
+
+    const rawExt = match[1].toLowerCase();
+    const ext = rawExt === 'jpeg' ? 'jpg' : rawExt;
+    const base64Data = match[2];
+    const buffer = Buffer.from(base64Data, 'base64');
+
+    if (buffer.length === 0 || buffer.length > 3 * 1024 * 1024) {
+      return res.status(400).json({ error: 'Image size must be under 3 MB' });
+    }
+
+    const rawHint = typeof body.filenameHint === 'string' ? body.filenameHint : 'product';
+    const safeHint = rawHint
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 32) || 'product';
+    const fileName = `${safeHint}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}.${ext}`;
+    const targetPath = path.join(UPLOAD_DIR, fileName);
+
+    fs.writeFileSync(targetPath, buffer);
+    return res.json({
+      success: true,
+      url: `/uploads/${fileName}`,
+      bytes: buffer.length
+    });
+  } catch (err) {
+    console.error('Image upload error:', err);
+    return res.status(500).json({ error: 'Failed to save uploaded image' });
+  }
+});
+
 // Static assets routes to serve product images across all path variants
 const publicImagesPath = path.join(__dirname, 'public', 'images');
 const srcImagesPath = path.join(__dirname, 'src', 'assets', 'images');
@@ -394,6 +459,7 @@ const staticMimeHeaders = (res: express.Response, filePath: string) => {
   }
 };
 
+app.use('/uploads', express.static(UPLOAD_DIR));
 app.use('/images', express.static(publicImagesPath));
 app.use('/images', express.static(srcImagesPath));
 app.use('/assets/images', express.static(publicImagesPath));

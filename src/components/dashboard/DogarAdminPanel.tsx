@@ -1023,7 +1023,7 @@ export const DogarAdminPanel: React.FC = () => {
                           ? 'text-slate-300 hover:bg-[#15221A] hover:text-white'
                           : 'text-slate-600 hover:bg-white hover:text-slate-900'
                     }`}
-                    title="Admin-only Rider Delivery Dispatch Sheet (JPG) & Cash Settlement Tracking"
+                    title="Admin-only Rider Delivery Dispatch Sheet (JPG)"
                   >
                     <Truck size={14} className={activeAdminView === 'riders' ? 'shrink-0' : 'text-sky-400 shrink-0'} />
                     <span className="truncate">Riders</span>

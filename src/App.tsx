@@ -31,10 +31,12 @@ const MainLayout: React.FC = () => {
     setIsAuthModalOpen,
     getDeviceApprovalState,
     firestoreQuotaError,
-    dismissFirestoreQuotaError
+    dismissFirestoreQuotaError,
+    retryFirestoreSync
   } = useStore();
 
   const [authDropdownOpen, setAuthDropdownOpen] = useState(false);
+  const [isRetryingSync, setIsRetryingSync] = useState(false);
   const totalCartCount = cart.reduce((sum, item) => sum + item.quantity, 0);
 
   const isOwner = currentUser?.role === 'Admin' || currentUser?.role === 'Manager';
@@ -226,6 +228,19 @@ const MainLayout: React.FC = () => {
                 >
                   Open Firebase Database
                 </a>
+                <span className="mx-1.5 opacity-60">·</span>
+                <button
+                  type="button"
+                  disabled={isRetryingSync}
+                  onClick={async () => {
+                    setIsRetryingSync(true);
+                    await retryFirestoreSync();
+                    setIsRetryingSync(false);
+                  }}
+                  className="underline font-bold hover:opacity-80 cursor-pointer disabled:opacity-50"
+                >
+                  {isRetryingSync ? 'Checking...' : 'Retry Sync'}
+                </button>
               </div>
             </div>
             <button

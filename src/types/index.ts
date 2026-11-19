@@ -379,20 +379,3 @@ export interface SavedDemandList {
   createdAt: string;
   updatedAt: string;
 }
-
-export interface RiderSettlement {
-  id: string;
-  dateKey: string; // YYYY-MM-DD
-  riderName: string;
-  riderPhone?: string;
-  deliveryPartner: DeliveryPartner;
-  amountCollected: number;
-  ordersCount: number;
-  orderIds?: string[];
-  paymentMethod: PaymentMethod;
-  notes?: string;
-  recordedBy: string;
-  createdAt: string;
-}
-
-

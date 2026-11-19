@@ -200,3 +200,42 @@ export function compressImageFile(file: File, maxDimension: number = 640, qualit
     reader.readAsDataURL(file);
   });
 }
+
+/**
+ * Uploads a Base64 image data URI to /api/upload-image so it is stored as a static
+ * lightweight file path (/uploads/...) instead of bloating Firestore documents.
+ * Returns null if the upload endpoint is unreachable.
+ */
+export async function uploadBase64ToServer(dataUrl: string, filenameHint = 'product'): Promise<string | null> {
+  if (!isBase64DataImage(dataUrl)) return null;
+  try {
+    const res = await fetch('/api/upload-image', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ dataUrl, filenameHint })
+    });
+    if (!res.ok) return null;
+    const json = await res.json();
+    if (json?.success && typeof json.url === 'string' && json.url.startsWith('/uploads/')) {
+      return json.url;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Compresses a user-selected File, uploads it to /api/upload-image so Firestore
+ * only stores a tiny ~30 byte path, and gracefully falls back to an ultra-compact
+ * thumbnail only when offline.
+ */
+export async function uploadImageToServerOrCompress(file: File, filenameHint = 'product'): Promise<string> {
+  const compressed = await compressImageFile(file, 640, 0.80);
+  const uploadedUrl = await uploadBase64ToServer(compressed, filenameHint);
+  if (uploadedUrl) {
+    return uploadedUrl;
+  }
+  return compressImageFile(file, 300, 0.60);
+}
+

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Zap,
   Plus,
@@ -36,8 +36,13 @@ export const DemandListView: React.FC = () => {
     showToast,
     activeDemandItems,
     setDemandListItems,
-    clearDemandList
+    clearDemandList,
+    loadSavedDemandLists
   } = useStore();
+
+  useEffect(() => {
+    loadSavedDemandLists();
+  }, []);
 
   const [isSelectorOpen, setIsSelectorOpen] = useState(false);
   const [editingQtyItem, setEditingQtyItem] = useState<DemandListItem | null>(null);

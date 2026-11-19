@@ -201,25 +201,6 @@
         "updatedAt": { "type": "string" }
       },
       "required": ["id", "title", "dateKey", "items", "createdAt"]
-    },
-    "RiderSettlement": {
-      "title": "RiderSettlement",
-      "description": "Admin record of cash collected and settled from delivery riders",
-      "type": "object",
-      "properties": {
-        "id": { "type": "string" },
-        "dateKey": { "type": "string" },
-        "riderName": { "type": "string" },
-        "riderPhone": { "type": "string" },
-        "deliveryPartner": { "type": "string" },
-        "amountCollected": { "type": "number" },
-        "ordersCount": { "type": "number" },
-        "paymentMethod": { "type": "string" },
-        "notes": { "type": "string" },
-        "recordedBy": { "type": "string" },
-        "createdAt": { "type": "string" }
-      },
-      "required": ["id", "dateKey", "riderName", "amountCollected", "createdAt"]
     }
   },
   "firestore": {
@@ -249,7 +230,7 @@
     },
     "/settings/{settingsId}": {
       "schema": { "$ref": "#/entities/SystemSettings" },
-      "description": "Store business settings"
+      "description": "Store business settings, categories, security, data_migrations, current_demand_list, and single-doc catalog_bundle"
     },
     "/users/{userId}": {
       "schema": { "$ref": "#/entities/AppUser" },
@@ -266,10 +247,6 @@
     "/demand_lists/{listId}": {
       "schema": { "$ref": "#/entities/SavedDemandList" },
       "description": "Saved mandi procurement demand lists"
-    },
-    "/rider_settlements/{settlementId}": {
-      "schema": { "$ref": "#/entities/RiderSettlement" },
-      "description": "Admin-only rider cash settlement and collection records"
     }
   }
 }

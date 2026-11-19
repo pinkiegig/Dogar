@@ -38,11 +38,12 @@ export const DatabaseStatus: React.FC<DatabaseStatusProps> = ({ onOpenDetails })
     inventoryMovements,
     registeredUsers,
     savedDemandLists,
-    riderSettlements,
     staffDevices,
     settings,
     isFirestoreConnected,
     isQuotaPaused,
+    retryFirestoreSync,
+    optimizeFirestoreStorage,
     darkMode
   } = useStore();
 
@@ -58,6 +59,8 @@ export const DatabaseStatus: React.FC<DatabaseStatusProps> = ({ onOpenDetails })
   });
   const [isInitialLoading, setIsInitialLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [isRetryingCloud, setIsRetryingCloud] = useState(false);
+  const [isOptimizingCloud, setIsOptimizingCloud] = useState(false);
   const [fetchWarning, setFetchWarning] = useState<string | null>(null);
   const [resetCountdown, setResetCountdown] = useState(() => getTimeUntilQuotaReset());
 
@@ -127,7 +130,6 @@ export const DatabaseStatus: React.FC<DatabaseStatusProps> = ({ onOpenDetails })
       inventoryMovements,
       registeredUsers,
       savedDemandLists,
-      riderSettlements,
       staffDevices,
       settings
     ]);
@@ -141,7 +143,6 @@ export const DatabaseStatus: React.FC<DatabaseStatusProps> = ({ onOpenDetails })
     inventoryMovements,
     registeredUsers,
     savedDemandLists,
-    riderSettlements,
     staffDevices,
     settings
   ]);
@@ -261,6 +262,46 @@ export const DatabaseStatus: React.FC<DatabaseStatusProps> = ({ onOpenDetails })
 
         {/* Action Controls */}
         <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {isExhausted && (
+            <button
+              type="button"
+              disabled={isRetryingCloud}
+              onClick={async () => {
+                setIsRetryingCloud(true);
+                await retryFirestoreSync();
+                await loadMetrics(true);
+                setIsRetryingCloud(false);
+              }}
+              className="inline-flex items-center justify-center gap-1.5 px-3 min-h-[38px] rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs transition-all cursor-pointer whitespace-nowrap disabled:opacity-60"
+            >
+              <RefreshCw size={13} className={isRetryingCloud ? 'animate-spin shrink-0' : 'shrink-0'} />
+              <span>{isRetryingCloud ? 'Checking...' : 'Retry Cloud Sync'}</span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            disabled={isOptimizingCloud}
+            onClick={async () => {
+              setIsOptimizingCloud(true);
+              try {
+                await optimizeFirestoreStorage();
+                await loadMetrics(true);
+              } finally {
+                setIsOptimizingCloud(false);
+              }
+            }}
+            className={`inline-flex items-center justify-center gap-1.5 px-3 min-h-[38px] rounded-xl border font-bold text-xs transition-all cursor-pointer whitespace-nowrap disabled:opacity-60 ${
+              darkMode
+                ? 'border-amber-500/35 bg-amber-500/10 hover:bg-amber-500/20 text-amber-300'
+                : 'border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-800'
+            }`}
+            title="Migrate Base64 photos to server uploads and delete legacy duplicate docs"
+          >
+            <Zap size={13} className={isOptimizingCloud ? 'animate-pulse shrink-0' : 'shrink-0'} />
+            <span>{isOptimizingCloud ? 'Optimizing...' : 'Optimize Cloud DB'}</span>
+          </button>
+
           <button
             type="button"
             onClick={() => loadMetrics(true)}

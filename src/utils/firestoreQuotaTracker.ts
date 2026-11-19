@@ -159,13 +159,14 @@ function getQuotaDeviceLabel(): string {
   }
 }
 
-export async function reportUsageToServer(): Promise<FirestoreUsageMetrics | null> {
+export async function reportUsageToServer(keepalive = false): Promise<FirestoreUsageMetrics | null> {
   if (typeof window === 'undefined' || typeof fetch === 'undefined') return null;
   ensureTodayUsage();
   try {
     const res = await fetch('/api/firestore/usage/report', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
+      keepalive,
       body: JSON.stringify({
         dayKey: usageState.dayKey,
         deviceId: getQuotaDeviceId(),
@@ -368,9 +369,43 @@ export function trackDocSnapshotUsage(
 
 export function markFirestoreQuotaExceeded() {
   ensureTodayUsage();
-  usageState.quotaExceededAt = new Date().toISOString();
+  if (!usageState.quotaExceededAt) {
+    usageState.quotaExceededAt = new Date().toISOString();
+  }
   usageState.lastUpdatedAt = new Date().toISOString();
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(usageState));
+    }
+  } catch {}
+  reportUsageToServer(true).catch(() => {});
   schedulePersistAndNotify();
+}
+
+export async function clearQuotaExceededFlag() {
+  ensureTodayUsage();
+  usageState.quotaExceededAt = null;
+  usageState.lastUpdatedAt = new Date().toISOString();
+  if (lastServerMetrics) {
+    lastServerMetrics = { ...lastServerMetrics, quotaExceededAt: null };
+  }
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(usageState));
+    }
+  } catch {}
+  listeners.forEach(fn => {
+    try {
+      fn({ ...usageState, byCollection: { ...usageState.byCollection } });
+    } catch {}
+  });
+  if (typeof window !== 'undefined' && typeof fetch !== 'undefined') {
+    await fetch('/api/firestore/usage/clear-quota', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ dayKey: usageState.dayKey })
+    }).catch(() => {});
+  }
 }
 
 export function resetTodayUsageCounter() {

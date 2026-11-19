@@ -25,7 +25,7 @@ import {
   resolveProductImage,
   resolveProductFallbackImage,
   handleImageFallback, 
-  compressImageFile, 
+  uploadImageToServerOrCompress, 
   PRESET_IMAGE_OPTIONS 
 } from '../../utils/imageUtils';
 
@@ -121,13 +121,13 @@ export const ProductManagement: React.FC = () => {
       return;
     }
 
-    compressImageFile(file)
-      .then((compressed) => {
-        setImage(compressed);
+    uploadImageToServerOrCompress(file, name || editingProduct?.name || 'product')
+      .then((uploadedPath) => {
+        setImage(uploadedPath);
         showToast('کسٹم تصویر کامیابی سے لوڈ ہو گئی! (Custom image uploaded)');
       })
       .catch((err) => {
-        console.error('Image compression error:', err);
+        console.error('Image upload error:', err);
         showToast('تصویر اپلوڈ کرنے میں مسئلہ پیش آیا', 'error');
       });
   };

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { 
   Plus, 
   Search, 
@@ -32,7 +32,7 @@ import {
   resolveProductImage,
   resolveProductFallbackImage,
   handleImageFallback, 
-  compressImageFile, 
+  uploadImageToServerOrCompress, 
   PRESET_IMAGE_OPTIONS 
 } from '../../utils/imageUtils';
 import { 
@@ -48,7 +48,7 @@ export const DogarProductEditView: React.FC = () => {
     addProduct, 
     updateProduct, 
     deleteProduct, 
-    cleanupBase64OnUrlProducts,
+    optimizeFirestoreStorage,
     quickUpdateDailyPrices, 
     showToast, 
     darkMode, 
@@ -82,6 +82,20 @@ export const DogarProductEditView: React.FC = () => {
 
   // Track if a specific item has unsaved changes
   const [savedItems, setSavedItems] = useState<{ [id: string]: boolean }>({});
+  const [isOptimizingStorage, setIsOptimizingStorage] = useState(false);
+
+  const draftRatesRef = useRef(draftRates);
+  draftRatesRef.current = draftRates;
+  const productsRefLocal = useRef(products);
+  productsRefLocal.current = products;
+  const autoCommitTimersRef = useRef<Record<string, number>>({});
+
+  useEffect(() => {
+    return () => {
+      Object.values(autoCommitTimersRef.current).forEach((t) => window.clearTimeout(t));
+      autoCommitTimersRef.current = {};
+    };
+  }, []);
 
   // Keep draftRates synchronized with authoritative products from database
   useEffect(() => {
@@ -100,30 +114,36 @@ export const DogarProductEditView: React.FC = () => {
     });
   }, [products]);
 
-  // Immediate auto-commit on blur or Enter key to ensure ZERO data loss
+  // Debounced auto-commit on blur (1.2s) so editing Buying + Selling back-to-back produces 1 single bundle write
   const handleAutoCommit = (productId: string) => {
-    const draft = draftRates[productId];
-    if (!draft) return;
-    const prod = products.find(p => p.id === productId);
-    if (!prod) return;
-
-    if (
-      draft.sellingPrice !== prod.sellingPrice ||
-      draft.purchasePrice !== prod.purchasePrice ||
-      draft.baseUnit !== prod.baseUnit ||
-      draft.isActive !== prod.isActive
-    ) {
-      updateProduct(productId, {
-        purchasePrice: Number(draft.purchasePrice) || 0,
-        sellingPrice: Number(draft.sellingPrice) || 0,
-        baseUnit: draft.baseUnit,
-        isActive: draft.isActive
-      });
-      setSavedItems(prev => ({ ...prev, [productId]: true }));
-      setTimeout(() => {
-        setSavedItems(prev => ({ ...prev, [productId]: false }));
-      }, 1500);
+    if (autoCommitTimersRef.current[productId]) {
+      window.clearTimeout(autoCommitTimersRef.current[productId]);
     }
+    autoCommitTimersRef.current[productId] = window.setTimeout(() => {
+      delete autoCommitTimersRef.current[productId];
+      const draft = draftRatesRef.current[productId];
+      if (!draft) return;
+      const prod = productsRefLocal.current.find(p => p.id === productId);
+      if (!prod) return;
+
+      if (
+        draft.sellingPrice !== prod.sellingPrice ||
+        draft.purchasePrice !== prod.purchasePrice ||
+        draft.baseUnit !== prod.baseUnit ||
+        draft.isActive !== prod.isActive
+      ) {
+        updateProduct(productId, {
+          purchasePrice: Number(draft.purchasePrice) || 0,
+          sellingPrice: Number(draft.sellingPrice) || 0,
+          baseUnit: draft.baseUnit,
+          isActive: draft.isActive
+        });
+        setSavedItems(prev => ({ ...prev, [productId]: true }));
+        setTimeout(() => {
+          setSavedItems(prev => ({ ...prev, [productId]: false }));
+        }, 1500);
+      }
+    }, 1200);
   };
 
   // Modal states
@@ -180,7 +200,7 @@ export const DogarProductEditView: React.FC = () => {
     setIsEditModalOpen(true);
   };
 
-  // Handle Image File Upload with Auto-compression
+  // Handle Image File Upload (saves static file to server /uploads/ so Firestore stores 0 Base64 bytes)
   const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -192,8 +212,8 @@ export const DogarProductEditView: React.FC = () => {
 
     try {
       setIsUploadingImage(true);
-      const compressed = await compressImageFile(file, 640, 0.85);
-      setFormImage(compressed);
+      const uploadedPath = await uploadImageToServerOrCompress(file, formName || editingProduct?.name || 'product');
+      setFormImage(uploadedPath);
       showToast('Image uploaded successfully!');
     } catch (err) {
       console.error(err);
@@ -257,6 +277,10 @@ export const DogarProductEditView: React.FC = () => {
 
   // Save single product inline rate (Both Buying and Selling rates)
   const handleSaveSingleRate = (productId: string) => {
+    if (autoCommitTimersRef.current[productId]) {
+      window.clearTimeout(autoCommitTimersRef.current[productId]);
+      delete autoCommitTimersRef.current[productId];
+    }
     const draft = draftRates[productId];
     if (!draft) return;
 
@@ -277,6 +301,8 @@ export const DogarProductEditView: React.FC = () => {
 
   // Save all changed rates at once
   const handleSaveAllRates = () => {
+    Object.values(autoCommitTimersRef.current).forEach((t) => window.clearTimeout(t));
+    autoCommitTimersRef.current = {};
     setIsSavingAll(true);
     try {
       const updates = Object.entries(draftRates).map(([id, d]) => ({
@@ -425,15 +451,11 @@ export const DogarProductEditView: React.FC = () => {
   const redundantBase64Stats = isOwner
     ? products.reduce(
         (acc, p) => {
-          const hasUrl = Boolean(typeof p.imageUrl === 'string' && p.imageUrl.trim());
           const imgB64 = isBase64DataImage(p.image);
           const upB64 = isBase64DataImage(p.uploadedImage);
-          if (hasUrl && (imgB64 || upB64)) {
+          if (imgB64 || upB64) {
             acc.count += 1;
             acc.bytes += (imgB64 ? p.image.length : 0) + (upB64 && p.uploadedImage ? p.uploadedImage.length : 0);
-          } else if (imgB64 && upB64) {
-            acc.count += 1;
-            acc.bytes += p.image.length;
           }
           return acc;
         },
@@ -661,7 +683,7 @@ export const DogarProductEditView: React.FC = () => {
         </div>
       </div>
 
-      {/* 2.0 Space Optimizer Banner when URL-linked items still carry old Base64 photo data */}
+      {/* 2.0 Space Optimizer Banner when any products still store heavy Base64 photo data in Firestore */}
       {isOwner && redundantBase64Stats.count > 0 && (
         <div
           className={`max-w-full overflow-x-hidden min-w-0 rounded-2xl p-3.5 border flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 ${
@@ -670,20 +692,28 @@ export const DogarProductEditView: React.FC = () => {
         >
           <div className="min-w-0">
             <div className="text-xs font-black">
-              Free ~{redundantBase64Stats.bytes >= 1024 * 1024
+              Move ~{redundantBase64Stats.bytes >= 1024 * 1024
                 ? `${(redundantBase64Stats.bytes / (1024 * 1024)).toFixed(2)} MB`
-                : `${Math.max(1, Math.round(redundantBase64Stats.bytes / 1024))} KB`} Storage Space ({redundantBase64Stats.count} URL item{redundantBase64Stats.count > 1 ? 's' : ''})
+                : `${Math.max(1, Math.round(redundantBase64Stats.bytes / 1024))} KB`} Base64 Photos Out of Firestore ({redundantBase64Stats.count} item{redundantBase64Stats.count > 1 ? 's' : ''})
             </div>
             <p className="text-[11px] opacity-80 mt-0.5">
-              ان آئٹمز پر URL لنک پہلے سے موجود ہے — پرانی اپلوڈڈ Base64 امیج ہٹا کر اسپیس خالی کریں (URL تصویر محفوظ رہے گی)۔
+              ان آئٹمز کی بھاری Base64 تصاویر کو سرور فائلز میں منتقل کریں اور فالتو Firestore ڈاکیومنٹس صاف کریں (سب تصاویر محفوظ رہیں گی)۔
             </p>
           </div>
           <button
             type="button"
-            onClick={() => cleanupBase64OnUrlProducts()}
-            className="px-3.5 min-h-[38px] rounded-xl bg-[#22C55E] hover:bg-[#1fa950] text-slate-950 font-black text-xs cursor-pointer shrink-0 whitespace-nowrap"
+            disabled={isOptimizingStorage}
+            onClick={async () => {
+              setIsOptimizingStorage(true);
+              try {
+                await optimizeFirestoreStorage();
+              } finally {
+                setIsOptimizingStorage(false);
+              }
+            }}
+            className="px-3.5 min-h-[38px] rounded-xl bg-[#22C55E] hover:bg-[#1fa950] disabled:opacity-50 text-slate-950 font-black text-xs cursor-pointer shrink-0 whitespace-nowrap"
           >
-            Clean Old Base64 & Free Space
+            {isOptimizingStorage ? 'Optimizing...' : 'Optimize Cloud DB & Migrate Photos'}
           </button>
         </div>
       )}

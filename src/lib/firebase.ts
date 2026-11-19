@@ -5,6 +5,8 @@ import {
   initializeFirestore,
   persistentLocalCache,
   persistentMultipleTabManager,
+  disableNetwork,
+  enableNetwork,
   Firestore,
   FirestoreSettings
 } from 'firebase/firestore';
@@ -44,6 +46,18 @@ try {
 export const db = firestoreInstance;
 export const auth = getAuth(app);
 export { app };
+
+export async function pauseFirestoreNetwork(): Promise<void> {
+  try {
+    await disableNetwork(db);
+  } catch {
+    // Already disabled or offline
+  }
+}
+
+export async function resumeFirestoreNetwork(): Promise<void> {
+  await enableNetwork(db);
+}
 
 export const FIRESTORE_QUOTA_UPGRADE_URL = `https://console.firebase.google.com/project/${firebaseConfig.projectId}/firestore/databases/${firebaseConfig.firestoreDatabaseId || '(default)'}/data?openUpgradeDialog=true`;
 export const FIRESTORE_USAGE_CONSOLE_URL = `https://console.firebase.google.com/project/${firebaseConfig.projectId}/firestore/databases/${firebaseConfig.firestoreDatabaseId || '(default)'}/usage`;

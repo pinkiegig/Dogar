@@ -42,17 +42,20 @@ export const FirestoreQuotaModal: React.FC<FirestoreQuotaModalProps> = ({ isOpen
     inventoryMovements,
     registeredUsers,
     savedDemandLists,
-    riderSettlements,
     staffDevices,
     settings,
     isFirestoreConnected,
     isQuotaPaused,
+    retryFirestoreSync,
+    optimizeFirestoreStorage,
     darkMode,
     showToast
   } = useStore();
 
   const [usage, setUsage] = useState<FirestoreDailyUsage>(() => getFirestoreDailyUsage());
   const [resetCountdown, setResetCountdown] = useState(() => getTimeUntilQuotaReset());
+  const [isRetryingSync, setIsRetryingSync] = useState(false);
+  const [isOptimizing, setIsOptimizing] = useState(false);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -102,18 +105,17 @@ export const FirestoreQuotaModal: React.FC<FirestoreQuotaModalProps> = ({ isOpen
 
   const collectionStats = useMemo(() => {
     const defs = [
-      { key: 'products', label: 'Products & Prices', count: products.length, data: products },
-      { key: 'orders', label: 'Orders & Bills', count: orders.length, data: orders },
-      { key: 'customers', label: 'Customers & Khata', count: customers.length, data: customers },
-      { key: 'demand_lists', label: 'Mandi Demand Lists', count: savedDemandLists.length, data: savedDemandLists },
-      { key: 'purchases', label: 'Mandi Purchases', count: purchases.length, data: purchases },
-      { key: 'expenses', label: 'Expenses', count: expenses.length, data: expenses },
-      { key: 'inventory', label: 'Inventory Logs', count: inventoryMovements.length, data: inventoryMovements },
-      { key: 'suppliers', label: 'Suppliers', count: suppliers.length, data: suppliers },
-      { key: 'rider_settlements', label: 'Rider Settlements', count: riderSettlements.length, data: riderSettlements },
-      { key: 'users', label: 'Users & Staff', count: registeredUsers.length, data: registeredUsers },
+      { key: 'products', label: 'Catalog Bundle (1 Cloud Doc · Local Sync)', count: products.length, data: products },
+      { key: 'orders', label: 'Orders & Bills (Latest 100 Cloud)', count: orders.length, data: orders },
+      { key: 'customers', label: 'Customers & Khata (Max 150 Cloud)', count: customers.length, data: customers },
+      { key: 'demand_lists', label: 'Mandi Demand Lists (Lazy Load)', count: savedDemandLists.length, data: savedDemandLists },
+      { key: 'purchases', label: 'Mandi Purchases (Local-Only · 0 Reads)', count: purchases.length, data: purchases },
+      { key: 'expenses', label: 'Expenses (Latest 60 Cloud)', count: expenses.length, data: expenses },
+      { key: 'inventory', label: 'Inventory Logs (Local-Only · 0 Reads)', count: inventoryMovements.length, data: inventoryMovements },
+      { key: 'suppliers', label: 'Suppliers (Local-Only · 0 Reads)', count: suppliers.length, data: suppliers },
+      { key: 'users', label: 'Users & Staff (On Auth/Admin)', count: registeredUsers.length, data: registeredUsers },
       { key: 'authorized_devices', label: 'Staff Devices', count: staffDevices.length, data: staffDevices },
-      { key: 'settings', label: 'Store Settings & Config', count: 1, data: settings }
+      { key: 'settings', label: 'Store Settings & Catalog Bundle', count: 1, data: settings }
     ];
 
     return defs.map((item) => {
@@ -136,7 +138,6 @@ export const FirestoreQuotaModal: React.FC<FirestoreQuotaModalProps> = ({ isOpen
     expenses,
     inventoryMovements,
     suppliers,
-    riderSettlements,
     registeredUsers,
     staffDevices,
     settings,
@@ -276,15 +277,34 @@ export const FirestoreQuotaModal: React.FC<FirestoreQuotaModalProps> = ({ isOpen
               </div>
             </div>
 
-            <a
-              href={FIRESTORE_USAGE_CONSOLE_URL}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="px-3.5 py-2 rounded-xl bg-[#16834A] hover:bg-[#126B3C] text-white font-bold text-xs inline-flex items-center justify-center gap-1.5 shrink-0 whitespace-nowrap"
-            >
-              <span>Firebase Usage</span>
-              <ExternalLink size={13} />
-            </a>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              {isExhausted && (
+                <button
+                  type="button"
+                  disabled={isRetryingSync}
+                  onClick={async () => {
+                    setIsRetryingSync(true);
+                    await retryFirestoreSync();
+                    fetchFirestoreUsageMetrics().then((m) => setUsage(m)).catch(() => {});
+                    setIsRetryingSync(false);
+                  }}
+                  className="px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs inline-flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap disabled:opacity-60"
+                >
+                  <RefreshCw size={13} className={isRetryingSync ? 'animate-spin shrink-0' : 'shrink-0'} />
+                  <span>{isRetryingSync ? 'Checking...' : 'Retry Sync'}</span>
+                </button>
+              )}
+
+              <a
+                href={FIRESTORE_USAGE_CONSOLE_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="px-3.5 py-2 rounded-xl bg-[#16834A] hover:bg-[#126B3C] text-white font-bold text-xs inline-flex items-center justify-center gap-1.5 shrink-0 whitespace-nowrap"
+              >
+                <span>Firebase Usage</span>
+                <ExternalLink size={13} />
+              </a>
+            </div>
           </div>
 
           {/* 4 Main Daily Quota Cards */}
@@ -524,18 +544,38 @@ export const FirestoreQuotaModal: React.FC<FirestoreQuotaModalProps> = ({ isOpen
             darkMode ? 'border-[#1F3325] bg-[#142017]' : 'border-slate-200 bg-slate-50'
           }`}
         >
-          <button
-            type="button"
-            onClick={handleResetLocal}
-            className={`min-h-[40px] px-3.5 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer ${
-              darkMode
-                ? 'border-white/15 bg-white/5 hover:bg-white/10 text-slate-200'
-                : 'border-slate-300 bg-white hover:bg-slate-100 text-slate-700'
-            }`}
-          >
-            <RefreshCw size={14} />
-            <span>Reset This Device Counter</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={isOptimizing}
+              onClick={async () => {
+                setIsOptimizing(true);
+                try {
+                  await optimizeFirestoreStorage();
+                  fetchFirestoreUsageMetrics().then((m) => setUsage(m)).catch(() => {});
+                } finally {
+                  setIsOptimizing(false);
+                }
+              }}
+              className="min-h-[40px] px-3.5 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-slate-950 text-xs font-black inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <Zap size={14} className={isOptimizing ? 'animate-pulse' : ''} />
+              <span>{isOptimizing ? 'Optimizing...' : 'Optimize Cloud DB'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleResetLocal}
+              className={`min-h-[40px] px-3.5 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer ${
+                darkMode
+                  ? 'border-white/15 bg-white/5 hover:bg-white/10 text-slate-200'
+                  : 'border-slate-300 bg-white hover:bg-slate-100 text-slate-700'
+              }`}
+            >
+              <RefreshCw size={14} />
+              <span>Reset This Device Counter</span>
+            </button>
+          </div>
 
           <div className="flex items-center gap-2 ml-auto">
             <a

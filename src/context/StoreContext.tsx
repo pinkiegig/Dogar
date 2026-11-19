@@ -24,8 +24,7 @@ import {
   AuthorizedStaffDevice,
   StaffWorkModule,
   DemandListItem,
-  SavedDemandList,
-  RiderSettlement
+  SavedDemandList
 } from '../types';
 import { 
   INITIAL_PRODUCTS, 
@@ -46,6 +45,7 @@ import {
   writeBatch,
   getDocsFromServer,
   getDoc,
+  getDocFromServer,
   getDocs,
   query,
   orderBy,
@@ -58,6 +58,8 @@ import {
   isFirestoreQuotaError,
   isFirestorePermissionError,
   buildFirestoreErrorInfo,
+  pauseFirestoreNetwork,
+  resumeFirestoreNetwork,
   FIRESTORE_QUOTA_UPGRADE_URL
 } from '../lib/firebase';
 import {
@@ -66,11 +68,15 @@ import {
   isBase64DataImage,
   isPlaceholderImage,
   resolveProductImage,
-  resolveProductFallbackImage
+  resolveProductFallbackImage,
+  uploadBase64ToServer
 } from '../utils/imageUtils';
 import { loadCachedProductsFromIdb, saveCachedProductsToIdb } from '../utils/idbCache';
 import { isCustomUploadedProductImage } from '../data/mandiDemandCatalog';
 import {
+  clearQuotaExceededFlag,
+  getFirestoreDailyUsage,
+  getFirestoreQuotaDayKey,
   markFirestoreQuotaExceeded,
   trackDocSnapshotUsage,
   trackFirestoreDelete,
@@ -105,6 +111,7 @@ interface StoreContextType {
   isQuotaPaused: boolean;
   firestoreQuotaError: string | null;
   dismissFirestoreQuotaError: () => void;
+  retryFirestoreSync: () => Promise<boolean>;
   toasts: ToastMessage[];
   showToast: (message: string, type?: 'success' | 'error' | 'info') => void;
   removeToast: (id: string) => void;
@@ -261,16 +268,18 @@ interface StoreContextType {
   savedDemandLists: SavedDemandList[];
   setDemandListItems: (items: DemandListItem[]) => void;
   clearDemandList: () => void;
+  loadSavedDemandLists: (force?: boolean) => Promise<void>;
   saveDemandListSnapshot: (title: string, items: DemandListItem[]) => Promise<SavedDemandList | null>;
   deleteSavedDemandList: (listId: string) => Promise<boolean>;
   loadSavedDemandList: (list: SavedDemandList) => void;
 
-  // Admin-Only Rider Cash Settlements
-  riderSettlements: RiderSettlement[];
-  recordRiderSettlement: (
-    data: Omit<RiderSettlement, 'id' | 'recordedBy' | 'createdAt'>
-  ) => Promise<RiderSettlement | null>;
-  deleteRiderSettlement: (settlementId: string) => Promise<boolean>;
+  // Firestore Deep Storage & Quota Optimizer
+  optimizeFirestoreStorage: () => Promise<{
+    migratedImages: number;
+    base64Removed: number;
+    legacyDocsDeleted: number;
+    savedBytes: number;
+  }>;
 }
 
 const StoreContext = createContext<StoreContextType | undefined>(undefined);
@@ -296,12 +305,58 @@ function normalizeProductForState(p: Product): Product {
   const cleanLink = typeof p.imageUrl === 'string' && p.imageUrl.trim() ? p.imageUrl.trim() : undefined;
   const candidateGallery = getStoredGalleryImage(p);
   const { uploadedImage: _dropUp, imageUrl: _dropUrl, ...rest } = p;
+  const trimmedHistory = Array.isArray(rest.priceHistory) ? rest.priceHistory.slice(-10) : undefined;
   return {
     ...rest,
+    ...(trimmedHistory ? { priceHistory: trimmedHistory } : {}),
     image: '',
     ...(cleanLink ? { imageUrl: cleanLink } : {}),
     ...(candidateGallery ? { uploadedImage: candidateGallery } : {})
   };
+}
+
+/**
+ * Prepares a compact, Firestore-safe catalog bundle payload (<750 KB)
+ * by stripping priceHistory arrays and heavy redundant Base64 strings.
+ */
+function buildCatalogBundleProducts(list: Product[]): Product[] {
+  const compact = list.map((raw) => {
+    const p = normalizeProductForState(raw);
+    const { priceHistory: _dropHist, uploadedImage, ...rest } = p;
+    const hasLink = Boolean(p.imageUrl && p.imageUrl.trim());
+    // If URL link exists, never carry Base64 inside the shared catalog bundle
+    const safeUpload =
+      uploadedImage && !(hasLink && isBase64DataImage(uploadedImage)) ? uploadedImage : undefined;
+    return {
+      ...rest,
+      image: '',
+      ...(safeUpload ? { uploadedImage: safeUpload } : {})
+    };
+  });
+
+  // Safety guard: keep single-document catalog_bundle well under Firestore's 1 MB doc limit
+  let serializedLen = JSON.stringify(compact).length;
+  if (serializedLen > 700_000) {
+    // Drop largest Base64 strings first until bundle fits comfortably
+    const indexed = compact
+      .map((p, idx) => ({
+        idx,
+        len: isBase64DataImage(p.uploadedImage) ? p.uploadedImage!.length : 0
+      }))
+      .filter((x) => x.len > 0)
+      .sort((a, b) => b.len - a.len);
+
+    for (const item of indexed) {
+      if (serializedLen <= 650_000) break;
+      delete compact[item.idx].uploadedImage;
+      serializedLen -= item.len;
+    }
+  }
+  return compact;
+}
+
+function trimCustomerLedger(ledger?: LedgerEntry[]): LedgerEntry[] {
+  return Array.isArray(ledger) ? ledger.slice(-40) : [];
 }
 
 function mergeProductsPreservingCustomImages(incoming: Product[], existing: Product[]): Product[] {
@@ -553,8 +608,14 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [selectedOrderForInvoice, setSelectedOrderForInvoice] = useState<Order | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [isFirestoreConnected, setIsFirestoreConnected] = useState<boolean>(false);
-  const [firestoreQuotaError, setFirestoreQuotaError] = useState<string | null>(null);
-  const [isQuotaPaused, setIsQuotaPaused] = useState<boolean>(false);
+  const initialQuotaExhaustedToday = Boolean(getFirestoreDailyUsage().quotaExceededAt);
+  const [firestoreQuotaError, setFirestoreQuotaError] = useState<string | null>(
+    initialQuotaExhaustedToday
+      ? `Firestore daily free read/write quota reached. Saved prices and images remain protected in local cache and will sync once quota resets tomorrow. (${FIRESTORE_QUOTA_UPGRADE_URL})`
+      : null
+  );
+  const [isQuotaPaused, setIsQuotaPaused] = useState<boolean>(initialQuotaExhaustedToday);
+  const [syncGeneration, setSyncGeneration] = useState<number>(0);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const [darkMode, setDarkMode] = useState<boolean>(true);
 
@@ -594,16 +655,6 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [savedDemandLists, setSavedDemandLists] = useState<SavedDemandList[]>(() => {
     try {
       const saved = localStorage.getItem('dogar_saved_demand_lists');
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed)) return parsed;
-      }
-    } catch {}
-    return [];
-  });
-  const [riderSettlements, setRiderSettlements] = useState<RiderSettlement[]>(() => {
-    try {
-      const saved = localStorage.getItem('dogar_rider_settlements');
       if (saved) {
         const parsed = JSON.parse(saved);
         if (Array.isArray(parsed)) return parsed;
@@ -662,8 +713,12 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     try {
       localStorage.setItem('dogar_categories', JSON.stringify(nextCats));
     } catch {}
-    trackFirestoreWrite('settings', 1);
-    setDoc(doc(db, 'settings', 'categories'), { list: nextCats }).catch(console.warn);
+    if (!isQuotaPausedRef.current) {
+      trackFirestoreWrite('settings', 1);
+      setDoc(doc(db, 'settings', 'categories'), { list: nextCats }).catch((e) =>
+        reportFirestoreError(e, OperationType.WRITE, 'settings/categories')
+      );
+    }
     showToast(`Category "${trimmed}" added!`, 'success');
     return true;
   };
@@ -679,8 +734,12 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     try {
       localStorage.setItem('dogar_categories', JSON.stringify(nextCats));
     } catch {}
-    trackFirestoreWrite('settings', 1);
-    setDoc(doc(db, 'settings', 'categories'), { list: nextCats }).catch(console.warn);
+    if (!isQuotaPausedRef.current) {
+      trackFirestoreWrite('settings', 1);
+      setDoc(doc(db, 'settings', 'categories'), { list: nextCats }).catch((e) =>
+        reportFirestoreError(e, OperationType.WRITE, 'settings/categories')
+      );
+    }
     showToast(`Category "${name}" removed!`, 'success');
     return true;
   };
@@ -688,7 +747,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const isInitialLoad = useRef(true);
   const hasFirestoreProductsRef = useRef(false);
   const hasFirestoreConnectedRef = useRef(false);
-  const isQuotaPausedRef = useRef(false);
+  const isQuotaPausedRef = useRef(initialQuotaExhaustedToday);
 
   // Synchronous refs to prevent race conditions during async operations
   const productsRef = useRef(products);
@@ -726,23 +785,31 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const hasLoggedQuotaWarnRef = useRef(false);
   const tier1UnsubsRef = useRef<(() => void)[]>([]);
+  const tier2AuthUnsubsRef = useRef<(() => void)[]>([]);
+  const tier2DataUnsubsRef = useRef<(() => void)[]>([]);
   const dismissFirestoreQuotaError = () => setFirestoreQuotaError(null);
 
   const reportFirestoreError = (error: unknown, operationType: OperationType, path: string | null) => {
     if (isFirestoreQuotaError(error)) {
       isQuotaPausedRef.current = true;
       setIsQuotaPaused(true);
+      setIsFirestoreConnected(false);
       markFirestoreQuotaExceeded();
-      if (tier1UnsubsRef.current.length > 0) {
-        const activeTier1 = tier1UnsubsRef.current;
-        tier1UnsubsRef.current = [];
-        activeTier1.forEach(u => {
-          try { u(); } catch {}
-        });
-      }
+      pauseFirestoreNetwork();
+
+      [tier1UnsubsRef, tier2AuthUnsubsRef, tier2DataUnsubsRef].forEach((refBucket) => {
+        if (refBucket.current.length > 0) {
+          const active = refBucket.current;
+          refBucket.current = [];
+          active.forEach(u => {
+            try { u(); } catch {}
+          });
+        }
+      });
+
       if (!hasLoggedQuotaWarnRef.current) {
         hasLoggedQuotaWarnRef.current = true;
-        console.warn(`[Firestore Quota] Daily free read/write quota exceeded on ${path || 'firestore'}. Using cached data.`);
+        console.warn(`[Firestore Quota] Daily free read/write quota exceeded on ${path || 'firestore'}. Network paused cleanly; using cached data.`);
       }
       setFirestoreQuotaError(
         `Firestore daily free read/write quota reached. Saved prices and images remain protected in local cache and will sync once quota resets tomorrow. (${FIRESTORE_QUOTA_UPGRADE_URL})`
@@ -758,8 +825,41 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }
   };
 
+  const retryFirestoreSync = async (): Promise<boolean> => {
+    try {
+      await clearQuotaExceededFlag();
+      await resumeFirestoreNetwork();
+      const probe = await getDocFromServer(doc(db, 'settings', 'store_config'));
+      trackFirestoreRead('settings', 1);
+      isQuotaPausedRef.current = false;
+      hasLoggedQuotaWarnRef.current = false;
+      setIsQuotaPaused(false);
+      setFirestoreQuotaError(null);
+      setIsFirestoreConnected(true);
+      if (probe.exists()) {
+        setSettings((prev) => ({ ...prev, ...(probe.data() as SystemSettings) }));
+      }
+      setSyncGeneration((g) => g + 1);
+      showToast('Cloud Firestore sync restored!', 'success');
+      return true;
+    } catch (err) {
+      if (isFirestoreQuotaError(err)) {
+        markFirestoreQuotaExceeded();
+        isQuotaPausedRef.current = true;
+        setIsQuotaPaused(true);
+        setIsFirestoreConnected(false);
+        await pauseFirestoreNetwork();
+        showToast('Daily Firebase free quota is still exhausted. Resets at midnight PT.', 'info');
+        return false;
+      }
+      showToast('Could not reach Cloud Firestore right now.', 'error');
+      return false;
+    }
+  };
+
   // Immediate persistence helpers for Cloud Firestore
   const persistDocToFirestore = async (collectionName: string, id: string, data: any) => {
+    if (isQuotaPausedRef.current) return;
     try {
       const clean = cleanForFirestore(data);
       trackFirestoreWrite(collectionName, 1);
@@ -770,11 +870,27 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   };
 
   const deleteDocFromFirestore = async (collectionName: string, id: string) => {
+    if (isQuotaPausedRef.current) return;
     try {
       trackFirestoreDelete(collectionName, 1);
       await deleteDoc(doc(db, collectionName, id));
     } catch (err) {
       reportFirestoreError(err, OperationType.DELETE, `${collectionName}/${id}`);
+    }
+  };
+
+  const persistCatalogBundleToFirestore = async (productsList: Product[]) => {
+    if (isQuotaPausedRef.current) return;
+    try {
+      const bundlePayload = cleanForFirestore({
+        version: Date.now(),
+        updatedAt: new Date().toISOString(),
+        products: buildCatalogBundleProducts(productsList)
+      });
+      trackFirestoreWrite('settings', 1);
+      await setDoc(doc(db, 'settings', 'catalog_bundle'), bundlePayload);
+    } catch (err) {
+      reportFirestoreError(err, OperationType.WRITE, 'settings/catalog_bundle');
     }
   };
 
@@ -853,6 +969,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       }
       localStorage.removeItem(LEGACY_STORAGE_KEY);
       localStorage.removeItem('dogar_activity_logs');
+      localStorage.removeItem('dogar_rider_settlements');
     } catch {}
 
     // 3. Clear server JSON DB orders & sales counts
@@ -879,25 +996,8 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
     await deleteCollectionDocs('orders');
 
-    // Reset dummy soldCount in Firestore products
-    try {
-      const prodSnap = await getDocs(collection(db, 'products'));
-      trackFirestoreRead('products', Math.max(1, prodSnap.size));
-      if (!prodSnap.empty) {
-        const dirtyProds = prodSnap.docs.filter(d => (d.data().soldCount || 0) > 0);
-        for (let i = 0; i < dirtyProds.length; i += 400) {
-          const batch = writeBatch(db);
-          const slice = dirtyProds.slice(i, i + 400);
-          slice.forEach(d => {
-            batch.set(d.ref, cleanForFirestore({ ...d.data(), soldCount: 0 }));
-          });
-          trackFirestoreWrite('products', slice.length);
-          await batch.commit();
-        }
-      }
-    } catch (err) {
-      console.warn('[Firestore] Reset product soldCount error:', err);
-    }
+    // Reset dummy soldCount in Firestore catalog_bundle
+    await persistCatalogBundleToFirestore(zeroedProducts);
 
     // Reset dummy customer totals in Firestore customers
     try {
@@ -1019,6 +1119,30 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       // 2. Connect to Cloud Firestore with minimal Tier-1 Storefront listeners (uses persistent IndexedDB cache)
       try {
         if (isQuotaPausedRef.current) {
+          await pauseFirestoreNetwork();
+          return;
+        }
+
+        // Fast check against server usage telemetry (0 Firestore reads) to avoid triggering backoff errors on an already-exhausted day
+        try {
+          const usageRes = await fetch(`/api/firestore/usage?dayKey=${encodeURIComponent(getFirestoreQuotaDayKey())}`);
+          if (usageRes.ok) {
+            const usageJson = await usageRes.json();
+            if (usageJson?.quotaExceededAt) {
+              markFirestoreQuotaExceeded();
+              isQuotaPausedRef.current = true;
+              setIsQuotaPaused(true);
+              setIsFirestoreConnected(false);
+              setFirestoreQuotaError(
+                `Firestore daily free read/write quota reached. Saved prices and images remain protected in local cache and will sync once quota resets tomorrow. (${FIRESTORE_QUOTA_UPGRADE_URL})`
+              );
+              await pauseFirestoreNetwork();
+              return;
+            }
+          }
+        } catch {}
+
+        if (isCancelled || isQuotaPausedRef.current) {
           return;
         }
 
@@ -1085,58 +1209,76 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         const productsAlreadySeeded = hasLocalProductsSeeded || Boolean(migData?.productsSeeded === true);
         let didCheckInitialProductSeed = false;
 
-        const prodSyncedRef = { current: false };
-        // Real-time Products (Storefront Essential)
-        const unsubProd = onSnapshot(collection(db, 'products'), (snapshot) => {
-          trackQuerySnapshotUsage('products', snapshot, prodSyncedRef);
-          if (!snapshot.empty) {
-            hasFirestoreProductsRef.current = true;
-            const list: Product[] = [];
-            snapshot.forEach(d => {
-              const p = d.data() as Product;
-              list.push(normalizeProductForState(p));
-            });
-            productsRef.current = list;
-            setProducts(list);
-            saveCachedProductsToIdb(list).catch(() => {});
-            try {
-              const prev = localStorage.getItem(LOCAL_STORAGE_KEY);
-              const parsed = prev ? JSON.parse(prev) : {};
-              localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify({ ...parsed, products: list }));
-              localStorage.setItem('dogar_products_seeded_v1', 'true');
-            } catch {}
-            if (!productsAlreadySeeded && !snapshot.metadata.fromCache) {
-              trackFirestoreWrite('settings', 1);
-              setDoc(doc(db, 'settings', 'data_migrations'), { productsSeeded: true }, { merge: true }).catch(() => {});
+        const bundleSyncedRef = { current: false };
+        // Real-time Products Catalog Bundle (1 single doc read instead of ~135 separate reads)
+        const unsubProd = onSnapshot(doc(db, 'settings', 'catalog_bundle'), (snapshot) => {
+          trackDocSnapshotUsage('settings', snapshot, bundleSyncedRef);
+          if (snapshot.exists()) {
+            const data = snapshot.data() as { products?: Product[] };
+            if (Array.isArray(data?.products) && data.products.length > 0) {
+              hasFirestoreProductsRef.current = true;
+              const list: Product[] = data.products.map(p => normalizeProductForState(p));
+              productsRef.current = list;
+              setProducts(list);
+              saveCachedProductsToIdb(list).catch(() => {});
+              try {
+                const prev = localStorage.getItem(LOCAL_STORAGE_KEY);
+                const parsed = prev ? JSON.parse(prev) : {};
+                localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify({ ...parsed, products: list }));
+                localStorage.setItem('dogar_products_seeded_v1', 'true');
+              } catch {}
+              if (!productsAlreadySeeded && !snapshot.metadata.fromCache) {
+                trackFirestoreWrite('settings', 1);
+                setDoc(doc(db, 'settings', 'data_migrations'), { productsSeeded: true }, { merge: true }).catch(() => {});
+              }
+              return;
             }
-          } else if (
-            !hasAnyCachedProducts &&
-            !snapshot.metadata.fromCache &&
-            !productsAlreadySeeded &&
-            !didCheckInitialProductSeed
-          ) {
+          }
+
+          if (!snapshot.metadata.fromCache && !didCheckInitialProductSeed) {
             didCheckInitialProductSeed = true;
+            // One-time migration from legacy `products` collection into single-doc `catalog_bundle`
             getDocsFromServer(collection(db, 'products'))
-              .then(serverSnap => {
+              .then(async (serverSnap) => {
                 trackFirestoreRead('products', Math.max(1, serverSnap.size));
-                if (!serverSnap.empty) return;
-                const sourceProducts = productsRef.current.length > 0 ? productsRef.current : INITIAL_PRODUCTS;
-                const batch = writeBatch(db);
-                sourceProducts.forEach(p =>
-                  batch.set(doc(db, 'products', p.id), cleanForFirestore(normalizeProductForState(p)))
-                );
-                trackFirestoreWrite('products', sourceProducts.length);
-                batch.commit()
-                  .then(() => {
-                    try { localStorage.setItem('dogar_products_seeded_v1', 'true'); } catch {}
+                if (!serverSnap.empty) {
+                  const legacyList: Product[] = [];
+                  serverSnap.forEach(d => legacyList.push(normalizeProductForState(d.data() as Product)));
+                  hasFirestoreProductsRef.current = true;
+                  productsRef.current = legacyList;
+                  setProducts(legacyList);
+                  saveCachedProductsToIdb(legacyList).catch(() => {});
+                  try {
+                    const prev = localStorage.getItem(LOCAL_STORAGE_KEY);
+                    const parsed = prev ? JSON.parse(prev) : {};
+                    localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify({ ...parsed, products: legacyList }));
+                    localStorage.setItem('dogar_products_seeded_v1', 'true');
+                  } catch {}
+                  await persistCatalogBundleToFirestore(legacyList);
+                  if (!productsAlreadySeeded) {
                     trackFirestoreWrite('settings', 1);
-                    return setDoc(doc(db, 'settings', 'data_migrations'), { productsSeeded: true }, { merge: true }).catch(() => {});
-                  })
-                  .catch(e => reportFirestoreError(e, OperationType.WRITE, 'products'));
+                    setDoc(doc(db, 'settings', 'data_migrations'), { productsSeeded: true }, { merge: true }).catch(() => {});
+                  }
+                  return;
+                }
+
+                if (!hasAnyCachedProducts && !productsAlreadySeeded) {
+                  const sourceProducts = (productsRef.current.length > 0 ? productsRef.current : INITIAL_PRODUCTS).map(p =>
+                    normalizeProductForState(p)
+                  );
+                  hasFirestoreProductsRef.current = true;
+                  productsRef.current = sourceProducts;
+                  setProducts(sourceProducts);
+                  saveCachedProductsToIdb(sourceProducts).catch(() => {});
+                  await persistCatalogBundleToFirestore(sourceProducts);
+                  try { localStorage.setItem('dogar_products_seeded_v1', 'true'); } catch {}
+                  trackFirestoreWrite('settings', 1);
+                  setDoc(doc(db, 'settings', 'data_migrations'), { productsSeeded: true }, { merge: true }).catch(() => {});
+                }
               })
               .catch(err => reportFirestoreError(err, OperationType.LIST, 'products'));
           }
-        }, (err) => reportFirestoreError(err, OperationType.LIST, 'products'));
+        }, (err) => reportFirestoreError(err, OperationType.GET, 'settings/catalog_bundle'));
         unsubs.push(unsubProd);
 
         const catSyncedRef = { current: false };
@@ -1256,7 +1398,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       tier1UnsubsRef.current = [];
       unsubs.forEach(u => u());
     };
-  }, []);
+  }, [syncGeneration]);
 
   const authUserRole = currentUser?.role;
   const isAdminOrManagerSession = authUserRole === 'Admin' || authUserRole === 'Manager';
@@ -1410,190 +1552,132 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       unsubs.push(unsubSingleDev);
     }
 
+    tier2AuthUnsubsRef.current = unsubs;
     return () => {
+      tier2AuthUnsubsRef.current = [];
       unsubs.forEach(u => u());
     };
-  }, [shouldSyncAuthDirectory, authDeviceSyncMode, currentDeviceId]);
+  }, [shouldSyncAuthDirectory, authDeviceSyncMode, currentDeviceId, syncGeneration]);
 
-  // Tier 2B: Role-Gated Back-Office Listeners (Orders, Customers, Inventory, Suppliers, Purchases, Expenses, Demand Lists, Rider Cash)
+  // Tier 2B: Role & Permission-Gated Back-Office Listeners (tight limits; unused/secondary tabs lazy-loaded on demand)
+  const staffModulesKey = (currentUser?.allowedModules || []).join(',');
   useEffect(() => {
     if (isLoading || isQuotaPaused || !currentUser) return;
 
     const role = currentUser.role;
     const isAdminOrManager = role === 'Admin' || role === 'Manager';
-    const isBackOffice = isAdminOrManager || role === 'Staff';
+    const isStaffRole = role === 'Staff';
+    const staffMods = new Set<StaffWorkModule>(
+      currentUser.allowedModules && currentUser.allowedModules.length > 0
+        ? currentUser.allowedModules
+        : ['orders_billing']
+    );
     const unsubs: (() => void)[] = [];
 
-    if (isBackOffice) {
-      const custSyncedRef = { current: false };
-      // Customers
-      const unsubCust = onSnapshot(collection(db, 'customers'), (snapshot) => {
-        trackQuerySnapshotUsage('customers', snapshot, custSyncedRef);
-        if (!snapshot.empty) {
-          const list: Customer[] = [];
-          snapshot.forEach(d => list.push(d.data() as Customer));
-          setCustomers(list);
-        } else if (!snapshot.metadata.fromCache) {
-          const sourceCustomers = customersRef.current.length > 0 ? customersRef.current : INITIAL_CUSTOMERS;
-          const batch = writeBatch(db);
-          sourceCustomers.forEach(c => batch.set(doc(db, 'customers', c.id), cleanForFirestore(c)));
-          trackFirestoreWrite('customers', sourceCustomers.length);
-          batch.commit().catch(e => console.warn('Firestore seed customers error:', e));
-        }
-      }, (err) => reportFirestoreError(err, OperationType.LIST, 'customers'));
-      unsubs.push(unsubCust);
+    if (isAdminOrManager || isStaffRole) {
+      const needsCustomers = isAdminOrManager || staffMods.has('orders_billing');
+      const needsOrders =
+        isAdminOrManager ||
+        staffMods.has('orders_billing') ||
+        staffMods.has('sales_summary') ||
+        staffMods.has('daily_business_summary') ||
+        staffMods.has('sales_charts') ||
+        staffMods.has('buying_costs') ||
+        staffMods.has('delivery_dispatch');
+      const needsExpenses =
+        isAdminOrManager ||
+        staffMods.has('expenses') ||
+        staffMods.has('buying_costs') ||
+        staffMods.has('sales_charts');
+      const needsDemandList = isAdminOrManager || staffMods.has('demand_list');
 
-      const ordersSyncedRef = { current: false };
-      // Orders (bounded to recent 250 orders to prevent unbounded read growth)
-      const unsubOrders = onSnapshot(
-        query(collection(db, 'orders'), orderBy('orderDate', 'desc'), limit(250)),
-        (snapshot) => {
-          trackQuerySnapshotUsage('orders', snapshot, ordersSyncedRef);
-          const list: Order[] = [];
-          snapshot.forEach(d => list.push(d.data() as Order));
-          list.sort((a, b) => new Date(b.orderDate).getTime() - new Date(a.orderDate).getTime());
-          ordersRef.current = list;
-          setOrders(list);
-        },
-        (err) => reportFirestoreError(err, OperationType.LIST, 'orders')
-      );
-      unsubs.push(unsubOrders);
+      if (needsCustomers) {
+        const custSyncedRef = { current: false };
+        // Customers (bounded to 150 to avoid unbounded growth reads)
+        const unsubCust = onSnapshot(
+          query(collection(db, 'customers'), limit(150)),
+          (snapshot) => {
+            trackQuerySnapshotUsage('customers', snapshot, custSyncedRef);
+            if (!snapshot.empty) {
+              const list: Customer[] = [];
+              snapshot.forEach(d => list.push(d.data() as Customer));
+              setCustomers(list);
+            } else if (!snapshot.metadata.fromCache) {
+              const sourceCustomers = customersRef.current.length > 0 ? customersRef.current : INITIAL_CUSTOMERS;
+              const batch = writeBatch(db);
+              sourceCustomers.forEach(c => batch.set(doc(db, 'customers', c.id), cleanForFirestore(c)));
+              trackFirestoreWrite('customers', sourceCustomers.length);
+              batch.commit().catch(e => console.warn('Firestore seed customers error:', e));
+            }
+          },
+          (err) => reportFirestoreError(err, OperationType.LIST, 'customers')
+        );
+        unsubs.push(unsubCust);
+      }
 
-      const invSyncedRef = { current: false };
-      // Inventory Movements (bounded to recent 250)
-      const unsubInv = onSnapshot(
-        query(collection(db, 'inventory'), orderBy('date', 'desc'), limit(250)),
-        (snapshot) => {
-          trackQuerySnapshotUsage('inventory', snapshot, invSyncedRef);
-          if (!snapshot.empty) {
-            const list: InventoryMovement[] = [];
-            snapshot.forEach(d => list.push(d.data() as InventoryMovement));
+      if (needsOrders) {
+        const ordersSyncedRef = { current: false };
+        // Orders (bounded to recent 100 orders instead of 250 — cuts order reads by 60%)
+        const unsubOrders = onSnapshot(
+          query(collection(db, 'orders'), orderBy('orderDate', 'desc'), limit(100)),
+          (snapshot) => {
+            trackQuerySnapshotUsage('orders', snapshot, ordersSyncedRef);
+            const list: Order[] = [];
+            snapshot.forEach(d => list.push(d.data() as Order));
+            list.sort((a, b) => new Date(b.orderDate).getTime() - new Date(a.orderDate).getTime());
+            ordersRef.current = list;
+            setOrders(list);
+          },
+          (err) => reportFirestoreError(err, OperationType.LIST, 'orders')
+        );
+        unsubs.push(unsubOrders);
+      }
+
+      if (needsExpenses) {
+        const expSyncedRef = { current: false };
+        // Expenses (bounded to recent 60 instead of 200)
+        const unsubExpenses = onSnapshot(
+          query(collection(db, 'expenses'), orderBy('date', 'desc'), limit(60)),
+          (snapshot) => {
+            trackQuerySnapshotUsage('expenses', snapshot, expSyncedRef);
+            const list: Expense[] = [];
+            snapshot.forEach(d => list.push(d.data() as Expense));
             list.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
-            setInventoryMovements(list);
-          }
-        },
-        (err) => reportFirestoreError(err, OperationType.LIST, 'inventory')
-      );
-      unsubs.push(unsubInv);
-
-      const supSyncedRef = { current: false };
-      // Suppliers
-      const unsubSuppliers = onSnapshot(collection(db, 'suppliers'), (snapshot) => {
-        trackQuerySnapshotUsage('suppliers', snapshot, supSyncedRef);
-        if (!snapshot.empty) {
-          const list: Supplier[] = [];
-          snapshot.forEach(d => list.push(d.data() as Supplier));
-          setSuppliers(list);
-        } else if (!snapshot.metadata.fromCache) {
-          const sourceSuppliers = suppliersRef.current.length > 0 ? suppliersRef.current : INITIAL_SUPPLIERS;
-          const batch = writeBatch(db);
-          sourceSuppliers.forEach(s => batch.set(doc(db, 'suppliers', s.id), cleanForFirestore(s)));
-          trackFirestoreWrite('suppliers', sourceSuppliers.length);
-          batch.commit().catch(e => reportFirestoreError(e, OperationType.WRITE, 'suppliers'));
-        }
-      }, (err) => reportFirestoreError(err, OperationType.LIST, 'suppliers'));
-      unsubs.push(unsubSuppliers);
-
-      const purchSyncedRef = { current: false };
-      // Purchases (bounded to recent 200)
-      const unsubPurchases = onSnapshot(
-        query(collection(db, 'purchases'), orderBy('purchaseDate', 'desc'), limit(200)),
-        (snapshot) => {
-          trackQuerySnapshotUsage('purchases', snapshot, purchSyncedRef);
-          if (!snapshot.empty) {
-            const list: Purchase[] = [];
-            snapshot.forEach(d => list.push(d.data() as Purchase));
-            list.sort((a, b) => new Date(b.purchaseDate).getTime() - new Date(a.purchaseDate).getTime());
-            setPurchases(list);
-          } else if (!snapshot.metadata.fromCache) {
-            const sourcePurchases = purchasesRef.current.length > 0 ? purchasesRef.current : INITIAL_PURCHASES;
-            const batch = writeBatch(db);
-            sourcePurchases.forEach(p => batch.set(doc(db, 'purchases', p.id), cleanForFirestore(p)));
-            trackFirestoreWrite('purchases', sourcePurchases.length);
-            batch.commit().catch(e => reportFirestoreError(e, OperationType.WRITE, 'purchases'));
-          }
-        },
-        (err) => reportFirestoreError(err, OperationType.LIST, 'purchases')
-      );
-      unsubs.push(unsubPurchases);
-
-      const expSyncedRef = { current: false };
-      // Expenses (bounded to recent 200)
-      const unsubExpenses = onSnapshot(
-        query(collection(db, 'expenses'), orderBy('date', 'desc'), limit(200)),
-        (snapshot) => {
-          trackQuerySnapshotUsage('expenses', snapshot, expSyncedRef);
-          const list: Expense[] = [];
-          snapshot.forEach(d => list.push(d.data() as Expense));
-          list.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
-          expensesRef.current = list;
-          setExpenses(list);
-          try {
-            const prev = localStorage.getItem(LOCAL_STORAGE_KEY);
-            const parsed = prev ? JSON.parse(prev) : {};
-            localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify({ ...parsed, expenses: list }));
-          } catch {}
-        },
-        (err) => reportFirestoreError(err, OperationType.LIST, 'expenses')
-      );
-      unsubs.push(unsubExpenses);
-
-      const activeDemandSyncedRef = { current: false };
-      // Active Mandi Demand List (1 doc)
-      const unsubActiveDemand = onSnapshot(doc(db, 'settings', 'current_demand_list'), (snapshot) => {
-        trackDocSnapshotUsage('settings', snapshot, activeDemandSyncedRef);
-        if (snapshot.exists()) {
-          const data = snapshot.data();
-          if (Array.isArray(data?.items)) {
-            setActiveDemandItems(data.items as DemandListItem[]);
+            expensesRef.current = list;
+            setExpenses(list);
             try {
-              localStorage.setItem('dogar_active_demand_list', JSON.stringify(data.items));
+              const prev = localStorage.getItem(LOCAL_STORAGE_KEY);
+              const parsed = prev ? JSON.parse(prev) : {};
+              localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify({ ...parsed, expenses: list }));
             } catch {}
+          },
+          (err) => reportFirestoreError(err, OperationType.LIST, 'expenses')
+        );
+        unsubs.push(unsubExpenses);
+      }
+
+      if (needsDemandList) {
+        const activeDemandSyncedRef = { current: false };
+        // Active Mandi Demand List (1 single doc)
+        const unsubActiveDemand = onSnapshot(doc(db, 'settings', 'current_demand_list'), (snapshot) => {
+          trackDocSnapshotUsage('settings', snapshot, activeDemandSyncedRef);
+          if (snapshot.exists()) {
+            const data = snapshot.data();
+            if (Array.isArray(data?.items)) {
+              setActiveDemandItems(data.items as DemandListItem[]);
+              try {
+                localStorage.setItem('dogar_active_demand_list', JSON.stringify(data.items));
+              } catch {}
+            }
           }
-        }
-      }, (err) => reportFirestoreError(err, OperationType.GET, 'settings/current_demand_list'));
-      unsubs.push(unsubActiveDemand);
-
-      const savedDemandSyncedRef = { current: false };
-      // Saved Mandi Demand Lists (bounded to recent 60)
-      const unsubSavedDemand = onSnapshot(
-        query(collection(db, 'demand_lists'), orderBy('createdAt', 'desc'), limit(60)),
-        (snapshot) => {
-          trackQuerySnapshotUsage('demand_lists', snapshot, savedDemandSyncedRef);
-          const list: SavedDemandList[] = [];
-          snapshot.forEach(d => list.push(d.data() as SavedDemandList));
-          list.sort((a, b) => new Date(b.updatedAt || b.createdAt).getTime() - new Date(a.updatedAt || a.createdAt).getTime());
-          setSavedDemandLists(list);
-          try {
-            localStorage.setItem('dogar_saved_demand_lists', JSON.stringify(list));
-          } catch {}
-        },
-        (err) => reportFirestoreError(err, OperationType.LIST, 'demand_lists')
-      );
-      unsubs.push(unsubSavedDemand);
-
-      const riderSetSyncedRef = { current: false };
-      // Rider Cash Settlements (bounded to recent 100)
-      const unsubRiderSettlements = onSnapshot(
-        query(collection(db, 'rider_settlements'), orderBy('createdAt', 'desc'), limit(100)),
-        (snapshot) => {
-          trackQuerySnapshotUsage('rider_settlements', snapshot, riderSetSyncedRef);
-          const list: RiderSettlement[] = [];
-          snapshot.forEach(d => list.push(d.data() as RiderSettlement));
-          list.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
-          setRiderSettlements(list);
-          try {
-            localStorage.setItem('dogar_rider_settlements', JSON.stringify(list));
-          } catch {}
-        },
-        (err) => reportFirestoreError(err, OperationType.LIST, 'rider_settlements')
-      );
-      unsubs.push(unsubRiderSettlements);
+        }, (err) => reportFirestoreError(err, OperationType.GET, 'settings/current_demand_list'));
+        unsubs.push(unsubActiveDemand);
+      }
     } else if (role === 'Customer' && currentUser.phone) {
       const custOrdersSyncedRef = { current: false };
-      // Customer only reads their own orders (bounded to 50)
+      // Customer only reads their own orders (bounded to 30)
       const unsubCustomerOrders = onSnapshot(
-        query(collection(db, 'orders'), where('customerPhone', '==', currentUser.phone), limit(50)),
+        query(collection(db, 'orders'), where('customerPhone', '==', currentUser.phone), limit(30)),
         (snapshot) => {
           trackQuerySnapshotUsage('orders', snapshot, custOrdersSyncedRef);
           const list: Order[] = [];
@@ -1607,10 +1691,35 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       unsubs.push(unsubCustomerOrders);
     }
 
+    tier2DataUnsubsRef.current = unsubs;
     return () => {
+      tier2DataUnsubsRef.current = [];
       unsubs.forEach(u => u());
     };
-  }, [isLoading, currentUser?.id, currentUser?.role, currentUser?.phone, isQuotaPaused]);
+  }, [isLoading, currentUser?.id, currentUser?.role, currentUser?.phone, staffModulesKey, isQuotaPaused, syncGeneration]);
+
+  const demandListsLoadedRef = useRef(false);
+
+  const loadSavedDemandLists = async (force = false): Promise<void> => {
+    if (isQuotaPausedRef.current) return;
+    if (demandListsLoadedRef.current && !force) return;
+    try {
+      const snap = await getDocs(
+        query(collection(db, 'demand_lists'), orderBy('createdAt', 'desc'), limit(25))
+      );
+      trackFirestoreRead('demand_lists', Math.max(1, snap.size));
+      demandListsLoadedRef.current = true;
+      const list: SavedDemandList[] = [];
+      snap.forEach(d => list.push(d.data() as SavedDemandList));
+      list.sort((a, b) => new Date(b.updatedAt || b.createdAt).getTime() - new Date(a.updatedAt || a.createdAt).getTime());
+      setSavedDemandLists(list);
+      try {
+        localStorage.setItem('dogar_saved_demand_lists', JSON.stringify(list));
+      } catch {}
+    } catch (err) {
+      reportFirestoreError(err, OperationType.LIST, 'demand_lists');
+    }
+  };
 
   // Periodic and debounced auto-sync of full state to backend DB and local cache
   useEffect(() => {
@@ -2049,7 +2158,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           totalOrders: cust.totalOrders + 1,
           totalSpent: cust.totalSpent + vegetableTotal,
           outstandingBalance: newOutstanding,
-          ledger: newLedger
+          ledger: trimCustomerLedger(newLedger)
         };
         return updatedCustomerRecord;
       }
@@ -2061,33 +2170,40 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
     // 3. Update React state immediately
     customersRef.current = updatedCustomers;
+    productsRef.current = updatedProducts;
     setProducts(updatedProducts);
+    saveCachedProductsToIdb(updatedProducts).catch(() => {});
     setInventoryMovements(newMovementsList);
     setCustomers(updatedCustomers);
     setOrders(newOrdersList);
     clearCart();
     setSelectedOrderForInvoice(newOrder);
 
-    // 4. Persist directly to Cloud Firestore in a single atomic batch
-    try {
-      const batch = writeBatch(db);
-      batch.set(doc(db, 'orders', orderId), cleanForFirestore(newOrder));
-      trackFirestoreWrite('orders', 1);
-      changedProducts.forEach(p => {
-        batch.set(doc(db, 'products', p.id), cleanForFirestore(p));
-      });
-      if (changedProducts.length > 0) trackFirestoreWrite('products', changedProducts.length);
-      newMovements.forEach(m => {
-        batch.set(doc(db, 'inventory', m.id), cleanForFirestore(m));
-      });
-      if (newMovements.length > 0) trackFirestoreWrite('inventory', newMovements.length);
-      if (updatedCustomerRecord) {
-        batch.set(doc(db, 'customers', (updatedCustomerRecord as Customer).id), cleanForFirestore(updatedCustomerRecord));
-        trackFirestoreWrite('customers', 1);
+    // 4. Persist directly to Cloud Firestore in a single atomic batch (1 catalog_bundle write instead of N product docs)
+    if (!isQuotaPausedRef.current) {
+      try {
+        const batch = writeBatch(db);
+        batch.set(doc(db, 'orders', orderId), cleanForFirestore(newOrder));
+        trackFirestoreWrite('orders', 1);
+        if (changedProducts.length > 0) {
+          batch.set(
+            doc(db, 'settings', 'catalog_bundle'),
+            cleanForFirestore({
+              version: Date.now(),
+              updatedAt: nowIso,
+              products: buildCatalogBundleProducts(updatedProducts)
+            })
+          );
+          trackFirestoreWrite('settings', 1);
+        }
+        if (updatedCustomerRecord) {
+          batch.set(doc(db, 'customers', (updatedCustomerRecord as Customer).id), cleanForFirestore(updatedCustomerRecord));
+          trackFirestoreWrite('customers', 1);
+        }
+        batch.commit().catch(err => reportFirestoreError(err, OperationType.WRITE, 'orders'));
+      } catch (err) {
+        reportFirestoreError(err, OperationType.WRITE, 'orders');
       }
-      batch.commit().catch(err => console.error('[Firestore] createOrder batch error:', err));
-    } catch (err) {
-      console.error('[Firestore] createOrder batch setup error:', err);
     }
 
     // 5. Immediately save to persistent backend server and localStorage
@@ -2198,7 +2314,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           ...cust,
           totalSpent: Math.max(0, cust.totalSpent - targetOrder.vegetableTotal),
           outstandingBalance: newBalance,
-          ledger: newLedger
+          ledger: trimCustomerLedger(newLedger)
         };
         return updatedCustomerRecord;
       }
@@ -2228,33 +2344,40 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     });
 
     const nextMovements = [...restoredMovements, ...inventoryMovements];
+    productsRef.current = updatedProducts;
     setProducts(updatedProducts);
+    saveCachedProductsToIdb(updatedProducts).catch(() => {});
     setInventoryMovements(nextMovements);
     setCustomers(updatedCustomers);
     setOrders(nextOrders);
 
-    // Persist to Firestore in batch
-    try {
-      const batch = writeBatch(db);
-      if (cancelledOrder) {
-        batch.set(doc(db, 'orders', orderId), cleanForFirestore(cancelledOrder));
-        trackFirestoreWrite('orders', 1);
+    // Persist to Firestore in a single batch (1 catalog_bundle write instead of N product/inventory docs)
+    if (!isQuotaPausedRef.current) {
+      try {
+        const batch = writeBatch(db);
+        if (cancelledOrder) {
+          batch.set(doc(db, 'orders', orderId), cleanForFirestore(cancelledOrder));
+          trackFirestoreWrite('orders', 1);
+        }
+        if (restoredProducts.length > 0) {
+          batch.set(
+            doc(db, 'settings', 'catalog_bundle'),
+            cleanForFirestore({
+              version: Date.now(),
+              updatedAt: nowIso,
+              products: buildCatalogBundleProducts(updatedProducts)
+            })
+          );
+          trackFirestoreWrite('settings', 1);
+        }
+        if (updatedCustomerRecord) {
+          batch.set(doc(db, 'customers', (updatedCustomerRecord as Customer).id), cleanForFirestore(updatedCustomerRecord));
+          trackFirestoreWrite('customers', 1);
+        }
+        batch.commit().catch(e => reportFirestoreError(e, OperationType.WRITE, 'orders'));
+      } catch (e) {
+        reportFirestoreError(e, OperationType.WRITE, 'orders');
       }
-      restoredProducts.forEach(p => {
-        batch.set(doc(db, 'products', p.id), cleanForFirestore(p));
-      });
-      if (restoredProducts.length > 0) trackFirestoreWrite('products', restoredProducts.length);
-      restoredMovements.forEach(m => {
-        batch.set(doc(db, 'inventory', m.id), cleanForFirestore(m));
-      });
-      if (restoredMovements.length > 0) trackFirestoreWrite('inventory', restoredMovements.length);
-      if (updatedCustomerRecord) {
-        batch.set(doc(db, 'customers', (updatedCustomerRecord as Customer).id), cleanForFirestore(updatedCustomerRecord));
-        trackFirestoreWrite('customers', 1);
-      }
-      batch.commit().catch(e => console.error('[Firestore] cancelOrder batch error:', e));
-    } catch (e) {
-      console.error('[Firestore] cancelOrder error:', e);
     }
 
     syncToLocalAndServer({
@@ -2327,7 +2450,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         updatedCust = {
           ...c,
           outstandingBalance: newBalance,
-          ledger: newLedger
+          ledger: trimCustomerLedger(newLedger)
         };
         return updatedCust;
       }
@@ -2465,7 +2588,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         updatedCust = {
           ...c,
           outstandingBalance: newBalance,
-          ledger: newLedger
+          ledger: trimCustomerLedger(newLedger)
         };
         return updatedCust;
       }
@@ -2492,7 +2615,6 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     };
     const nextSuppliers = [newSup, ...suppliers];
     setSuppliers(nextSuppliers);
-    persistDocToFirestore('suppliers', newSup.id, newSup);
     syncToLocalAndServer({ suppliers: nextSuppliers });
     showToast(`Supplier ${newSup.name} added`);
   };
@@ -2534,7 +2656,6 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
     setSuppliers(nextSuppliers);
     if (updatedSup) {
-      persistDocToFirestore('suppliers', supplierId, updatedSup);
       syncToLocalAndServer({ suppliers: nextSuppliers });
     }
     showToast(`Recorded Rs. ${cleanAmount} payment to supplier`);
@@ -2571,7 +2692,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     productsRef.current = nextProducts;
     setProducts(nextProducts);
     saveCachedProductsToIdb(nextProducts).catch(() => {});
-    persistDocToFirestore('products', id, newProduct);
+    persistCatalogBundleToFirestore(nextProducts);
 
     let nextMovements = inventoryMovements;
     if (newProduct.currentStock > 0) {
@@ -2587,7 +2708,6 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       };
       nextMovements = [initialMov, ...inventoryMovements];
       setInventoryMovements(nextMovements);
-      persistDocToFirestore('inventory', initialMov.id, initialMov);
     }
 
     syncToLocalAndServer({ products: nextProducts, inventoryMovements: nextMovements });
@@ -2649,7 +2769,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           updated.priceHistory = [
             ...(p.priceHistory || []),
             { date: nowIso, purchasePrice: updated.purchasePrice, sellingPrice: updated.sellingPrice, markupPercent: markup, updatedBy: currentUser?.name || 'Staff' }
-          ].slice(-30);
+          ].slice(-10);
         }
         updatedProduct = updated;
         return updated;
@@ -2661,8 +2781,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setProducts(nextProducts);
     saveCachedProductsToIdb(nextProducts).catch(() => {});
     if (updatedProduct) {
-      const savedProd: Product = updatedProduct;
-      persistDocToFirestore('products', id, savedProd);
+      persistCatalogBundleToFirestore(nextProducts);
       syncToLocalAndServer({ products: nextProducts });
     }
     showToast('Product updated successfully');
@@ -2720,15 +2839,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     syncToLocalAndServer({ products: nextProducts });
 
     if (!isQuotaPausedRef.current && changedProducts.length > 0) {
-      for (let i = 0; i < changedProducts.length; i += 400) {
-        const chunk = changedProducts.slice(i, i + 400);
-        const batch = writeBatch(db);
-        chunk.forEach(prod => {
-          batch.set(doc(db, 'products', prod.id), cleanForFirestore(prod));
-        });
-        trackFirestoreWrite('products', chunk.length);
-        batch.commit().catch(err => reportFirestoreError(err, OperationType.WRITE, 'products'));
-      }
+      persistCatalogBundleToFirestore(nextProducts);
     }
 
     const kbSaved = Math.max(1, Math.round(savedBytes / 1024));
@@ -2737,6 +2848,116 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       'success'
     );
     return { cleanedCount, savedBytes };
+  };
+
+  const optimizeFirestoreStorage = async (): Promise<{
+    migratedImages: number;
+    base64Removed: number;
+    legacyDocsDeleted: number;
+    savedBytes: number;
+  }> => {
+    const source = productsRef.current && productsRef.current.length > 0 ? productsRef.current : products;
+    const nowIso = new Date().toISOString();
+    let migratedImages = 0;
+    let base64Removed = 0;
+    let savedBytes = 0;
+
+    const nextProducts: Product[] = [];
+    for (const p of source) {
+      const hasUrl = Boolean(typeof p.imageUrl === 'string' && p.imageUrl.trim());
+      const imgB64 = isBase64DataImage(p.image);
+      const upB64 = isBase64DataImage(p.uploadedImage);
+      const trimmedHistory = Array.isArray(p.priceHistory) ? p.priceHistory.slice(-10) : undefined;
+
+      if (hasUrl && (imgB64 || upB64)) {
+        savedBytes += (imgB64 ? p.image.length : 0) + (upB64 && p.uploadedImage ? p.uploadedImage.length : 0);
+        base64Removed += 1;
+        const { uploadedImage: _dropUp, priceHistory: _dropHist, ...rest } = p;
+        nextProducts.push({
+          ...rest,
+          ...(trimmedHistory ? { priceHistory: trimmedHistory } : {}),
+          image: '',
+          imageUrl: p.imageUrl!.trim(),
+          updatedAt: nowIso
+        });
+        continue;
+      }
+
+      if (imgB64 || upB64) {
+        const b64Source = upB64 && p.uploadedImage ? p.uploadedImage : p.image;
+        const uploadedPath = await uploadBase64ToServer(b64Source, p.name || p.id);
+        if (uploadedPath) {
+          savedBytes += (imgB64 ? p.image.length : 0) + (upB64 && p.uploadedImage ? p.uploadedImage.length : 0);
+          migratedImages += 1;
+          const { priceHistory: _dropHist, ...rest } = p;
+          nextProducts.push({
+            ...rest,
+            ...(trimmedHistory ? { priceHistory: trimmedHistory } : {}),
+            image: '',
+            uploadedImage: uploadedPath,
+            updatedAt: nowIso
+          });
+          continue;
+        }
+      }
+
+      nextProducts.push(normalizeProductForState(p));
+    }
+
+    productsRef.current = nextProducts;
+    setProducts(nextProducts);
+    saveCachedProductsToIdb(nextProducts).catch(() => {});
+    try {
+      const prev = localStorage.getItem(LOCAL_STORAGE_KEY);
+      const parsed = prev ? JSON.parse(prev) : {};
+      localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify({ ...parsed, products: nextProducts }));
+      localStorage.removeItem('dogar_rider_settlements');
+    } catch {}
+    syncToLocalAndServer({ products: nextProducts });
+
+    let legacyDocsDeleted = 0;
+    if (!isQuotaPausedRef.current) {
+      await persistCatalogBundleToFirestore(nextProducts);
+
+      const cleanupCollections = ['products', 'activity_logs', 'rider_settlements'];
+      for (const colName of cleanupCollections) {
+        try {
+          const snap = await getDocs(collection(db, colName));
+          trackFirestoreRead(colName, Math.max(1, snap.size));
+          if (!snap.empty) {
+            const docs = snap.docs;
+            for (let i = 0; i < docs.length; i += 400) {
+              const slice = docs.slice(i, i + 400);
+              const batch = writeBatch(db);
+              slice.forEach((d) => batch.delete(d.ref));
+              trackFirestoreDelete(colName, slice.length);
+              await batch.commit();
+              legacyDocsDeleted += slice.length;
+            }
+          }
+        } catch (err) {
+          if (isFirestoreQuotaError(err)) {
+            reportFirestoreError(err, OperationType.DELETE, colName);
+            break;
+          }
+          console.warn(`[Optimizer] Legacy cleanup skipped for ${colName}:`, err);
+        }
+      }
+    }
+
+    const kbSaved = Math.round(savedBytes / 1024);
+    const parts: string[] = [];
+    if (migratedImages > 0) parts.push(`${migratedImages} photo(s) moved to server`);
+    if (base64Removed > 0) parts.push(`${base64Removed} duplicate Base64 removed`);
+    if (legacyDocsDeleted > 0) parts.push(`${legacyDocsDeleted} legacy docs deleted`);
+    showToast(
+      parts.length > 0
+        ? `Optimized! ${parts.join(', ')}${kbSaved > 0 ? ` (~${kbSaved >= 1024 ? `${(kbSaved / 1024).toFixed(2)} MB` : `${kbSaved} KB`} freed)` : ''}.`
+        : 'Cloud DB is already fully optimized!',
+      parts.length > 0 ? 'success' : 'info'
+    );
+
+    return { migratedImages, base64Removed, legacyDocsDeleted, savedBytes };
   };
 
   const deleteProduct = (id: string): boolean => {
@@ -2751,8 +2972,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       productsRef.current = nextProducts;
       setProducts(nextProducts);
       saveCachedProductsToIdb(nextProducts).catch(() => {});
-      const archived = nextProducts.find(p => p.id === id);
-      if (archived) persistDocToFirestore('products', id, archived);
+      persistCatalogBundleToFirestore(nextProducts);
       syncToLocalAndServer({ products: nextProducts });
       showToast(`${prod.name} has existing orders. Archived safely instead of hard-delete.`, 'info');
       return true;
@@ -2762,7 +2982,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     productsRef.current = nextProducts;
     setProducts(nextProducts);
     saveCachedProductsToIdb(nextProducts).catch(() => {});
-    deleteDocFromFirestore('products', id);
+    persistCatalogBundleToFirestore(nextProducts);
     syncToLocalAndServer({ products: nextProducts });
     showToast(`${prod.name} deleted from catalog`);
     return true;
@@ -2811,7 +3031,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           purchasePrice: match.purchasePrice,
           isActive: match.isActive !== undefined ? match.isActive : p.isActive,
           baseUnit: match.baseUnit !== undefined ? match.baseUnit : p.baseUnit,
-          priceHistory: [...(p.priceHistory || []), historyEntry],
+          priceHistory: [...(p.priceHistory || []), historyEntry].slice(-10),
           updatedAt: nowIso
         };
         changedProducts.push(updated);
@@ -2824,23 +3044,9 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setProducts(nextProducts);
     saveCachedProductsToIdb(nextProducts).catch(() => {});
 
-    // Save batch(es) to Firestore (chunked under 500 ops limit per batch)
-    try {
-      const ops: Array<{ col: string; id: string; data: Record<string, unknown> }> = [
-        ...changedProducts.map(p => ({ col: 'products', id: p.id, data: cleanForFirestore(p) }))
-      ];
-      const CHUNK_SIZE = 400;
-      for (let i = 0; i < ops.length; i += CHUNK_SIZE) {
-        const chunk = ops.slice(i, i + CHUNK_SIZE);
-        const batch = writeBatch(db);
-        chunk.forEach(op => {
-          batch.set(doc(db, op.col, op.id), op.data);
-        });
-        trackFirestoreWrite('products', chunk.length);
-        batch.commit().catch(e => console.warn('Firestore quick prices update batch error:', e));
-      }
-    } catch (e) {
-      console.warn('Firestore quick prices error:', e);
+    // Persist compact single-doc catalog_bundle (1 write instead of 100+ writes)
+    if (changedProducts.length > 0) {
+      persistCatalogBundleToFirestore(nextProducts);
     }
 
     syncToLocalAndServer({ products: nextProducts });
@@ -2869,7 +3075,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           previousSellingPrice: p.sellingPrice,
           previousPurchasePrice: p.purchasePrice,
           sellingPrice: newSelling,
-          priceHistory: [...(p.priceHistory || []), historyEntry],
+          priceHistory: [...(p.priceHistory || []), historyEntry].slice(-10),
           updatedAt: nowIso
         };
         changedProducts.push(updated);
@@ -2882,16 +3088,8 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setProducts(nextProducts);
     saveCachedProductsToIdb(nextProducts).catch(() => {});
 
-    // Save batch to Firestore
-    try {
-      const batch = writeBatch(db);
-      changedProducts.forEach(p => {
-        batch.set(doc(db, 'products', p.id), cleanForFirestore(p));
-      });
-      if (changedProducts.length > 0) trackFirestoreWrite('products', changedProducts.length);
-      batch.commit().catch(e => console.warn('Firestore apply markup batch error:', e));
-    } catch (e) {
-      console.warn('Firestore apply markup error:', e);
+    if (changedProducts.length > 0) {
+      persistCatalogBundleToFirestore(nextProducts);
     }
 
     syncToLocalAndServer({ products: nextProducts });
@@ -2932,8 +3130,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     saveCachedProductsToIdb(nextProducts).catch(() => {});
     setInventoryMovements(nextMovements);
 
-    if (updatedProduct) persistDocToFirestore('products', productId, updatedProduct);
-    persistDocToFirestore('inventory', newMov.id, newMov);
+    if (updatedProduct) persistCatalogBundleToFirestore(nextProducts);
     syncToLocalAndServer({ products: nextProducts, inventoryMovements: nextMovements });
 
     showToast(`Inventory adjusted: ${quantityChange > 0 ? '+' : ''}${quantityChange} ${prod.baseUnit} (${type})`);
@@ -3018,26 +3215,9 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setSuppliers(nextSuppliers);
     setInventoryMovements(nextMovements);
 
-    // Persist to Firestore in batch
-    try {
-      const batch = writeBatch(db);
-      batch.set(doc(db, 'purchases', purchaseId), cleanForFirestore(newPurchase));
-      trackFirestoreWrite('purchases', 1);
-      changedProducts.forEach(p => {
-        batch.set(doc(db, 'products', p.id), cleanForFirestore(p));
-      });
-      if (changedProducts.length > 0) trackFirestoreWrite('products', changedProducts.length);
-      newMovements.forEach(m => {
-        batch.set(doc(db, 'inventory', m.id), cleanForFirestore(m));
-      });
-      if (newMovements.length > 0) trackFirestoreWrite('inventory', newMovements.length);
-      if (updatedSup) {
-        batch.set(doc(db, 'suppliers', (updatedSup as Supplier).id), cleanForFirestore(updatedSup));
-        trackFirestoreWrite('suppliers', 1);
-      }
-      batch.commit().catch(e => console.error('[Firestore] addPurchase batch error:', e));
-    } catch (e) {
-      console.error('[Firestore] addPurchase error:', e);
+    // Persist updated stock & prices via single-doc catalog_bundle (purchases/inventory/suppliers are local-only)
+    if (changedProducts.length > 0) {
+      persistCatalogBundleToFirestore(nextProducts);
     }
 
     syncToLocalAndServer({
@@ -3719,17 +3899,23 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           setSettings(data.db.settings);
           setCart([]);
 
-          // Update Firestore
+          // Update Firestore (single-doc catalog_bundle + customers/orders/settings)
           try {
             const batch = writeBatch(db);
-            data.db.products.forEach((p: Product) => batch.set(doc(db, 'products', p.id), cleanForFirestore(p)));
+            batch.set(
+              doc(db, 'settings', 'catalog_bundle'),
+              cleanForFirestore({
+                version: Date.now(),
+                updatedAt: new Date().toISOString(),
+                products: buildCatalogBundleProducts(data.db.products)
+              })
+            );
             data.db.customers.forEach((c: Customer) => batch.set(doc(db, 'customers', c.id), cleanForFirestore(c)));
             data.db.orders.forEach((o: Order) => batch.set(doc(db, 'orders', o.id), cleanForFirestore(o)));
             batch.set(doc(db, 'settings', 'store_config'), cleanForFirestore(data.db.settings));
-            trackFirestoreWrite('products', data.db.products.length);
             trackFirestoreWrite('customers', data.db.customers.length);
             trackFirestoreWrite('orders', data.db.orders.length);
-            trackFirestoreWrite('settings', 1);
+            trackFirestoreWrite('settings', 2);
             await batch.commit();
           } catch (e) {
             console.warn('Firestore reset sync error:', e);
@@ -3815,12 +4001,20 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       if (parsed.inventoryMovements) setInventoryMovements(parsed.inventoryMovements);
       if (parsed.settings) setSettings(parsed.settings);
 
-      // Batch import into Firestore
+      // Batch import into Firestore (single-doc catalog_bundle)
       try {
         const batch = writeBatch(db);
+        let settingsWrites = 0;
         if (parsed.products) {
-          parsed.products.forEach((p: Product) => batch.set(doc(db, 'products', p.id), cleanForFirestore(p)));
-          trackFirestoreWrite('products', parsed.products.length);
+          batch.set(
+            doc(db, 'settings', 'catalog_bundle'),
+            cleanForFirestore({
+              version: Date.now(),
+              updatedAt: new Date().toISOString(),
+              products: buildCatalogBundleProducts(parsed.products)
+            })
+          );
+          settingsWrites += 1;
         }
         if (parsed.customers) {
           parsed.customers.forEach((c: Customer) => batch.set(doc(db, 'customers', c.id), cleanForFirestore(c)));
@@ -3832,8 +4026,9 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         }
         if (parsed.settings) {
           batch.set(doc(db, 'settings', 'store_config'), cleanForFirestore(parsed.settings));
-          trackFirestoreWrite('settings', 1);
+          settingsWrites += 1;
         }
+        if (settingsWrites > 0) trackFirestoreWrite('settings', settingsWrites);
         await batch.commit();
       } catch (err) {
         console.warn('Firestore backup restore error:', err);
@@ -3953,46 +4148,6 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     showToast(`Loaded "${list.title}" (${list.items?.length || 0} items).`, 'success');
   };
 
-  const recordRiderSettlement = async (
-    data: Omit<RiderSettlement, 'id' | 'recordedBy' | 'createdAt'>
-  ): Promise<RiderSettlement | null> => {
-    const cleanAmount = Math.max(0, Math.round(Number(data.amountCollected) || 0));
-    if (!data.riderName.trim() || cleanAmount <= 0) {
-      showToast('Enter rider name and valid cash amount.', 'error');
-      return null;
-    }
-
-    const nowIso = new Date().toISOString();
-    const record: RiderSettlement = {
-      ...data,
-      riderName: data.riderName.trim(),
-      amountCollected: cleanAmount,
-      id: `rset-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
-      recordedBy: currentUserRef.current?.name || 'Admin',
-      createdAt: nowIso
-    };
-
-    const nextList = [record, ...riderSettlements];
-    setRiderSettlements(nextList);
-    try {
-      localStorage.setItem('dogar_rider_settlements', JSON.stringify(nextList));
-    } catch {}
-    await persistDocToFirestore('rider_settlements', record.id, record);
-    showToast(`Recorded Rs. ${cleanAmount.toLocaleString()} cash from ${record.riderName}!`, 'success');
-    return record;
-  };
-
-  const deleteRiderSettlement = async (settlementId: string): Promise<boolean> => {
-    const nextList = riderSettlements.filter(s => s.id !== settlementId);
-    setRiderSettlements(nextList);
-    try {
-      localStorage.setItem('dogar_rider_settlements', JSON.stringify(nextList));
-    } catch {}
-    await deleteDocFromFirestore('rider_settlements', settlementId);
-    showToast('Rider settlement entry removed.', 'info');
-    return true;
-  };
-
   return (
     <StoreContext.Provider value={{
       products,
@@ -4014,6 +4169,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       isQuotaPaused,
       firestoreQuotaError,
       dismissFirestoreQuotaError,
+      retryFirestoreSync,
       toasts,
       showToast,
       removeToast,
@@ -4091,12 +4247,11 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       savedDemandLists,
       setDemandListItems,
       clearDemandList,
+      loadSavedDemandLists,
       saveDemandListSnapshot,
       deleteSavedDemandList,
       loadSavedDemandList,
-      riderSettlements,
-      recordRiderSettlement,
-      deleteRiderSettlement
+      optimizeFirestoreStorage
     }}>
       {children}
     </StoreContext.Provider>

@@ -37,10 +37,12 @@ export const DemandListView: React.FC = () => {
     activeDemandItems,
     setDemandListItems,
     clearDemandList,
+    loadActiveDemandList,
     loadSavedDemandLists
   } = useStore();
 
   useEffect(() => {
+    loadActiveDemandList();
     loadSavedDemandLists();
   }, []);
 

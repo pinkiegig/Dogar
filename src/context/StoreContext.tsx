@@ -80,6 +80,7 @@ import {
   getFirestoreQuotaDayKey,
   markFirestoreQuotaExceeded,
   trackDocSnapshotUsage,
+  trackFirestoreCacheHit,
   trackFirestoreDelete,
   trackFirestoreRead,
   trackFirestoreWrite,
@@ -269,6 +270,7 @@ interface StoreContextType {
   savedDemandLists: SavedDemandList[];
   setDemandListItems: (items: DemandListItem[]) => void;
   clearDemandList: () => void;
+  loadActiveDemandList: (force?: boolean) => Promise<void>;
   loadSavedDemandLists: (force?: boolean) => Promise<void>;
   saveDemandListSnapshot: (title: string, items: DemandListItem[]) => Promise<SavedDemandList | null>;
   deleteSavedDemandList: (listId: string) => Promise<boolean>;
@@ -839,6 +841,12 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         setSettings((prev) => ({ ...prev, ...(probe.data() as SystemSettings) }));
       }
       setSyncGeneration((g) => g + 1);
+      usersLoadedRef.current = false;
+      securityLoadedRef.current = false;
+      customersLoadedRef.current = false;
+      expensesLoadedRef.current = false;
+      demandListsLoadedRef.current = false;
+      activeDemandLoadedRef.current = false;
       showToast('Cloud Firestore sync restored!', 'success');
       return true;
     } catch (err) {
@@ -1220,6 +1228,10 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         // Real-time Products Catalog Bundle (1 single doc read instead of ~135 separate reads)
         const unsubProd = onSnapshot(doc(db, 'settings', 'catalog_bundle'), (snapshot) => {
           trackDocSnapshotUsage('settings', snapshot, bundleSyncedRef);
+          if (!snapshot.metadata.fromCache) {
+            hasFirestoreConnectedRef.current = true;
+            setIsFirestoreConnected(true);
+          }
           if (snapshot.exists()) {
             const data = snapshot.data() as { products?: Product[] };
             if (Array.isArray(data?.products) && data.products.length > 0) {
@@ -1235,8 +1247,9 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
                 localStorage.setItem('dogar_products_seeded_v1', 'true');
               } catch {}
               if (!productsAlreadySeeded && !snapshot.metadata.fromCache) {
-                trackFirestoreWrite('settings', 1);
-                setDoc(doc(db, 'settings', 'data_migrations'), { productsSeeded: true }, { merge: true }).catch(() => {});
+                setDoc(doc(db, 'settings', 'data_migrations'), { productsSeeded: true }, { merge: true })
+                  .then(() => trackFirestoreWrite('settings', 1))
+                  .catch(() => {});
               }
               return;
             }
@@ -1263,8 +1276,9 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
                   } catch {}
                   await persistCatalogBundleToFirestore(legacyList);
                   if (!productsAlreadySeeded) {
-                    trackFirestoreWrite('settings', 1);
-                    setDoc(doc(db, 'settings', 'data_migrations'), { productsSeeded: true }, { merge: true }).catch(() => {});
+                    setDoc(doc(db, 'settings', 'data_migrations'), { productsSeeded: true }, { merge: true })
+                      .then(() => trackFirestoreWrite('settings', 1))
+                      .catch(() => {});
                   }
                   return;
                 }
@@ -1279,8 +1293,9 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
                   saveCachedProductsToIdb(sourceProducts).catch(() => {});
                   await persistCatalogBundleToFirestore(sourceProducts);
                   try { localStorage.setItem('dogar_products_seeded_v1', 'true'); } catch {}
-                  trackFirestoreWrite('settings', 1);
-                  setDoc(doc(db, 'settings', 'data_migrations'), { productsSeeded: true }, { merge: true }).catch(() => {});
+                  setDoc(doc(db, 'settings', 'data_migrations'), { productsSeeded: true }, { merge: true })
+                    .then(() => trackFirestoreWrite('settings', 1))
+                    .catch(() => {});
                 }
               })
               .catch(err => reportFirestoreError(err, OperationType.LIST, 'products'));
@@ -1288,33 +1303,31 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         }, (err) => reportFirestoreError(err, OperationType.GET, 'settings/catalog_bundle'));
         unsubs.push(unsubProd);
 
-        const catSyncedRef = { current: false };
-        // Real-time Categories (Storefront Essential - 1 doc)
-        const unsubCat = onSnapshot(doc(db, 'settings', 'categories'), (snapshot) => {
-          trackDocSnapshotUsage('settings', snapshot, catSyncedRef);
-          if (snapshot.exists()) {
-            const data = snapshot.data();
-            if (Array.isArray(data?.list) && data.list.length > 0) {
-              categoriesRef.current = data.list;
-              setCategories(data.list);
-              try {
-                localStorage.setItem('dogar_categories', JSON.stringify(data.list));
-              } catch {}
-            }
-          }
-        }, (err) => reportFirestoreError(err, OperationType.GET, 'settings/categories'));
-        unsubs.push(unsubCat);
+        tier1UnsubsRef.current = [...unsubs];
 
-        const settingsSyncedRef = { current: false };
-        // Real-time Settings & Live Connectivity Check (1 doc, zero extra getDocFromServer read)
-        const unsubSettings = onSnapshot(
-          doc(db, 'settings', 'store_config'),
-          { includeMetadataChanges: true },
-          (d) => {
-            if (!d.metadata.fromCache) {
-              if (!settingsSyncedRef.current) {
-                trackDocSnapshotUsage('settings', d, settingsSyncedRef);
+        // Non-critical static settings fetched once via getDoc (0 persistent real-time listeners)
+        getDoc(doc(db, 'settings', 'categories'))
+          .then((snapshot) => {
+            if (isCancelled) return;
+            trackDocSnapshotUsage('settings', snapshot);
+            if (snapshot.exists()) {
+              const data = snapshot.data();
+              if (Array.isArray(data?.list) && data.list.length > 0) {
+                categoriesRef.current = data.list;
+                setCategories(data.list);
+                try {
+                  localStorage.setItem('dogar_categories', JSON.stringify(data.list));
+                } catch {}
               }
+            }
+          })
+          .catch((err) => reportFirestoreError(err, OperationType.GET, 'settings/categories'));
+
+        getDoc(doc(db, 'settings', 'store_config'))
+          .then((d) => {
+            if (isCancelled) return;
+            trackDocSnapshotUsage('settings', d);
+            if (!d.metadata.fromCache) {
               hasFirestoreConnectedRef.current = true;
               setIsFirestoreConnected(true);
             }
@@ -1369,8 +1382,9 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
                 };
                 setSettings(updated);
                 if (!d.metadata.fromCache) {
-                  trackFirestoreWrite('settings', 1);
-                  setDoc(doc(db, 'settings', 'store_config'), cleanForFirestore(updated)).catch(() => {});
+                  setDoc(doc(db, 'settings', 'store_config'), cleanForFirestore(updated))
+                    .then(() => trackFirestoreWrite('settings', 1))
+                    .catch(() => {});
                 }
               } else {
                 setSettings({
@@ -1379,15 +1393,12 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
                 });
               }
             } else if (!d.metadata.fromCache) {
-              trackFirestoreWrite('settings', 1);
               setDoc(doc(db, 'settings', 'store_config'), cleanForFirestore(settingsRef.current || INITIAL_SETTINGS))
+                .then(() => trackFirestoreWrite('settings', 1))
                 .catch(e => console.warn('Firestore seed settings error:', e));
             }
-          },
-          (err) => reportFirestoreError(err, OperationType.GET, 'settings/store_config')
-        );
-        unsubs.push(unsubSettings);
-        tier1UnsubsRef.current = [...unsubs];
+          })
+          .catch((err) => reportFirestoreError(err, OperationType.GET, 'settings/store_config'));
       } catch (err) {
         reportFirestoreError(err, OperationType.GET, 'firestore_init');
       } finally {
@@ -1407,60 +1418,101 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     };
   }, [syncGeneration]);
 
-  const authUserRole = currentUser?.role;
-  const isAdminOrManagerSession = authUserRole === 'Admin' || authUserRole === 'Manager';
-  const isBackOfficeSession = isAdminOrManagerSession || authUserRole === 'Staff';
-  const shouldSyncAuthDirectory =
-    !isLoading && !isQuotaPaused && (isAuthModalOpen || activeTab === 'admin' || isBackOfficeSession);
-  const authDeviceSyncMode: 'all' | 'single' | 'none' = isAdminOrManagerSession
-    ? 'all'
-    : activeTab === 'admin' || authUserRole === 'Staff'
-      ? 'single'
-      : 'none';
+  const usersLoadedRef = useRef(false);
+  const securityLoadedRef = useRef(false);
+  const customersLoadedRef = useRef(false);
+  const expensesLoadedRef = useRef(false);
+  const demandListsLoadedRef = useRef(false);
+  const activeDemandLoadedRef = useRef(false);
 
-  // Tier 2A: Auth Directory & Device Security Listeners (ONLY attached after boot completes & when AuthModal/AdminGate is open or Staff/Admin is signed in)
+  const authUserRole = currentUser?.role || null;
+  const shouldSyncAuthDirectory =
+    !isLoading &&
+    !isQuotaPaused &&
+    Boolean(
+      isAuthModalOpen ||
+        authUserRole === 'Admin' ||
+        authUserRole === 'Manager' ||
+        authUserRole === 'Staff'
+    );
+  const authDeviceSyncMode: 'all' | 'single' | 'none' = !shouldSyncAuthDirectory
+    ? 'none'
+    : authUserRole === 'Admin' || authUserRole === 'Manager'
+      ? 'all'
+      : 'single';
+
+  // Tier 2A: Auth Directory & Device Security
+  // Uses one-time getDocs/getDoc for non-critical directory & security config;
+  // keeps real-time onSnapshot ONLY for live device revocation & active Staff self-account check.
   useEffect(() => {
     if (!shouldSyncAuthDirectory) return;
 
+    let isCancelled = false;
     const unsubs: (() => void)[] = [];
 
-    const usersSyncedRef = { current: false };
-    // Users directory (only synced during login/admin/staff sessions, never for anonymous storefront browsing)
-    const unsubUsers = onSnapshot(collection(db, 'users'), (snapshot) => {
-      trackQuerySnapshotUsage('users', snapshot, usersSyncedRef);
-      if (!snapshot.empty) {
-        const list: AppUser[] = [];
-        snapshot.forEach(d => {
-          const u = d.data() as AppUser;
-          if (u.id === 'usr-admin-1' || u.role === 'Admin') {
-            const normalizedAdmin: AppUser = {
-              ...u,
-              id: u.id || 'usr-admin-1',
-              name: 'Aleem Ch (Owner)',
-              phone: '03228012246',
-              isActive: true
-            };
-            if ((u.name !== 'Aleem Ch (Owner)' || u.phone !== '03228012246') && !snapshot.metadata.fromCache) {
-              trackFirestoreWrite('users', 1);
-              setDoc(doc(db, 'users', normalizedAdmin.id), cleanForFirestore(normalizedAdmin)).catch(() => {});
-            }
-            list.push(normalizedAdmin);
+    if (!usersLoadedRef.current) {
+      getDocs(collection(db, 'users'))
+        .then((snapshot) => {
+          if (isCancelled) return;
+          if (snapshot.metadata.fromCache) {
+            trackFirestoreCacheHit();
           } else {
-            list.push(u);
+            usersLoadedRef.current = true;
+            trackFirestoreRead('users', Math.max(1, snapshot.size));
           }
-        });
-        if (!list.some(u => u.id === 'usr-admin-1' || u.role === 'Admin')) {
-          list.unshift(DEFAULT_SYSTEM_USERS[0]);
-        }
-        registeredUsersRef.current = list;
-        setRegisteredUsers(list);
-        try {
-          localStorage.setItem('dogar_registered_users', JSON.stringify(list));
-        } catch {}
+          if (!snapshot.empty) {
+            const list: AppUser[] = [];
+            snapshot.forEach(d => {
+              const u = d.data() as AppUser;
+              if (u.id === 'usr-admin-1' || u.role === 'Admin') {
+                const normalizedAdmin: AppUser = {
+                  ...u,
+                  id: u.id || 'usr-admin-1',
+                  name: 'Aleem Ch (Owner)',
+                  phone: '03228012246',
+                  isActive: true
+                };
+                if ((u.name !== 'Aleem Ch (Owner)' || u.phone !== '03228012246') && !snapshot.metadata.fromCache) {
+                  setDoc(doc(db, 'users', normalizedAdmin.id), cleanForFirestore(normalizedAdmin))
+                    .then(() => trackFirestoreWrite('users', 1))
+                    .catch(() => {});
+                }
+                list.push(normalizedAdmin);
+              } else {
+                list.push(u);
+              }
+            });
+            if (!list.some(u => u.id === 'usr-admin-1' || u.role === 'Admin')) {
+              list.unshift(DEFAULT_SYSTEM_USERS[0]);
+            }
+            registeredUsersRef.current = list;
+            setRegisteredUsers(list);
+            try {
+              localStorage.setItem('dogar_registered_users', JSON.stringify(list));
+            } catch {}
+          } else if (!snapshot.metadata.fromCache) {
+            const batch = writeBatch(db);
+            const seedSource = registeredUsersRef.current.length > 0 ? registeredUsersRef.current : DEFAULT_SYSTEM_USERS;
+            seedSource.forEach(u => batch.set(doc(db, 'users', u.id), cleanForFirestore(u)));
+            batch
+              .commit()
+              .then(() => trackFirestoreWrite('users', seedSource.length))
+              .catch(e => console.warn('Firestore seed users error:', e));
+          }
+        })
+        .catch((err) => reportFirestoreError(err, OperationType.LIST, 'users'));
+    }
 
-        const activeU = currentUserRef.current;
-        if (activeU && activeU.role === 'Staff') {
-          const liveMatch = list.find(u => u.id === activeU.id);
+    // For logged-in Staff: listen to ONLY their own single user doc (1 doc) to enforce instant disable/permission updates
+    if (authUserRole === 'Staff' && currentUser?.id) {
+      const selfSyncedRef = { current: false };
+      const unsubSelf = onSnapshot(
+        doc(db, 'users', currentUser.id),
+        (d) => {
+          trackDocSnapshotUsage('users', d, selfSyncedRef);
+          const liveMatch = d.exists() ? (d.data() as AppUser) : null;
+          const activeU = currentUserRef.current;
+          if (!activeU || activeU.role !== 'Staff') return;
           if (!liveMatch || liveMatch.isActive === false) {
             setCurrentUser(null);
             setSelectedOrderForInvoice(null);
@@ -1482,18 +1534,14 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
               try { localStorage.setItem('dogar_auth_user', JSON.stringify(syncedUser)); } catch {}
             }
           }
-        }
-      } else if (!snapshot.metadata.fromCache) {
-        const batch = writeBatch(db);
-        const seedSource = registeredUsersRef.current.length > 0 ? registeredUsersRef.current : DEFAULT_SYSTEM_USERS;
-        seedSource.forEach(u => batch.set(doc(db, 'users', u.id), cleanForFirestore(u)));
-        trackFirestoreWrite('users', seedSource.length);
-        batch.commit().catch(e => console.warn('Firestore seed users error:', e));
-      }
-    }, (err) => reportFirestoreError(err, OperationType.LIST, 'users'));
-    unsubs.push(unsubUsers);
+        },
+        (err) => reportFirestoreError(err, OperationType.GET, `users/${currentUser.id}`)
+      );
+      unsubs.push(unsubSelf);
+    }
 
-    // Authorized Devices: Admins/Managers load full list; Staff/AdminGate only listens to this device's 1 doc
+    // Authorized Devices: Admins/Managers load live approval queue; Staff monitors only this device's 1 doc;
+    // Security passkey doc is fetched once via getDoc (0 persistent listener overhead).
     if (authDeviceSyncMode === 'all') {
       const devicesSyncedRef = { current: false };
       const unsubDevices = onSnapshot(collection(db, 'authorized_devices'), (snapshot) => {
@@ -1512,27 +1560,34 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       }, (err) => reportFirestoreError(err, OperationType.LIST, 'authorized_devices'));
       unsubs.push(unsubDevices);
 
-      const secSyncedRef = { current: false };
-      const unsubSec = onSnapshot(doc(db, 'settings', 'security'), (d) => {
-        trackDocSnapshotUsage('settings', d, secSyncedRef);
-        if (d.exists()) {
-          const data = d.data();
-          if (data?.staffMasterKey) {
-            setStaffMasterKey(data.staffMasterKey);
-            staffMasterKeyRef.current = data.staffMasterKey;
-            try {
-              localStorage.setItem('dogar_staff_master_key', data.staffMasterKey);
-            } catch {}
-          }
-        } else if (!d.metadata.fromCache) {
-          trackFirestoreWrite('settings', 1);
-          setDoc(doc(db, 'settings', 'security'), {
-            staffMasterKey: '882338',
-            updatedAt: new Date().toISOString()
-          }).catch(() => {});
-        }
-      }, (err) => reportFirestoreError(err, OperationType.GET, 'settings/security'));
-      unsubs.push(unsubSec);
+      if (!securityLoadedRef.current) {
+        getDoc(doc(db, 'settings', 'security'))
+          .then((d) => {
+            if (isCancelled) return;
+            trackDocSnapshotUsage('settings', d);
+            if (!d.metadata.fromCache) {
+              securityLoadedRef.current = true;
+            }
+            if (d.exists()) {
+              const data = d.data();
+              if (data?.staffMasterKey) {
+                setStaffMasterKey(data.staffMasterKey);
+                staffMasterKeyRef.current = data.staffMasterKey;
+                try {
+                  localStorage.setItem('dogar_staff_master_key', data.staffMasterKey);
+                } catch {}
+              }
+            } else if (!d.metadata.fromCache) {
+              setDoc(doc(db, 'settings', 'security'), {
+                staffMasterKey: '882338',
+                updatedAt: new Date().toISOString()
+              })
+                .then(() => trackFirestoreWrite('settings', 1))
+                .catch(() => {});
+            }
+          })
+          .catch((err) => reportFirestoreError(err, OperationType.GET, 'settings/security'));
+      }
     } else if (authDeviceSyncMode === 'single') {
       const singleDevSyncedRef = { current: false };
       const unsubSingleDev = onSnapshot(doc(db, 'authorized_devices', currentDeviceId), (d) => {
@@ -1561,16 +1616,21 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
     tier2AuthUnsubsRef.current = unsubs;
     return () => {
+      isCancelled = true;
       tier2AuthUnsubsRef.current = [];
       unsubs.forEach(u => u());
     };
-  }, [shouldSyncAuthDirectory, authDeviceSyncMode, currentDeviceId, syncGeneration]);
+  }, [shouldSyncAuthDirectory, authDeviceSyncMode, authUserRole, currentUser?.id, currentDeviceId, syncGeneration]);
 
-  // Tier 2B: Role & Permission-Gated Back-Office Listeners (tight limits; unused/secondary tabs lazy-loaded on demand)
+  // Tier 2B: Back-Office Data Sync
+  // Critical real-time listener: `orders` ONLY.
+  // Non-critical dashboard views (`customers`, `expenses`) use one-time `getDocs`,
+  // and `settings/current_demand_list` is lazy-loaded via `getDoc` when DemandListView opens.
   const staffModulesKey = (currentUser?.allowedModules || []).join(',');
   useEffect(() => {
     if (isLoading || isQuotaPaused || !currentUser) return;
 
+    let isCancelled = false;
     const role = currentUser.role;
     const isAdminOrManager = role === 'Admin' || role === 'Manager';
     const isStaffRole = role === 'Staff';
@@ -1596,15 +1656,17 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         staffMods.has('expenses') ||
         staffMods.has('buying_costs') ||
         staffMods.has('sales_charts');
-      const needsDemandList = isAdminOrManager || staffMods.has('demand_list');
 
-      if (needsCustomers) {
-        const custSyncedRef = { current: false };
-        // Customers (bounded to 150 to avoid unbounded growth reads)
-        const unsubCust = onSnapshot(
-          query(collection(db, 'customers'), limit(150)),
-          (snapshot) => {
-            trackQuerySnapshotUsage('customers', snapshot, custSyncedRef);
+      if (needsCustomers && !customersLoadedRef.current) {
+        getDocs(query(collection(db, 'customers'), limit(150)))
+          .then((snapshot) => {
+            if (isCancelled) return;
+            if (snapshot.metadata.fromCache) {
+              trackFirestoreCacheHit();
+            } else {
+              customersLoadedRef.current = true;
+              trackFirestoreRead('customers', Math.max(1, snapshot.size));
+            }
             if (!snapshot.empty) {
               const list: Customer[] = [];
               snapshot.forEach(d => list.push(d.data() as Customer));
@@ -1613,18 +1675,18 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
               const sourceCustomers = customersRef.current.length > 0 ? customersRef.current : INITIAL_CUSTOMERS;
               const batch = writeBatch(db);
               sourceCustomers.forEach(c => batch.set(doc(db, 'customers', c.id), cleanForFirestore(c)));
-              trackFirestoreWrite('customers', sourceCustomers.length);
-              batch.commit().catch(e => console.warn('Firestore seed customers error:', e));
+              batch
+                .commit()
+                .then(() => trackFirestoreWrite('customers', sourceCustomers.length))
+                .catch(e => console.warn('Firestore seed customers error:', e));
             }
-          },
-          (err) => reportFirestoreError(err, OperationType.LIST, 'customers')
-        );
-        unsubs.push(unsubCust);
+          })
+          .catch((err) => reportFirestoreError(err, OperationType.LIST, 'customers'));
       }
 
       if (needsOrders) {
         const ordersSyncedRef = { current: false };
-        // Orders (bounded to recent 100 orders instead of 250 — cuts order reads by 60%)
+        // Critical Real-time Orders stream (bounded to recent 100 orders)
         const unsubOrders = onSnapshot(
           query(collection(db, 'orders'), orderBy('orderDate', 'desc'), limit(100)),
           (snapshot) => {
@@ -1640,13 +1702,16 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         unsubs.push(unsubOrders);
       }
 
-      if (needsExpenses) {
-        const expSyncedRef = { current: false };
-        // Expenses (bounded to recent 60 instead of 200)
-        const unsubExpenses = onSnapshot(
-          query(collection(db, 'expenses'), orderBy('date', 'desc'), limit(60)),
-          (snapshot) => {
-            trackQuerySnapshotUsage('expenses', snapshot, expSyncedRef);
+      if (needsExpenses && !expensesLoadedRef.current) {
+        getDocs(query(collection(db, 'expenses'), orderBy('date', 'desc'), limit(60)))
+          .then((snapshot) => {
+            if (isCancelled) return;
+            if (snapshot.metadata.fromCache) {
+              trackFirestoreCacheHit();
+            } else {
+              expensesLoadedRef.current = true;
+              trackFirestoreRead('expenses', Math.max(1, snapshot.size));
+            }
             const list: Expense[] = [];
             snapshot.forEach(d => list.push(d.data() as Expense));
             list.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
@@ -1657,28 +1722,8 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
               const parsed = prev ? JSON.parse(prev) : {};
               localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify({ ...parsed, expenses: list }));
             } catch {}
-          },
-          (err) => reportFirestoreError(err, OperationType.LIST, 'expenses')
-        );
-        unsubs.push(unsubExpenses);
-      }
-
-      if (needsDemandList) {
-        const activeDemandSyncedRef = { current: false };
-        // Active Mandi Demand List (1 single doc)
-        const unsubActiveDemand = onSnapshot(doc(db, 'settings', 'current_demand_list'), (snapshot) => {
-          trackDocSnapshotUsage('settings', snapshot, activeDemandSyncedRef);
-          if (snapshot.exists()) {
-            const data = snapshot.data();
-            if (Array.isArray(data?.items)) {
-              setActiveDemandItems(data.items as DemandListItem[]);
-              try {
-                localStorage.setItem('dogar_active_demand_list', JSON.stringify(data.items));
-              } catch {}
-            }
-          }
-        }, (err) => reportFirestoreError(err, OperationType.GET, 'settings/current_demand_list'));
-        unsubs.push(unsubActiveDemand);
+          })
+          .catch((err) => reportFirestoreError(err, OperationType.LIST, 'expenses'));
       }
     } else if (role === 'Customer' && currentUser.phone) {
       const custOrdersSyncedRef = { current: false };
@@ -1700,12 +1745,34 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
     tier2DataUnsubsRef.current = unsubs;
     return () => {
+      isCancelled = true;
       tier2DataUnsubsRef.current = [];
       unsubs.forEach(u => u());
     };
   }, [isLoading, currentUser?.id, currentUser?.role, currentUser?.phone, staffModulesKey, isQuotaPaused, syncGeneration]);
 
-  const demandListsLoadedRef = useRef(false);
+  const loadActiveDemandList = async (force = false): Promise<void> => {
+    if (isQuotaPausedRef.current) return;
+    if (activeDemandLoadedRef.current && !force) return;
+    try {
+      const snapshot = await getDoc(doc(db, 'settings', 'current_demand_list'));
+      trackDocSnapshotUsage('settings', snapshot);
+      if (!snapshot.metadata.fromCache) {
+        activeDemandLoadedRef.current = true;
+      }
+      if (snapshot.exists()) {
+        const data = snapshot.data();
+        if (Array.isArray(data?.items)) {
+          setActiveDemandItems(data.items as DemandListItem[]);
+          try {
+            localStorage.setItem('dogar_active_demand_list', JSON.stringify(data.items));
+          } catch {}
+        }
+      }
+    } catch (err) {
+      reportFirestoreError(err, OperationType.GET, 'settings/current_demand_list');
+    }
+  };
 
   const loadSavedDemandLists = async (force = false): Promise<void> => {
     if (isQuotaPausedRef.current) return;
@@ -4272,6 +4339,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       savedDemandLists,
       setDemandListItems,
       clearDemandList,
+      loadActiveDemandList,
       loadSavedDemandLists,
       saveDemandListSnapshot,
       deleteSavedDemandList,

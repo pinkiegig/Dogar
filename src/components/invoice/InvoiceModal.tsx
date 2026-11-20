@@ -127,7 +127,8 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({ order, onClose }) =>
     try {
       setIsCapturing(true);
       const res = await generateReceiptImage(order, settings);
-      const fileName = `Dogar_Sabzi_Bill_${order.id}.png`;
+      const fileName = `Dogar_Sabzi_Bill_${order.id}.${res.extension || 'jpg'}`;
+      const sizeKb = Math.max(1, Math.round(res.blob.size / 1024));
 
       triggerFileDownload(res.dataUrl, fileName);
       await copyImageToClipboard(res.blob, res.dataUrl);
@@ -142,7 +143,7 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({ order, onClose }) =>
         source: 'downloaded'
       });
 
-      showToast(`Bill downloaded (${fileName})! Tap "Send on WhatsApp" to push bill + message.`);
+      showToast(`Bill downloaded (${fileName}, ${sizeKb} KB)! Tap "Send on WhatsApp" to push bill + message.`);
     } catch (err) {
       console.error('Screenshot capture error:', err);
       showToast('Error capturing screenshot, please try again', 'error');
@@ -155,10 +156,10 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({ order, onClose }) =>
   const handleSendDirectWhatsapp = async () => {
     try {
       setIsSendingWhatsapp(true);
-      const fileName = `Dogar_Sabzi_Bill_${order.id}.png`;
       const res = preparedBill
-        ? { blob: preparedBill.blob, dataUrl: preparedBill.dataUrl }
+        ? { blob: preparedBill.blob, dataUrl: preparedBill.dataUrl, extension: 'jpg' as const }
         : await generateReceiptImage(order, settings);
+      const fileName = preparedBill?.fileName || `Dogar_Sabzi_Bill_${order.id}.${res.extension || 'jpg'}`;
 
       const result = await shareImageWithTextOnWhatsApp({
         blob: res.blob,
@@ -232,7 +233,7 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({ order, onClose }) =>
               onClick={handleCaptureScreenshot}
               disabled={isCapturing || isSendingWhatsapp}
               className="flex-1 sm:flex-none min-h-[42px] px-3.5 sm:px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold flex items-center justify-center gap-1.5 transition-colors shadow-xs cursor-pointer disabled:opacity-50"
-              title="Download high-resolution PNG screenshot of this bill"
+              title="Download lightweight bill image"
             >
               {isCapturing ? <Loader2 size={15} className="animate-spin shrink-0" /> : <Camera size={15} className="shrink-0" />}
               <span className="truncate">{isCapturing ? 'Saving...' : 'Screenshot'}</span>
@@ -298,10 +299,10 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({ order, onClose }) =>
                 type="button"
                 onClick={() => triggerFileDownload(preparedBill.dataUrl, preparedBill.fileName)}
                 className="inline-flex items-center gap-1 px-2.5 min-h-[34px] rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 font-semibold cursor-pointer"
-                title="Download bill PNG again"
+                title="Download bill image again"
               >
                 <Download size={13} />
-                <span>PNG</span>
+                <span>JPG</span>
               </button>
             </div>
           </div>

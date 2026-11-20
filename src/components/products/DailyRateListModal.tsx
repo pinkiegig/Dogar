@@ -14,6 +14,7 @@ import { useStore } from '../../context/StoreContext';
 import { sortProductsBySales } from '../../utils/productUtils';
 import { resolveProductImage, resolveProductFallbackImage, handleImageFallback } from '../../utils/imageUtils';
 import { generateRateListImage } from '../../lib/receiptCanvas';
+import { copyImageToClipboard, triggerFileDownload } from '../../utils/whatsappShare';
 
 interface DailyRateListModalProps {
   isOpen: boolean;
@@ -97,16 +98,12 @@ export const DailyRateListModal: React.FC<DailyRateListModalProps> = ({ isOpen, 
       const categoryLabel = selectedCategory === 'All' ? 'All Fresh Items' : selectedCategory;
       const res = await generateRateListImage(activeProducts, settings, categoryLabel);
       const dateSlug = new Date().toISOString().slice(0, 10);
-      const fileName = `Dogar_Sabzi_Rate_List_${dateSlug}.png`;
-      const imageFile = new File([res.blob], fileName, { type: 'image/png' });
+      const fileName = `Dogar_Sabzi_Rate_List_${dateSlug}.${res.extension || 'jpg'}`;
+      const mimeType = res.blob.type || 'image/jpeg';
+      const imageFile = new File([res.blob], fileName, { type: mimeType });
+      const sizeKb = Math.max(1, Math.round(res.blob.size / 1024));
 
-      try {
-        if (navigator.clipboard && window.ClipboardItem) {
-          await navigator.clipboard.write([new ClipboardItem({ 'image/png': res.blob })]);
-        }
-      } catch {
-        // Ignore clipboard limitations
-      }
+      await copyImageToClipboard(res.blob, res.dataUrl);
 
       if (shareDirectly && navigator.canShare && navigator.canShare({ files: [imageFile] })) {
         try {
@@ -122,13 +119,8 @@ export const DailyRateListModal: React.FC<DailyRateListModalProps> = ({ isOpen, 
         }
       }
 
-      const link = document.createElement('a');
-      link.href = res.dataUrl;
-      link.download = fileName;
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      showToast(`Rate list image saved! (${fileName})`);
+      triggerFileDownload(res.dataUrl, fileName);
+      showToast(`Rate list image saved! (${fileName}, ${sizeKb} KB)`);
     } catch (err) {
       console.error('Rate list image error:', err);
       showToast('Failed to generate rate list image', 'error');
@@ -321,7 +313,7 @@ export const DailyRateListModal: React.FC<DailyRateListModalProps> = ({ isOpen, 
             className="min-w-0 min-h-[42px] px-3 sm:px-3.5 rounded-xl bg-[#22C55E] hover:bg-[#1fa950] text-slate-950 text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer transition-all disabled:opacity-50"
           >
             {isGeneratingImage ? <Loader2 size={14} className="animate-spin shrink-0" /> : <Camera size={14} className="shrink-0" />}
-            <span className="truncate">Save PNG</span>
+            <span className="truncate">Save Image</span>
           </button>
         </div>
       </div>

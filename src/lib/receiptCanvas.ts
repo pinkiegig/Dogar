@@ -576,21 +576,168 @@ export function preloadReceiptLogos(): Promise<{
   return receiptLogosPromise;
 }
 
+export interface CompressedImageResult {
+  blob: Blob;
+  dataUrl: string;
+  mimeType: 'image/jpeg' | 'image/png';
+  extension: 'jpg' | 'png';
+  sizeBytes: number;
+}
+
+function canvasToBlobAsync(
+  canvas: HTMLCanvasElement,
+  mimeType: string,
+  quality?: number
+): Promise<Blob> {
+  return new Promise((resolve) => {
+    canvas.toBlob((b) => resolve(b || new Blob([], { type: mimeType })), mimeType, quality);
+  });
+}
+
+function blobToDataUrl(blob: Blob, fallbackCanvas: HTMLCanvasElement, mimeType: string, quality?: number): Promise<string> {
+  return new Promise((resolve) => {
+    try {
+      const reader = new FileReader();
+      reader.onloadend = () => {
+        if (typeof reader.result === 'string' && reader.result.startsWith('data:')) {
+          resolve(reader.result);
+        } else {
+          resolve(fallbackCanvas.toDataURL(mimeType, quality));
+        }
+      };
+      reader.onerror = () => resolve(fallbackCanvas.toDataURL(mimeType, quality));
+      reader.readAsDataURL(blob);
+    } catch {
+      resolve(fallbackCanvas.toDataURL(mimeType, quality));
+    }
+  });
+}
+
+function createScaledCanvas(source: HTMLCanvasElement, scale: number): HTMLCanvasElement {
+  const target = document.createElement('canvas');
+  target.width = Math.max(1, Math.round(source.width * scale));
+  target.height = Math.max(1, Math.round(source.height * scale));
+  const ctx = target.getContext('2d');
+  if (ctx) {
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, target.width, target.height);
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(source, 0, 0, target.width, target.height);
+  }
+  return target;
+}
+
 /**
- * Generates high-resolution PNG screenshot from the Canvas 2D receipt engine.
+ * Compresses a rendered Canvas 2D document (invoice, rate list, demand sheet, statement)
+ * into a lightweight, fast-sharing JPEG with adaptive quality stepping and optional
+ * gentle resolution scaling so WhatsApp shares use minimal data while text stays crisp.
+ */
+async function exportCompressedCanvasImage(
+  canvas: HTMLCanvasElement,
+  options?: {
+    format?: 'jpeg' | 'png';
+    initialQuality?: number;
+    minQuality?: number;
+    targetMaxBytes?: number;
+    fallbackScale?: number;
+  }
+): Promise<CompressedImageResult> {
+  const format = options?.format ?? 'jpeg';
+  if (format === 'png') {
+    const blob = await canvasToBlobAsync(canvas, 'image/png', 0.92);
+    const dataUrl = await blobToDataUrl(blob, canvas, 'image/png');
+    return {
+      blob,
+      dataUrl,
+      mimeType: 'image/png',
+      extension: 'png',
+      sizeBytes: blob.size
+    };
+  }
+
+  const mimeType: 'image/jpeg' = 'image/jpeg';
+  const minQuality = Math.max(0.58, Math.min(0.85, options?.minQuality ?? 0.64));
+  const initialQuality = Math.max(minQuality, Math.min(0.9, options?.initialQuality ?? 0.82));
+  const targetMaxBytes = options?.targetMaxBytes ?? 140 * 1024;
+  const fallbackScale = options?.fallbackScale ?? 0.85;
+
+  const rawSteps = [initialQuality, 0.76, 0.7, 0.64, minQuality]
+    .map((q) => Math.max(minQuality, Math.min(initialQuality, Number(q.toFixed(2)))))
+    .filter((q, idx, arr) => arr.indexOf(q) === idx)
+    .sort((a, b) => b - a);
+
+  let bestCanvas = canvas;
+  let bestQuality = rawSteps[0];
+  let bestBlob = await canvasToBlobAsync(canvas, mimeType, bestQuality);
+
+  if (bestBlob.size > targetMaxBytes) {
+    for (let i = 1; i < rawSteps.length; i++) {
+      const q = rawSteps[i];
+      const candidate = await canvasToBlobAsync(canvas, mimeType, q);
+      if (candidate.size > 0 && (bestBlob.size === 0 || candidate.size < bestBlob.size)) {
+        bestBlob = candidate;
+        bestQuality = q;
+      }
+      if (bestBlob.size > 0 && bestBlob.size <= targetMaxBytes) {
+        break;
+      }
+    }
+  }
+
+  // If still noticeably over budget (e.g., very tall or photo-dense lists), apply one high-quality gentle downscale
+  const hardScaleTriggerBytes = Math.max(Math.round(targetMaxBytes * 1.35), 240 * 1024);
+  if (bestBlob.size > hardScaleTriggerBytes && fallbackScale > 0.6 && fallbackScale < 1) {
+    const scaledCanvas = createScaledCanvas(canvas, fallbackScale);
+    const scaledQuality = Math.min(0.74, initialQuality);
+    let scaledBlob = await canvasToBlobAsync(scaledCanvas, mimeType, scaledQuality);
+    if (scaledBlob.size > targetMaxBytes && minQuality < scaledQuality) {
+      const tighterScaledBlob = await canvasToBlobAsync(scaledCanvas, mimeType, minQuality);
+      if (tighterScaledBlob.size > 0 && tighterScaledBlob.size < scaledBlob.size) {
+        scaledBlob = tighterScaledBlob;
+        bestQuality = minQuality;
+      } else {
+        bestQuality = scaledQuality;
+      }
+    } else {
+      bestQuality = scaledQuality;
+    }
+
+    if (scaledBlob.size > 0 && scaledBlob.size < bestBlob.size) {
+      bestBlob = scaledBlob;
+      bestCanvas = scaledCanvas;
+    }
+  }
+
+  const dataUrl = await blobToDataUrl(bestBlob, bestCanvas, mimeType, bestQuality);
+  return {
+    blob: bestBlob,
+    dataUrl,
+    mimeType,
+    extension: 'jpg',
+    sizeBytes: bestBlob.size
+  };
+}
+
+/**
+ * Generates lightweight, sharp JPEG screenshot from the Canvas 2D receipt engine
+ * optimized for instant WhatsApp sharing and minimal data usage.
  */
 export async function generateReceiptImage(
   order: Order,
   settings: SystemSettings
-): Promise<{ blob: Blob; dataUrl: string }> {
+): Promise<CompressedImageResult> {
   const logos = await preloadReceiptLogos();
   const canvas2d = drawReceiptToCanvas(order, settings, logos);
-  const dataUrl = canvas2d.toDataURL('image/png');
-  const blob = await new Promise<Blob>((resolve) => {
-    canvas2d.toBlob((b) => resolve(b || new Blob()), 'image/png', 0.98);
+  const pixelCount = canvas2d.width * canvas2d.height;
+  const targetMaxBytes = Math.min(220 * 1024, Math.max(115 * 1024, Math.round(pixelCount / 7)));
+  return exportCompressedCanvasImage(canvas2d, {
+    format: 'jpeg',
+    initialQuality: 0.82,
+    minQuality: 0.64,
+    targetMaxBytes,
+    fallbackScale: 0.85
   });
-
-  return { blob, dataUrl };
 }
 
 function loadCanvasImage(src: string): Promise<HTMLImageElement | null> {
@@ -862,14 +1009,18 @@ export async function generateRateListImage(
   products: Product[],
   settings: SystemSettings,
   categoryTitle = 'All Fresh Items'
-): Promise<{ blob: Blob; dataUrl: string }> {
+): Promise<CompressedImageResult> {
   const imageMap = await preloadRateListImages(products);
   const canvas2d = drawRateListToCanvas(products, settings, categoryTitle, imageMap);
-  const dataUrl = canvas2d.toDataURL('image/png');
-  const blob = await new Promise<Blob>((resolve) => {
-    canvas2d.toBlob((b) => resolve(b || new Blob()), 'image/png', 0.98);
+  const pixelCount = canvas2d.width * canvas2d.height;
+  const targetMaxBytes = Math.min(300 * 1024, Math.max(150 * 1024, Math.round(pixelCount / 8)));
+  return exportCompressedCanvasImage(canvas2d, {
+    format: 'jpeg',
+    initialQuality: 0.78,
+    minQuality: 0.62,
+    targetMaxBytes,
+    fallbackScale: 0.85
   });
-  return { blob, dataUrl };
 }
 
 /**
@@ -879,9 +1030,9 @@ export async function generateRateListImage(
 export async function generateDemandSheetImage(
   items: DemandListItem[],
   settings: SystemSettings,
-  format: 'png' | 'jpeg' = 'png',
+  format: 'png' | 'jpeg' = 'jpeg',
   sheetTitle = 'Daily Mandi Demand Sheet'
-): Promise<{ blob: Blob; dataUrl: string }> {
+): Promise<CompressedImageResult> {
   const imageUrls = Array.from(
     new Set([
       DEFAULT_PRODUCT_IMAGE,
@@ -976,7 +1127,15 @@ export async function generateDemandSheetImage(
   canvas.width = width;
   canvas.height = totalHeight;
   const ctx = canvas.getContext('2d');
-  if (!ctx) return { blob: new Blob(), dataUrl: '' };
+  if (!ctx) {
+    return {
+      blob: new Blob(),
+      dataUrl: '',
+      mimeType: format === 'png' ? 'image/png' : 'image/jpeg',
+      extension: format === 'png' ? 'png' : 'jpg',
+      sizeBytes: 0
+    };
+  }
 
   const todayLabel = new Date().toLocaleDateString('en-PK', {
     timeZone: 'Asia/Karachi',
@@ -1203,12 +1362,15 @@ export async function generateDemandSheetImage(
   ctx.font = `11px ${fontStack}`;
   ctx.fillText(`Pack each packet according to separate weights listed above · Contact: ${phone}`, width / 2, y);
 
-  const mimeType = format === 'jpeg' ? 'image/jpeg' : 'image/png';
-  const dataUrl = canvas.toDataURL(mimeType, 0.96);
-  const blob = await new Promise<Blob>((resolve) => {
-    canvas.toBlob((b) => resolve(b || new Blob()), mimeType, 0.96);
+  const pixelCount = canvas.width * canvas.height;
+  const targetMaxBytes = Math.min(320 * 1024, Math.max(160 * 1024, Math.round(pixelCount / 8)));
+  return exportCompressedCanvasImage(canvas, {
+    format,
+    initialQuality: 0.8,
+    minQuality: 0.64,
+    targetMaxBytes,
+    fallbackScale: 0.85
   });
-  return { blob, dataUrl };
 }
 
 export interface MonthlyStatementOrderRow {
@@ -1241,7 +1403,7 @@ export async function generateMonthlyStatementImage(params: {
   orders: MonthlyStatementOrderRow[];
   payments: MonthlyStatementPaymentRow[];
   settings: SystemSettings;
-}): Promise<{ blob: Blob; dataUrl: string }> {
+}): Promise<CompressedImageResult> {
   const {
     customerName,
     customerPhone,
@@ -1270,7 +1432,15 @@ export async function generateMonthlyStatementImage(params: {
   canvas.width = width;
   canvas.height = totalHeight;
   const ctx = canvas.getContext('2d');
-  if (!ctx) return { blob: new Blob(), dataUrl: '' };
+  if (!ctx) {
+    return {
+      blob: new Blob(),
+      dataUrl: '',
+      mimeType: 'image/jpeg',
+      extension: 'jpg',
+      sizeBytes: 0
+    };
+  }
 
   const phone = settings.phone || '0321-8823388';
   const payCreds = getReceiptPaymentCredentials(settings);
@@ -1472,11 +1642,15 @@ export async function generateMonthlyStatementImage(params: {
   ctx.font = `11px ${fontStack}`;
   ctx.fillText('Please verify your monthly bills and clear any pending balance at your earliest convenience. JazakAllah!', width / 2, y);
 
-  const dataUrl = canvas.toDataURL('image/jpeg', 0.96);
-  const blob = await new Promise<Blob>((resolve) => {
-    canvas.toBlob((b) => resolve(b || new Blob()), 'image/jpeg', 0.96);
+  const pixelCount = canvas.width * canvas.height;
+  const targetMaxBytes = Math.min(260 * 1024, Math.max(130 * 1024, Math.round(pixelCount / 7)));
+  return exportCompressedCanvasImage(canvas, {
+    format: 'jpeg',
+    initialQuality: 0.8,
+    minQuality: 0.64,
+    targetMaxBytes,
+    fallbackScale: 0.85
   });
-  return { blob, dataUrl };
 }
 
 

@@ -7,7 +7,8 @@ import {
   Check,
   Loader2,
   Share2,
-  ListChecks
+  ListChecks,
+  RefreshCw
 } from 'lucide-react';
 import { useStore } from '../../context/StoreContext';
 import { sortProductsBySales } from '../../utils/productUtils';
@@ -20,9 +21,10 @@ interface DailyRateListModalProps {
 }
 
 export const DailyRateListModal: React.FC<DailyRateListModalProps> = ({ isOpen, onClose }) => {
-  const { products, orders, categories: storeCategories, settings, darkMode, showToast } = useStore();
+  const { products, orders, categories: storeCategories, settings, darkMode, showToast, refreshCatalogAndRates } = useStore();
   const [selectedCategory, setSelectedCategory] = useState<string>('Vegetables');
   const [isGeneratingImage, setIsGeneratingImage] = useState(false);
+  const [isRefreshingRates, setIsRefreshingRates] = useState(false);
   const [copiedText, setCopiedText] = useState(false);
 
   const activeProducts = useMemo(() => {
@@ -166,14 +168,36 @@ export const DailyRateListModal: React.FC<DailyRateListModalProps> = ({ isOpen, 
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={onClose}
-            className="w-10 h-10 rounded-full border border-white/10 flex items-center justify-center text-slate-400 hover:text-white cursor-pointer shrink-0"
-            aria-label="Close rate list modal"
-          >
-            <X size={18} />
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={async () => {
+                if (isRefreshingRates) return;
+                setIsRefreshingRates(true);
+                await refreshCatalogAndRates(true);
+                setIsRefreshingRates(false);
+              }}
+              disabled={isRefreshingRates}
+              className={`min-h-[38px] px-2.5 rounded-xl border text-[11px] font-bold flex items-center gap-1.5 cursor-pointer transition-all disabled:opacity-50 ${
+                darkMode
+                  ? 'border-white/15 bg-white/5 hover:bg-white/10 text-slate-200'
+                  : 'border-slate-300 bg-white hover:bg-slate-100 text-slate-700'
+              }`}
+              title="Sync latest vegetable rates from cloud now"
+            >
+              <RefreshCw size={13} className={isRefreshingRates ? 'animate-spin' : ''} />
+              <span className="hidden sm:inline">Sync Rates</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onClose}
+              className="w-10 h-10 rounded-full border border-white/10 flex items-center justify-center text-slate-400 hover:text-white cursor-pointer shrink-0"
+              aria-label="Close rate list modal"
+            >
+              <X size={18} />
+            </button>
+          </div>
         </div>
 
         {/* Category Filter Strip */}

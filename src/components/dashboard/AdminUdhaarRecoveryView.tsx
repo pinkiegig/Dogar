@@ -19,6 +19,7 @@ import {
 import { useStore } from '../../context/StoreContext';
 import { Customer, Order, PaymentMethod } from '../../types';
 import { cleanPhoneNumber, generateMonthlyStatementImage } from '../../lib/receiptCanvas';
+import { shareImageWithTextOnWhatsApp } from '../../utils/whatsappShare';
 
 interface DebtorAccount {
   key: string;
@@ -88,6 +89,8 @@ export const AdminUdhaarRecoveryView: React.FC<AdminUdhaarRecoveryViewProps> = (
   const [selectedAccountKey, setSelectedAccountKey] = useState<string>('');
   const [selectedMonth, setSelectedMonth] = useState<string>(() => getLocalMonthKey());
   const [isDownloadingJpg, setIsDownloadingJpg] = useState(false);
+  const [isSharingStatementWa, setIsSharingStatementWa] = useState(false);
+  const [statementWaFallbackUrl, setStatementWaFallbackUrl] = useState<string | null>(null);
 
   // Build unified list of ALL customer accounts (from regular customers + order history)
   const allAccounts = useMemo<DebtorAccount[]>(() => {
@@ -356,13 +359,13 @@ export const AdminUdhaarRecoveryView: React.FC<AdminUdhaarRecoveryViewProps> = (
     return `https://wa.me/${cleanPhoneNumber(acc.whatsapp || acc.phone)}?text=${encodeURIComponent(msg)}`;
   };
 
-  const buildStatementWhatsAppUrl = () => {
-    if (!statementAccount) return '#';
+  const buildStatementWhatsAppText = () => {
+    if (!statementAccount) return '';
     const bankName = settings.bankName || 'MCB Bank';
     const bankTitle = settings.bankAccountTitle || 'Alam Sher';
     const bankAcc = settings.bankAccountNumber || '1166043241000889';
     const jcNum = settings.jazzCashNumber || '03008540545';
-    const msg =
+    return (
       `Assalam-o-Alaikum ${statementAccount.name}!\n\n` +
       `*Dogar Sabzi — Monthly Statement (${statementData.monthLabel})*\n` +
       `• Previous Balance: Rs. ${statementData.openingBalance.toLocaleString()}\n` +
@@ -371,8 +374,8 @@ export const AdminUdhaarRecoveryView: React.FC<AdminUdhaarRecoveryViewProps> = (
       `• *Closing Balance Due: Rs. ${statementData.closingBalance.toLocaleString()}*\n\n` +
       `For Payment (${bankTitle}):\n` +
       `🏦 ${bankName}: ${bankAcc}\n` +
-      `📱 JazzCash: ${jcNum}\nJazakAllah!`;
-    return `https://wa.me/${cleanPhoneNumber(statementAccount.whatsapp || statementAccount.phone)}?text=${encodeURIComponent(msg)}`;
+      `📱 JazzCash: ${jcNum}\nJazakAllah!`
+    );
   };
 
   const handleOpenSettleModal = (acc: DebtorAccount) => {
@@ -441,6 +444,56 @@ export const AdminUdhaarRecoveryView: React.FC<AdminUdhaarRecoveryViewProps> = (
       showToast('Could not generate statement image', 'error');
     } finally {
       setIsDownloadingJpg(false);
+    }
+  };
+
+  const handleShareStatementWhatsApp = async () => {
+    if (!statementAccount) return;
+    try {
+      setIsSharingStatementWa(true);
+      const res = await generateMonthlyStatementImage({
+        customerName: statementAccount.name,
+        customerPhone: statementAccount.phone,
+        customerArea: statementAccount.area,
+        customerAddress: statementAccount.address,
+        monthLabel: statementData.monthLabel,
+        openingBalance: statementData.openingBalance,
+        monthBilled: statementData.monthBilled,
+        monthPaid: statementData.monthPaid,
+        closingBalance: statementData.closingBalance,
+        orders: statementData.orderRows,
+        payments: statementData.paymentRows,
+        settings
+      });
+      const safeName = statementAccount.name.replace(/[^a-z0-9]/gi, '_').slice(0, 24);
+      const fileName = `Dogar_Sabzi_Statement_${safeName}_${selectedMonth}.jpg`;
+      const result = await shareImageWithTextOnWhatsApp({
+        blob: res.blob,
+        dataUrl: res.dataUrl,
+        fileName,
+        title: `Dogar Sabzi Monthly Statement - ${statementAccount.name}`,
+        text: buildStatementWhatsAppText(),
+        phone: statementAccount.whatsapp || statementAccount.phone,
+        downloadOnFallback: true
+      });
+      if (result.method === 'cancelled') return;
+      setStatementWaFallbackUrl(result.waUrl);
+      if (result.method === 'native_share_file_and_text') {
+        showToast(`Statement image + summary opened for ${statementAccount.name}!`);
+      } else if (result.method === 'wa_me_opened') {
+        showToast(
+          result.imageCopiedToClipboard
+            ? `WhatsApp opened! Statement image copied — paste (Ctrl+V) or attach ${fileName}.`
+            : `WhatsApp opened! Attach ${fileName} from Downloads.`
+        );
+      } else {
+        showToast(`Statement ready! Tap "Open Customer WhatsApp" below to send.`, 'info');
+      }
+    } catch (err) {
+      console.error('Statement WhatsApp share error:', err);
+      showToast('Could not share statement on WhatsApp', 'error');
+    } finally {
+      setIsSharingStatementWa(false);
     }
   };
 
@@ -707,7 +760,10 @@ export const AdminUdhaarRecoveryView: React.FC<AdminUdhaarRecoveryViewProps> = (
               </label>
               <select
                 value={statementAccount?.key || ''}
-                onChange={(e) => setSelectedAccountKey(e.target.value)}
+                onChange={(e) => {
+                  setSelectedAccountKey(e.target.value);
+                  setStatementWaFallbackUrl(null);
+                }}
                 className={`w-full min-w-0 min-h-[42px] px-3 rounded-xl border text-xs font-bold focus:outline-none focus:border-[#22C55E] ${
                   darkMode ? 'bg-[#0E1611] border-[#223828] text-white' : 'bg-slate-50 border-slate-200 text-slate-900'
                 }`}
@@ -733,7 +789,10 @@ export const AdminUdhaarRecoveryView: React.FC<AdminUdhaarRecoveryViewProps> = (
                 <input
                   type="month"
                   value={selectedMonth}
-                  onChange={(e) => setSelectedMonth(e.target.value)}
+                  onChange={(e) => {
+                    setSelectedMonth(e.target.value);
+                    setStatementWaFallbackUrl(null);
+                  }}
                   className={`w-full min-w-0 min-h-[42px] pl-9 pr-3 rounded-xl border text-xs font-bold focus:outline-none focus:border-[#22C55E] ${
                     darkMode ? 'bg-[#0E1611] border-[#223828] text-white' : 'bg-slate-50 border-slate-200 text-slate-900'
                   }`}
@@ -767,18 +826,35 @@ export const AdminUdhaarRecoveryView: React.FC<AdminUdhaarRecoveryViewProps> = (
               </button>
 
               {statementAccount && (
-                <a
-                  href={buildStatementWhatsAppUrl()}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center justify-center gap-1.5 px-3.5 min-h-[42px] rounded-xl border border-emerald-500/35 bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-400 font-bold text-xs cursor-pointer whitespace-nowrap"
+                <button
+                  type="button"
+                  disabled={isSharingStatementWa || isDownloadingJpg}
+                  onClick={handleShareStatementWhatsApp}
+                  className="inline-flex items-center justify-center gap-1.5 px-3.5 min-h-[42px] rounded-xl border border-emerald-500/35 bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-400 font-bold text-xs cursor-pointer disabled:opacity-50 whitespace-nowrap"
                 >
                   <MessageCircle size={14} />
-                  <span>WhatsApp</span>
-                </a>
+                  <span>{isSharingStatementWa ? 'Preparing...' : 'WhatsApp'}</span>
+                </button>
               )}
             </div>
           </div>
+
+          {statementWaFallbackUrl && statementAccount && (
+            <div className="no-print rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span className={`font-semibold ${darkMode ? 'text-emerald-200' : 'text-emerald-900'}`}>
+                Statement image &amp; summary prepared for {statementAccount.name}.
+              </span>
+              <a
+                href={statementWaFallbackUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 px-3 min-h-[34px] rounded-lg bg-[#25D366] hover:bg-[#1EBE5D] text-white font-bold"
+              >
+                <MessageCircle size={13} />
+                <span>Open Customer WhatsApp</span>
+              </a>
+            </div>
+          )}
 
           {/* Printable & Visual Statement Preview Sheet */}
           {statementAccount ? (

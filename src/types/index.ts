@@ -95,10 +95,10 @@ export type PaymentMethod =
   | 'Other';
 
 export type DeliveryPartner = 
+  | 'Standard Delivery'
   | 'Yango'
   | 'inDrive'
-  | 'Other Riders'
-  | 'Dogar Sabzi Own Rider';
+  | 'Other Delivery';
 
 export interface StatusHistoryEntry {
   status: OrderStatus;
@@ -168,7 +168,7 @@ export interface Order {
   subtotal: number; // Vegetable total
   discount: number;
   vegetableTotal: number; // Subtotal - Discount (paid to Dogar Sabzi)
-  deliveryCharges: number; // Delivery fee (paid separately to rider)
+  deliveryCharges: number; // Delivery fee
   grandTotal: number; // vegetableTotal + deliveryCharges
   orderStatus: OrderStatus;
   statusHistory?: StatusHistoryEntry[];
@@ -178,8 +178,6 @@ export interface Order {
   paidAmount: number;
   payments?: PaymentTransaction[];
   deliveryPartner: DeliveryPartner;
-  riderName?: string;
-  riderPhone?: string;
   deliverySlot: string; // e.g., "Regular (5:00 AM - 11:00 AM)"
   orderDate: string; // ISO string
   notes?: string;

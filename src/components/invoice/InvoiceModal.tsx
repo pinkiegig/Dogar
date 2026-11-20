@@ -1,15 +1,23 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   X,
   Camera,
   Loader2,
   Lock,
   LogIn,
-  MessageCircle
+  MessageCircle,
+  ExternalLink,
+  Download
 } from 'lucide-react';
 import { Order } from '../../types';
 import { useStore } from '../../context/StoreContext';
-import { cleanPhoneNumber, generateReceiptImage } from '../../lib/receiptCanvas';
+import { generateReceiptImage, preloadReceiptLogos } from '../../lib/receiptCanvas';
+import {
+  buildWhatsAppChatUrl,
+  copyImageToClipboard,
+  shareImageWithTextOnWhatsApp,
+  triggerFileDownload
+} from '../../utils/whatsappShare';
 
 interface InvoiceModalProps {
   order: Order | null;
@@ -23,6 +31,22 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({ order, onClose }) =>
   const { settings, showToast, currentUser, setIsAuthModalOpen } = useStore();
   const [isCapturing, setIsCapturing] = useState(false);
   const [isSendingWhatsapp, setIsSendingWhatsapp] = useState(false);
+  const [preparedBill, setPreparedBill] = useState<{
+    blob: Blob;
+    dataUrl: string;
+    fileName: string;
+    waUrl: string;
+    hasCustomerPhone: boolean;
+    source: 'downloaded' | 'fallback';
+  } | null>(null);
+
+  useEffect(() => {
+    preloadReceiptLogos().catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    setPreparedBill(null);
+  }, [order?.id]);
 
   if (!order) return null;
 
@@ -88,31 +112,37 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({ order, onClose }) =>
     sanitizeInvoiceText(settings.invoiceFooterMessage) ||
     'Thank you for choosing Dogar Sabzi! Check quality and quantity at your doorstep before payment.';
 
-  // Capture & Download Screenshot
+  const targetPhoneRaw = order.customerWhatsapp || order.customerPhone || '';
+  const billSummaryText =
+    `Assalam-o-Alaikum ${order.customerName}!\n` +
+    `*Dogar Sabzi — Order Bill (${order.id})*\n` +
+    `Grand Total: *Rs. ${order.grandTotal.toLocaleString()}*\n\n` +
+    `*For Payment (${bankAccountTitle}):*\n` +
+    `🏦 ${bankName}: ${bankAccountNumber}\n` +
+    `📱 JazzCash: ${jazzCashNumber}\n\n` +
+    `JazakAllah!`;
+
+  // Capture & Download Screenshot (and prepare instant 1-tap push to WhatsApp)
   const handleCaptureScreenshot = async () => {
     try {
       setIsCapturing(true);
       const res = await generateReceiptImage(order, settings);
       const fileName = `Dogar_Sabzi_Bill_${order.id}.png`;
 
-      const downloadLink = document.createElement('a');
-      downloadLink.href = res.dataUrl;
-      downloadLink.download = fileName;
-      document.body.appendChild(downloadLink);
-      downloadLink.click();
-      document.body.removeChild(downloadLink);
+      triggerFileDownload(res.dataUrl, fileName);
+      await copyImageToClipboard(res.blob, res.dataUrl);
 
-      try {
-        if (navigator.clipboard && window.ClipboardItem) {
-          await navigator.clipboard.write([
-            new ClipboardItem({ 'image/png': res.blob })
-          ]);
-        }
-      } catch {
-        // clipboard copy not supported or permitted on some browsers
-      }
+      const { waUrl, hasCustomerPhone } = buildWhatsAppChatUrl(targetPhoneRaw, billSummaryText);
+      setPreparedBill({
+        blob: res.blob,
+        dataUrl: res.dataUrl,
+        fileName,
+        waUrl,
+        hasCustomerPhone,
+        source: 'downloaded'
+      });
 
-      showToast(`Bill screenshot downloaded! (${fileName})`);
+      showToast(`Bill downloaded (${fileName})! Tap "Send on WhatsApp" to push bill + message.`);
     } catch (err) {
       console.error('Screenshot capture error:', err);
       showToast('Error capturing screenshot, please try again', 'error');
@@ -121,92 +151,59 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({ order, onClose }) =>
     }
   };
 
-  // Generate Screenshot & Send Directly to Customer's WhatsApp
+  // Generate Screenshot (if not already ready) & Share Image + Performa Text to WhatsApp (0 credits)
   const handleSendDirectWhatsapp = async () => {
     try {
       setIsSendingWhatsapp(true);
-      const res = await generateReceiptImage(order, settings);
       const fileName = `Dogar_Sabzi_Bill_${order.id}.png`;
-      const imageFile = new File([res.blob], fileName, { type: 'image/png' });
+      const res = preparedBill
+        ? { blob: preparedBill.blob, dataUrl: preparedBill.dataUrl }
+        : await generateReceiptImage(order, settings);
 
-      const targetPhoneRaw = order.customerWhatsapp || order.customerPhone || '';
-      const hasCustomerPhone = targetPhoneRaw.replace(/\D/g, '').length >= 7;
-      const waDigits = hasCustomerPhone ? cleanPhoneNumber(targetPhoneRaw) : '';
+      const result = await shareImageWithTextOnWhatsApp({
+        blob: res.blob,
+        dataUrl: res.dataUrl,
+        fileName,
+        title: `Dogar Sabzi Bill - ${order.id}`,
+        text: billSummaryText,
+        phone: targetPhoneRaw,
+        downloadOnFallback: !preparedBill || preparedBill.source !== 'downloaded'
+      });
 
-      const billSummaryText =
-        `Assalam-o-Alaikum ${order.customerName}!\n` +
-        `*Dogar Sabzi — Order Bill (${order.id})*\n` +
-        `Grand Total: *Rs. ${order.grandTotal.toLocaleString()}*\n\n` +
-        `*For Payment (${bankAccountTitle}):*\n` +
-        `🏦 ${bankName}: ${bankAccountNumber}\n` +
-        `📱 JazzCash: ${jazzCashNumber}\n\n` +
-        `JazakAllah!`;
-
-      // Copy PNG screenshot to clipboard (for instant Ctrl+V paste in WhatsApp Desktop/Web)
-      try {
-        if (navigator.clipboard && window.ClipboardItem) {
-          await navigator.clipboard.write([
-            new ClipboardItem({ 'image/png': res.blob })
-          ]);
-        }
-      } catch {
-        // Ignore clipboard errors on restricted browsers
+      if (result.method === 'cancelled') {
+        return;
       }
 
-      // On mobile browsers supporting file sharing, share PNG directly if customer chat URL isn't forced or offer native sheet
-      if (navigator.canShare && navigator.canShare({ files: [imageFile] }) && !hasCustomerPhone) {
-        try {
-          await navigator.share({
-            files: [imageFile],
-            title: `Dogar Sabzi Bill - ${order.id}`,
-            text: billSummaryText
-          });
-          showToast('Bill screenshot shared!');
-          return;
-        } catch (err: any) {
-          if (err?.name === 'AbortError') return;
-        }
-      }
-
-      // Download the PNG screenshot cleanly so it's immediately ready to attach in that customer's WhatsApp chat
-      const downloadLink = document.createElement('a');
-      downloadLink.href = res.dataUrl;
-      downloadLink.download = fileName;
-      document.body.appendChild(downloadLink);
-      downloadLink.click();
-      document.body.removeChild(downloadLink);
-
-      // If on mobile where native share can send the PNG image directly, invoke native share OR open customer's direct wa.me chat
-      if (hasCustomerPhone) {
-        const waUrl = `https://wa.me/${waDigits}?text=${encodeURIComponent(billSummaryText)}`;
-        const waLink = document.createElement('a');
-        waLink.href = waUrl;
-        waLink.target = '_blank';
-        waLink.rel = 'noopener noreferrer';
-        document.body.appendChild(waLink);
-        waLink.click();
-        document.body.removeChild(waLink);
-
-        showToast(
-          `WhatsApp opened for ${order.customerName}! Bill screenshot copied & saved — paste (Ctrl+V) or attach the image.`
-        );
-      } else if (navigator.canShare && navigator.canShare({ files: [imageFile] })) {
-        await navigator.share({
-          files: [imageFile],
-          title: `Dogar Sabzi Bill - ${order.id}`,
-          text: billSummaryText
+      if (result.method === 'native_share_file_and_text') {
+        setPreparedBill({
+          blob: res.blob,
+          dataUrl: res.dataUrl,
+          fileName,
+          waUrl: result.waUrl,
+          hasCustomerPhone: result.hasCustomerPhone,
+          source: 'fallback'
         });
-        showToast('Bill screenshot shared!');
+        showToast(`Bill image + message opened for ${order.customerName} on WhatsApp!`);
+        return;
+      }
+
+      setPreparedBill({
+        blob: res.blob,
+        dataUrl: res.dataUrl,
+        fileName,
+        waUrl: result.waUrl,
+        hasCustomerPhone: result.hasCustomerPhone,
+        source: 'fallback'
+      });
+
+      if (result.method === 'wa_me_opened') {
+        showToast(
+          result.imageCopiedToClipboard
+            ? `WhatsApp opened for ${order.customerName}! Bill image copied — press Paste (Ctrl+V) or attach ${fileName}.`
+            : `WhatsApp opened for ${order.customerName}! Attach ${fileName} from Downloads.`
+        );
       } else {
-        const waUrl = `https://wa.me/?text=${encodeURIComponent(billSummaryText)}`;
-        const waLink = document.createElement('a');
-        waLink.href = waUrl;
-        waLink.target = '_blank';
-        waLink.rel = 'noopener noreferrer';
-        document.body.appendChild(waLink);
-        waLink.click();
-        document.body.removeChild(waLink);
-        showToast('WhatsApp opened! Bill screenshot copied & saved — paste or attach the image.');
+        showToast('Bill ready! Tap "Open WhatsApp Chat" below to send.', 'info');
       }
     } catch (err) {
       console.error('Direct WhatsApp send error:', err);
@@ -245,7 +242,7 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({ order, onClose }) =>
               onClick={handleSendDirectWhatsapp}
               disabled={isSendingWhatsapp || isCapturing}
               className="flex-1 sm:flex-none min-h-[42px] px-3.5 sm:px-4 py-2 rounded-xl bg-[#25D366] hover:bg-[#1EBE5D] text-white text-xs font-bold flex items-center justify-center gap-1.5 transition-colors shadow-xs cursor-pointer disabled:opacity-50"
-              title={`Send bill screenshot directly to ${order.customerName} on WhatsApp`}
+              title={`Send bill image + message to ${order.customerName} on WhatsApp`}
             >
               {isSendingWhatsapp ? (
                 <Loader2 size={15} className="animate-spin shrink-0" />
@@ -267,6 +264,48 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({ order, onClose }) =>
             <X size={18} />
           </button>
         </div>
+
+        {/* Ready-to-Push / Direct WhatsApp Bar (ensures downloaded bills & blocked popups always push cleanly) */}
+        {preparedBill && (
+          <div className="no-print rounded-xl bg-emerald-50 border border-emerald-200 px-3 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="min-w-0 text-emerald-950 font-semibold">
+              {preparedBill.source === 'downloaded'
+                ? 'Bill saved! Push bill image + message to WhatsApp:'
+                : 'Bill image copied/saved. Need direct customer chat?'}
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+              {preparedBill.source === 'downloaded' && (
+                <button
+                  type="button"
+                  onClick={handleSendDirectWhatsapp}
+                  disabled={isSendingWhatsapp}
+                  className="inline-flex items-center gap-1 px-3 min-h-[34px] rounded-lg bg-[#25D366] hover:bg-[#1EBE5D] text-white font-bold cursor-pointer"
+                >
+                  <MessageCircle size={13} />
+                  <span>Push Image + Text</span>
+                </button>
+              )}
+              <a
+                href={preparedBill.waUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 px-3 min-h-[34px] rounded-lg bg-white border border-emerald-300 hover:bg-emerald-100 text-emerald-900 font-bold"
+              >
+                <ExternalLink size={13} />
+                <span>{preparedBill.hasCustomerPhone ? 'Open Customer Chat' : 'Open WhatsApp'}</span>
+              </a>
+              <button
+                type="button"
+                onClick={() => triggerFileDownload(preparedBill.dataUrl, preparedBill.fileName)}
+                className="inline-flex items-center gap-1 px-2.5 min-h-[34px] rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 font-semibold cursor-pointer"
+                title="Download bill PNG again"
+              >
+                <Download size={13} />
+                <span>PNG</span>
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* Classic Printable Receipt Container with Clean Bottom Spacing */}
         <div className="flex-1 overflow-y-auto overflow-x-hidden min-w-0 p-1 pb-2">
@@ -369,9 +408,9 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({ order, onClose }) =>
                 <span className="tabular-nums font-extrabold text-sm">Rs. {order.vegetableTotal}</span>
               </div>
               <div className="flex justify-between text-slate-500">
-                <span>{order.deliveryCharges > 0 ? 'Delivery Charges (Included in Bill):' : 'Rider Delivery Charges:'}</span>
+                <span>{order.deliveryCharges > 0 ? 'Delivery Charges (Included in Bill):' : 'Delivery Charges:'}</span>
                 <span className="tabular-nums font-semibold">
-                  {order.deliveryCharges > 0 ? `Rs. ${order.deliveryCharges}` : 'Pay to rider directly'}
+                  {order.deliveryCharges > 0 ? `Rs. ${order.deliveryCharges}` : 'Separate (not in bill)'}
                 </span>
               </div>
               <div className="flex justify-between text-sm font-extrabold text-[#202923] pt-1 border-t border-slate-300 bg-emerald-50/70 p-2 rounded-xl mt-1">
@@ -400,7 +439,7 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({ order, onClose }) =>
                 {order.deliveryCharges > 0 ? (
                   <p className="text-slate-500">• Delivery fee (Rs. {order.deliveryCharges}) is included in this bill.</p>
                 ) : (
-                  <p className="text-slate-500">• Hand delivery fee directly to the rider at doorstep.</p>
+                  <p className="text-slate-500">• Delivery charges are separate from this vegetable bill.</p>
                 )}
               </div>
             </div>

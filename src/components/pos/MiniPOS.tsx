@@ -80,7 +80,7 @@ export const MiniPOS: React.FC = () => {
       discount: 0,
       paymentStatus,
       paymentMethod,
-      deliveryPartner: 'Dogar Sabzi Own Rider',
+      deliveryPartner: 'Standard Delivery',
       deliverySlot: 'Immediate Counter Dispatch',
       notes: 'Counter Walk-in Order at Dogar Sabzi Mandi Counter',
       allowNegativeStock: true

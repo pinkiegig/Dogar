@@ -42,7 +42,7 @@ export const EXPENSE_CATEGORY_OPTIONS: {
 
 const QUICK_EXPENSE_PRESETS: { label: string; category: ExpenseCategory; description: string }[] = [
   { label: 'Kraft Bags', category: 'Packaging', description: 'Produce kraft bags & packing tape' },
-  { label: 'Rider Fuel', category: 'Fuel', description: 'Delivery bike & van petrol' },
+  { label: 'Vehicle Fuel', category: 'Fuel', description: 'Delivery bike & van petrol' },
   { label: 'Mandi Labour', category: 'Labour', description: 'Daily loader & sorting labour wages' },
   { label: 'Electricity', category: 'Electricity', description: 'Shop & chiller electricity bill' },
   { label: 'Shop Rent', category: 'Rent', description: 'Mandi shop & store monthly rent' },

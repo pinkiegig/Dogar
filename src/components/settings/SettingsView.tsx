@@ -345,7 +345,7 @@ export const SettingsView: React.FC = () => {
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
             <div>
-              <label className="block text-slate-600 font-semibold mb-1">Default Rider Delivery Fee (PKR)</label>
+              <label className="block text-slate-600 font-semibold mb-1">Default Delivery Fee (PKR)</label>
               <input
                 type="number"
                 min="0"

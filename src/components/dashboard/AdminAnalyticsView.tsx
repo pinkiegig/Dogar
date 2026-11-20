@@ -553,7 +553,13 @@ export const AdminAnalyticsView: React.FC<AdminAnalyticsViewProps> = ({
     const partnerCountMap = new Map<string, number>();
     activeOrders.forEach(o => {
       statusCountMap.set(o.orderStatus, (statusCountMap.get(o.orderStatus) || 0) + 1);
-      const partner = o.deliveryPartner || 'Own Rider';
+      const rawPartner = (o.deliveryPartner || '') as string;
+      const partner =
+        !rawPartner || rawPartner === 'Dogar Sabzi Own Rider' || rawPartner === 'Own Rider'
+          ? 'Standard Delivery'
+          : rawPartner === 'Other Riders'
+          ? 'Other Delivery'
+          : rawPartner;
       partnerCountMap.set(partner, (partnerCountMap.get(partner) || 0) + 1);
     });
     const statusBreakdown = Array.from(statusCountMap.entries())

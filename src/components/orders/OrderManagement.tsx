@@ -57,8 +57,6 @@ export const OrderManagement: React.FC = () => {
   // Edit Order modal state
   const [editingOrder, setEditingOrder] = useState<Order | null>(null);
   const [editNotes, setEditNotes] = useState('');
-  const [editRiderName, setEditRiderName] = useState('');
-  const [editRiderPhone, setEditRiderPhone] = useState('');
 
   // Cancel order modal
   const [cancelModalOrder, setCancelModalOrder] = useState<Order | null>(null);
@@ -76,17 +74,13 @@ export const OrderManagement: React.FC = () => {
   const openEditModal = (order: Order) => {
     setEditingOrder(order);
     setEditNotes(order.notes || '');
-    setEditRiderName(order.riderName || '');
-    setEditRiderPhone(order.riderPhone || '');
   };
 
   const handleSaveEdit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingOrder) return;
     updateOrderDetails(editingOrder.id, {
-      notes: editNotes,
-      riderName: editRiderName || undefined,
-      riderPhone: editRiderPhone || undefined
+      notes: editNotes
     });
     setEditingOrder(null);
   };
@@ -265,7 +259,7 @@ export const OrderManagement: React.FC = () => {
                           Rs. {order.vegetableTotal}
                         </div>
                         <div className="text-[10px] text-slate-400">
-                          + Rs. {order.deliveryCharges} (Rider)
+                          + Rs. {order.deliveryCharges} (Delivery)
                         </div>
                         {order.paidAmount > 0 && order.paidAmount < order.vegetableTotal && (
                           <div className="text-[10px] text-amber-700 font-bold">
@@ -587,28 +581,6 @@ export const OrderManagement: React.FC = () => {
             </div>
 
             <form onSubmit={handleSaveEdit} className="space-y-3.5 text-xs">
-              <div>
-                <label className="block text-slate-600 font-semibold mb-1">Rider Name</label>
-                <input
-                  type="text"
-                  placeholder="e.g. Tariq Mehmood (Yango)"
-                  value={editRiderName}
-                  onChange={(e) => setEditRiderName(e.target.value)}
-                  className="w-full bg-[#F4F7F5] border border-[#E2E8E5] focus:border-[#16834A] rounded-xl px-3 py-2 text-slate-800 outline-none"
-                />
-              </div>
-
-              <div>
-                <label className="block text-slate-600 font-semibold mb-1">Rider Phone</label>
-                <input
-                  type="tel"
-                  placeholder="03001234567"
-                  value={editRiderPhone}
-                  onChange={(e) => setEditRiderPhone(e.target.value)}
-                  className="w-full bg-[#F4F7F5] border border-[#E2E8E5] focus:border-[#16834A] rounded-xl px-3 py-2 text-slate-800 outline-none"
-                />
-              </div>
-
               <div>
                 <label className="block text-slate-600 font-semibold mb-1">Order Notes / Delivery Instructions</label>
                 <textarea

@@ -35,7 +35,6 @@ import {
   BookUser,
   Filter,
   Percent,
-  Truck,
   AlertTriangle,
   HandCoins,
   Database
@@ -63,7 +62,6 @@ import { AdminAnalyticsView } from './AdminAnalyticsView';
 import { AdminBulkPricingModule } from './AdminBulkPricingModule';
 import { DemandListView } from '../demand/DemandListView';
 import { AdminUdhaarRecoveryView } from './AdminUdhaarRecoveryView';
-import { AdminRiderDispatchView } from './AdminRiderDispatchView';
 import { FirestoreQuotaModal } from './FirestoreQuotaModal';
 import { DatabaseStatus } from './DatabaseStatus';
 import {
@@ -156,7 +154,7 @@ export const DogarAdminPanel: React.FC = () => {
     showToast
   } = useStore();
 
-  const [adminView, setAdminView] = useState<'overview' | 'analytics' | 'pricing' | 'demand' | 'expenses' | 'customers' | 'udhaar' | 'riders'>('overview');
+  const [adminView, setAdminView] = useState<'overview' | 'analytics' | 'pricing' | 'demand' | 'expenses' | 'customers' | 'udhaar'>('overview');
   const [autoOpenExpenseModal, setAutoOpenExpenseModal] = useState(false);
   const [chartViewType, setChartViewType] = useState<'line' | 'area' | 'bar'>('line');
   const [isDeviceModalOpen, setIsDeviceModalOpen] = useState(false);
@@ -618,22 +616,20 @@ export const DogarAdminPanel: React.FC = () => {
 
   const formatPKR = (num: number) => `Rs. ${num.toLocaleString('en-PK')}`;
 
-  const activeAdminView: 'overview' | 'analytics' | 'pricing' | 'demand' | 'expenses' | 'customers' | 'udhaar' | 'riders' =
+  const activeAdminView: 'overview' | 'analytics' | 'pricing' | 'demand' | 'expenses' | 'customers' | 'udhaar' =
     adminView === 'analytics' && isOwner && !isStaff
       ? 'analytics'
       : adminView === 'pricing' && isOwner && !isStaff
         ? 'pricing'
         : adminView === 'udhaar' && isOwner && !isStaff
           ? 'udhaar'
-          : adminView === 'riders' && isOwner && !isStaff
-            ? 'riders'
-            : adminView === 'demand' && canAccessDemandList
-              ? 'demand'
-              : adminView === 'expenses' && canViewExpenses
-                ? 'expenses'
-                : adminView === 'customers' && canViewOrdersBilling && !isSalesSummaryOnly
-                  ? 'customers'
-                  : 'overview';
+          : adminView === 'demand' && canAccessDemandList
+            ? 'demand'
+            : adminView === 'expenses' && canViewExpenses
+              ? 'expenses'
+              : adminView === 'customers' && canViewOrdersBilling && !isSalesSummaryOnly
+                ? 'customers'
+                : 'overview';
 
   // Filtered Orders & CSV Export for Recent Orders & Bills
   const filteredOrders = orders.filter(order => {
@@ -1015,21 +1011,6 @@ export const DogarAdminPanel: React.FC = () => {
                   </button>
 
                   <button
-                    onClick={() => setAdminView('riders')}
-                    className={`inline-flex items-center justify-center gap-1.5 px-3 min-h-[38px] rounded-xl font-bold text-xs transition-all cursor-pointer whitespace-nowrap min-w-0 ${
-                      activeAdminView === 'riders'
-                        ? 'bg-[#22C55E] text-[#051209] font-black shadow-xs'
-                        : darkMode
-                          ? 'text-slate-300 hover:bg-[#15221A] hover:text-white'
-                          : 'text-slate-600 hover:bg-white hover:text-slate-900'
-                    }`}
-                    title="Admin-only Rider Delivery Dispatch Sheet (JPG)"
-                  >
-                    <Truck size={14} className={activeAdminView === 'riders' ? 'shrink-0' : 'text-sky-400 shrink-0'} />
-                    <span className="truncate">Riders</span>
-                  </button>
-
-                  <button
                     onClick={() => setAdminView('analytics')}
                     className={`inline-flex items-center justify-center gap-1.5 px-3 min-h-[38px] rounded-xl font-bold text-xs transition-all cursor-pointer whitespace-nowrap min-w-0 ${
                       activeAdminView === 'analytics'
@@ -1159,8 +1140,6 @@ export const DogarAdminPanel: React.FC = () => {
 
       {activeAdminView === 'udhaar' && isOwner && !isStaff ? (
         <AdminUdhaarRecoveryView onBackToOverview={() => setAdminView('overview')} />
-      ) : activeAdminView === 'riders' && isOwner && !isStaff ? (
-        <AdminRiderDispatchView onBackToOverview={() => setAdminView('overview')} />
       ) : activeAdminView === 'analytics' && isOwner && !isStaff ? (
         <AdminAnalyticsView
           onBackToOverview={() => setAdminView('overview')}

@@ -57,7 +57,7 @@ export const CartCheckoutModal: React.FC<CartCheckoutModalProps> = ({
   const [customerSearch, setCustomerSearch] = useState('');
   const [saveAsRegularCustomer, setSaveAsRegularCustomer] = useState(false);
 
-  const [deliveryOption, setDeliveryOption] = useState<'rider_collects' | 'shop_adds'>('rider_collects');
+  const [deliveryOption, setDeliveryOption] = useState<'separate_fee' | 'shop_adds'>('separate_fee');
   const [customDeliveryFee, setCustomDeliveryFee] = useState<number>(150);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -201,9 +201,9 @@ export const CartCheckoutModal: React.FC<CartCheckoutModalProps> = ({
         discount: 0,
         paymentStatus: 'Unpaid' as PaymentStatus,
         paymentMethod: 'JazzCash',
-        deliveryPartner: 'Dogar Sabzi Own Rider',
-        deliverySlot: deliveryOption === 'rider_collects' ? 'Rider collects directly' : `Included in bill (Rs. ${effectiveDeliveryCharges})`,
-        notes: deliveryOption === 'rider_collects' ? 'Rider will collect delivery charges directly at doorstep.' : `Delivery charges (Rs. ${effectiveDeliveryCharges}) included in bill.`,
+        deliveryPartner: 'Standard Delivery',
+        deliverySlot: deliveryOption === 'separate_fee' ? 'Standard Delivery' : `Included in bill (Rs. ${effectiveDeliveryCharges})`,
+        notes: deliveryOption === 'separate_fee' ? 'Delivery charges handled separately from vegetable bill.' : `Delivery charges (Rs. ${effectiveDeliveryCharges}) included in bill.`,
         allowNegativeStock: true
       });
 
@@ -653,26 +653,26 @@ export const CartCheckoutModal: React.FC<CartCheckoutModalProps> = ({
                 </div>
 
                 <div className="space-y-2">
-                  {/* Option A: Rider collects at doorstep */}
+                  {/* Option A: Separate delivery fee (not on bill) */}
                   <label className={`
                     flex items-start gap-3 p-3 rounded-xl border cursor-pointer transition-all
-                    ${deliveryOption === 'rider_collects'
+                    ${deliveryOption === 'separate_fee'
                       ? 'border-[#22C55E] bg-[#22C55E]/10 font-bold'
                       : darkMode ? 'border-transparent bg-[#1B291F]/50 text-slate-300' : 'border-transparent bg-white text-slate-700'}
                   `}>
                     <input
                       type="radio"
                       name="delivery_charge_option"
-                      checked={deliveryOption === 'rider_collects'}
-                      onChange={() => setDeliveryOption('rider_collects')}
+                      checked={deliveryOption === 'separate_fee'}
+                      onChange={() => setDeliveryOption('separate_fee')}
                       className="mt-0.5 accent-[#22C55E] cursor-pointer"
                     />
                     <div className="text-xs">
                       <div className="font-bold text-slate-900 dark:text-white">
-                        Rider collects directly at delivery
+                        Separate delivery fee (not on bill)
                       </div>
                       <p className="text-[11px] opacity-70 mt-0.5 font-normal">
-                        Delivery charges not added to bill; rider collects fee directly at doorstep.
+                        Delivery charges are not added to the vegetable bill.
                       </p>
                     </div>
                   </label>
@@ -753,7 +753,7 @@ export const CartCheckoutModal: React.FC<CartCheckoutModalProps> = ({
               <div className="text-[11px] text-slate-400 flex items-center justify-between gap-2">
                 <span className="shrink-0">Delivery Fee:</span>
                 <span className={`font-bold text-right ${darkMode ? 'text-slate-200' : 'text-slate-700'}`}>
-                  {deliveryOption === 'shop_adds' ? `Rs. ${customDeliveryFee}` : 'Rider collects directly (Rs. 0 on bill)'}
+                  {deliveryOption === 'shop_adds' ? `Rs. ${customDeliveryFee}` : 'Separate (Rs. 0 on bill)'}
                 </span>
               </div>
             )}

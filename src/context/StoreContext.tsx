@@ -114,6 +114,8 @@ interface StoreContextType {
   firestoreQuotaError: string | null;
   dismissFirestoreQuotaError: () => void;
   retryFirestoreSync: () => Promise<boolean>;
+  catalogLastFetchedAt: number | null;
+  refreshCatalogAndRates: (force?: boolean, silent?: boolean) => Promise<boolean>;
   toasts: ToastMessage[];
   showToast: (message: string, type?: 'success' | 'error' | 'info') => void;
   removeToast: (id: string) => void;
@@ -152,8 +154,6 @@ interface StoreContextType {
     paymentMethod: PaymentMethod;
     paidAmount?: number;
     deliveryPartner: Order['deliveryPartner'];
-    riderName?: string;
-    riderPhone?: string;
     deliverySlot: string;
     notes?: string;
     allowNegativeStock?: boolean;
@@ -289,6 +289,18 @@ const StoreContext = createContext<StoreContextType | undefined>(undefined);
 
 const LOCAL_STORAGE_KEY = 'dogar_sabzi_master_state_v2';
 const LEGACY_STORAGE_KEY = 'freshqoot_master_state_v2';
+const CATALOG_CACHE_TTL_MS = 4 * 60 * 60 * 1000; // 4 hours in milliseconds
+const CATALOG_RATE_CACHE_KEY = 'dogar_catalog_rates_cache_v1';
+const CATALOG_RATE_META_KEY = 'dogar_catalog_rates_meta_v1';
+
+interface CatalogRateCacheEntry {
+  products: Product[];
+  categories: string[];
+  storeConfig?: SystemSettings;
+  lastFetchedAt: number;
+  source: 'firestore' | 'local_edit' | 'migration';
+  compactImages?: boolean;
+}
 
 /**
  * Strips `undefined` values and converts them to `null` or valid JSON primitives
@@ -434,9 +446,131 @@ function detectBrowserInfo(): string {
   return `${browser} on ${os}`;
 }
 
+function readCatalogRateCache(): CatalogRateCacheEntry | null {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return null;
+    let meta: Partial<CatalogRateCacheEntry> | null = null;
+    try {
+      const rawMeta = localStorage.getItem(CATALOG_RATE_META_KEY);
+      if (rawMeta) meta = JSON.parse(rawMeta) as Partial<CatalogRateCacheEntry>;
+    } catch {}
+
+    const rawCache = localStorage.getItem(CATALOG_RATE_CACHE_KEY);
+    if (rawCache) {
+      const parsed = JSON.parse(rawCache) as Partial<CatalogRateCacheEntry>;
+      if (Array.isArray(parsed?.products) && parsed.products.length > 0) {
+        const ts = Number(parsed.lastFetchedAt || meta?.lastFetchedAt || 0);
+        return {
+          products: parsed.products.map((p: Product) => normalizeProductForState(p)),
+          categories: Array.isArray(parsed.categories) && parsed.categories.length > 0
+            ? parsed.categories
+            : (Array.isArray(meta?.categories) ? meta.categories : []),
+          storeConfig: parsed.storeConfig || meta?.storeConfig,
+          lastFetchedAt: Number.isFinite(ts) && ts > 0 ? ts : 0,
+          source: parsed.source || meta?.source || 'firestore',
+          compactImages: Boolean(parsed.compactImages)
+        };
+      }
+    }
+
+    // Fallback: reconstruct from legacy state if meta timestamp exists
+    if (meta?.lastFetchedAt && Number(meta.lastFetchedAt) > 0) {
+      const masterRaw = localStorage.getItem(LOCAL_STORAGE_KEY) || localStorage.getItem(LEGACY_STORAGE_KEY);
+      if (masterRaw) {
+        const master = JSON.parse(masterRaw);
+        if (Array.isArray(master?.products) && master.products.length > 0) {
+          return {
+            products: master.products.map((p: Product) => normalizeProductForState(p)),
+            categories: Array.isArray(meta.categories) ? meta.categories : [],
+            storeConfig: meta.storeConfig || master.settings,
+            lastFetchedAt: Number(meta.lastFetchedAt),
+            source: meta.source || 'firestore',
+            compactImages: false
+          };
+        }
+      }
+    }
+  } catch {}
+  return null;
+}
+
+function isCatalogRateCacheFresh(cache: CatalogRateCacheEntry | null, now: number = Date.now()): boolean {
+  if (!cache || !Array.isArray(cache.products) || cache.products.length === 0) return false;
+  if (!Number.isFinite(cache.lastFetchedAt) || cache.lastFetchedAt <= 0) return false;
+  const ageMs = now - cache.lastFetchedAt;
+  return ageMs >= 0 && ageMs < CATALOG_CACHE_TTL_MS;
+}
+
+function writeCatalogRateCache(update: {
+  products?: Product[];
+  categories?: string[];
+  storeConfig?: SystemSettings;
+  lastFetchedAt?: number;
+  source?: 'firestore' | 'local_edit' | 'migration';
+}): number {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return update.lastFetchedAt || 0;
+  } catch {
+    return update.lastFetchedAt || 0;
+  }
+
+  const existing = readCatalogRateCache();
+  const productsToSave = (update.products ?? existing?.products ?? []).map(p => normalizeProductForState(p));
+  const categoriesToSave = update.categories ?? existing?.categories ?? [];
+  const storeConfigToSave = update.storeConfig ?? existing?.storeConfig;
+  const nextLastFetchedAt =
+    typeof update.lastFetchedAt === 'number' && Number.isFinite(update.lastFetchedAt) && update.lastFetchedAt > 0
+      ? update.lastFetchedAt
+      : (existing?.lastFetchedAt && existing.lastFetchedAt > 0 ? existing.lastFetchedAt : 0);
+  const source = update.source ?? existing?.source ?? 'local_edit';
+
+  try {
+    localStorage.setItem(
+      CATALOG_RATE_META_KEY,
+      JSON.stringify({
+        categories: categoriesToSave,
+        ...(storeConfigToSave ? { storeConfig: storeConfigToSave } : {}),
+        lastFetchedAt: nextLastFetchedAt,
+        source
+      })
+    );
+  } catch {}
+
+  if (productsToSave.length > 0) {
+    const fullPayload: CatalogRateCacheEntry = {
+      products: productsToSave,
+      categories: categoriesToSave,
+      ...(storeConfigToSave ? { storeConfig: storeConfigToSave } : {}),
+      lastFetchedAt: nextLastFetchedAt,
+      source,
+      compactImages: false
+    };
+    try {
+      localStorage.setItem(CATALOG_RATE_CACHE_KEY, JSON.stringify(fullPayload));
+    } catch {
+      try {
+        const compactPayload: CatalogRateCacheEntry = {
+          ...fullPayload,
+          products: buildCatalogBundleProducts(productsToSave),
+          compactImages: true
+        };
+        localStorage.setItem(CATALOG_RATE_CACHE_KEY, JSON.stringify(compactPayload));
+      } catch (err) {
+        console.warn('[CatalogCache] localStorage write skipped:', err);
+      }
+    }
+  }
+
+  return nextLastFetchedAt;
+}
+
 export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [products, setProducts] = useState<Product[]>(() => {
     try {
+      const cachedCatalog = readCatalogRateCache();
+      if (cachedCatalog && cachedCatalog.products.length > 0) {
+        return cachedCatalog.products;
+      }
       const saved = localStorage.getItem(LOCAL_STORAGE_KEY) || localStorage.getItem(LEGACY_STORAGE_KEY);
       if (saved) {
         const parsed = JSON.parse(saved);
@@ -542,43 +676,43 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const [settings, setSettings] = useState<SystemSettings>(() => {
     try {
+      const cachedCatalog = readCatalogRateCache();
       const saved = localStorage.getItem(LOCAL_STORAGE_KEY) || localStorage.getItem(LEGACY_STORAGE_KEY);
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (parsed.settings) {
-          const cleanStr = (v?: string) => (v || '').replace(/fresh\s*qoot/gi, 'Dogar Sabzi');
-          const isLegacyPayment = (v?: string) => {
-            const c = cleanStr(v).trim();
-            return (
-              !c ||
-              c.includes('(Dogar Sabzi)') ||
-              c.includes('0321-8823388') ||
-              c.includes('03218823388') ||
-              c === '0321-8823388 (Name: Alam Sher)'
-            );
-          };
-          const cleanJazzCash = (v?: string) =>
-            isLegacyPayment(v) ? INITIAL_SETTINGS.jazzCashNumber : cleanStr(v).trim();
-          return {
-            ...INITIAL_SETTINGS,
-            ...parsed.settings,
-            businessName: 'Dogar Sabzi',
-            tagline: 'Multan Chungi Sabzi Mandi',
-            address: 'Multan Chungi Sabzi Mandi, Lahore',
-            phone: '0321-8823388',
-            whatsapp: '0321-8823388',
-            jazzCashNumber: cleanJazzCash(parsed.settings.jazzCashNumber),
-            jazzCashAccountTitle: parsed.settings.jazzCashAccountTitle || 'Alam Sher',
-            easyPaisaNumber: isLegacyPayment(parsed.settings.easyPaisaNumber)
-              ? ''
-              : cleanStr(parsed.settings.easyPaisaNumber).trim(),
-            bankName: parsed.settings.bankName || 'MCB Bank',
-            bankAccountTitle: parsed.settings.bankAccountTitle || 'Alam Sher',
-            bankAccountNumber: parsed.settings.bankAccountNumber || '1166043241000889',
-            invoiceFooterMessage:
-              cleanStr(parsed.settings.invoiceFooterMessage) || INITIAL_SETTINGS.invoiceFooterMessage
-          };
-        }
+      const parsed = saved ? JSON.parse(saved) : null;
+      const sourceSettings = cachedCatalog?.storeConfig || parsed?.settings;
+      if (sourceSettings) {
+        const cleanStr = (v?: string) => (v || '').replace(/fresh\s*qoot/gi, 'Dogar Sabzi');
+        const isLegacyPayment = (v?: string) => {
+          const c = cleanStr(v).trim();
+          return (
+            !c ||
+            c.includes('(Dogar Sabzi)') ||
+            c.includes('0321-8823388') ||
+            c.includes('03218823388') ||
+            c === '0321-8823388 (Name: Alam Sher)'
+          );
+        };
+        const cleanJazzCash = (v?: string) =>
+          isLegacyPayment(v) ? INITIAL_SETTINGS.jazzCashNumber : cleanStr(v).trim();
+        return {
+          ...INITIAL_SETTINGS,
+          ...sourceSettings,
+          businessName: 'Dogar Sabzi',
+          tagline: 'Multan Chungi Sabzi Mandi',
+          address: 'Multan Chungi Sabzi Mandi, Lahore',
+          phone: '0321-8823388',
+          whatsapp: '0321-8823388',
+          jazzCashNumber: cleanJazzCash(sourceSettings.jazzCashNumber),
+          jazzCashAccountTitle: sourceSettings.jazzCashAccountTitle || 'Alam Sher',
+          easyPaisaNumber: isLegacyPayment(sourceSettings.easyPaisaNumber)
+            ? ''
+            : cleanStr(sourceSettings.easyPaisaNumber).trim(),
+          bankName: sourceSettings.bankName || 'MCB Bank',
+          bankAccountTitle: sourceSettings.bankAccountTitle || 'Alam Sher',
+          bankAccountNumber: sourceSettings.bankAccountNumber || '1166043241000889',
+          invoiceFooterMessage:
+            cleanStr(sourceSettings.invoiceFooterMessage) || INITIAL_SETTINGS.invoiceFooterMessage
+        };
       }
     } catch {}
     return INITIAL_SETTINGS;
@@ -619,6 +753,10 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   );
   const [isQuotaPaused, setIsQuotaPaused] = useState<boolean>(initialQuotaExhaustedToday);
   const [syncGeneration, setSyncGeneration] = useState<number>(0);
+  const [catalogLastFetchedAt, setCatalogLastFetchedAt] = useState<number | null>(() => {
+    const cached = readCatalogRateCache();
+    return cached && cached.lastFetchedAt > 0 ? cached.lastFetchedAt : null;
+  });
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const [darkMode, setDarkMode] = useState<boolean>(true);
 
@@ -680,6 +818,10 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const [categories, setCategories] = useState<string[]>(() => {
     try {
+      const cachedCatalog = readCatalogRateCache();
+      if (cachedCatalog && Array.isArray(cachedCatalog.categories) && cachedCatalog.categories.length > 0) {
+        return cachedCatalog.categories;
+      }
       const saved = localStorage.getItem('dogar_categories');
       if (saved) {
         const parsed = JSON.parse(saved);
@@ -716,6 +858,12 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     try {
       localStorage.setItem('dogar_categories', JSON.stringify(nextCats));
     } catch {}
+    writeCatalogRateCache({
+      products: productsRef.current,
+      categories: nextCats,
+      storeConfig: settingsRef.current,
+      source: 'local_edit'
+    });
     if (!isQuotaPausedRef.current) {
       setDoc(doc(db, 'settings', 'categories'), { list: nextCats })
         .then(() => trackFirestoreWrite('settings', 1))
@@ -736,6 +884,12 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     try {
       localStorage.setItem('dogar_categories', JSON.stringify(nextCats));
     } catch {}
+    writeCatalogRateCache({
+      products: productsRef.current,
+      categories: nextCats,
+      storeConfig: settingsRef.current,
+      source: 'local_edit'
+    });
     if (!isQuotaPausedRef.current) {
       setDoc(doc(db, 'settings', 'categories'), { list: nextCats })
         .then(() => trackFirestoreWrite('settings', 1))
@@ -826,6 +980,251 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }
   };
 
+  const applyStoreConfigFromSnapshot = (
+    d: { exists: () => boolean; data: () => any; metadata: { fromCache: boolean } },
+    options?: { allowWriteBack?: boolean }
+  ): SystemSettings | null => {
+    if (!d.metadata.fromCache) {
+      hasFirestoreConnectedRef.current = true;
+      setIsFirestoreConnected(true);
+    }
+    if (d.exists()) {
+      const current = d.data() as SystemSettings;
+      const stripFreshQoot = (val?: string) => (val || '').replace(/fresh\s*qoot/gi, 'Dogar Sabzi');
+      const hasFreshQoot = /fresh\s*qoot/i.test(
+        [
+          current.businessName,
+          current.tagline,
+          current.address,
+          current.invoiceFooterMessage,
+          current.jazzCashNumber,
+          current.easyPaisaNumber
+        ].join(' ')
+      );
+      const needsPhoneFix = current.phone === '0300-1234567' || current.phone === '03214650552' || !current.phone;
+      const needsJazzFix =
+        !current.jazzCashNumber ||
+        current.jazzCashNumber.includes('(Dogar Sabzi)') ||
+        /fresh\s*qoot/i.test(current.jazzCashNumber) ||
+        current.jazzCashNumber.includes('0321-8823388') ||
+        current.jazzCashNumber.includes('03218823388') ||
+        !current.jazzCashAccountTitle;
+      const needsEasyClear = Boolean(
+        current.easyPaisaNumber &&
+          (current.easyPaisaNumber.includes('(Dogar Sabzi)') ||
+            /fresh\s*qoot/i.test(current.easyPaisaNumber) ||
+            current.easyPaisaNumber.includes('0321-8823388') ||
+            current.easyPaisaNumber.includes('03218823388'))
+      );
+      const needsBankInit =
+        !current.bankName || !current.bankAccountTitle || !current.bankAccountNumber;
+
+      if (needsPhoneFix || hasFreshQoot || needsJazzFix || needsEasyClear || needsBankInit) {
+        const updated: SystemSettings = {
+          ...INITIAL_SETTINGS,
+          ...current,
+          businessName: 'Dogar Sabzi',
+          tagline: stripFreshQoot(current.tagline) || 'Multan Chungi Sabzi Mandi',
+          address: stripFreshQoot(current.address) || 'Multan Chungi Sabzi Mandi, Lahore',
+          phone: needsPhoneFix ? '0321-8823388' : current.phone,
+          whatsapp: needsPhoneFix ? '0321-8823388' : current.whatsapp,
+          jazzCashNumber: needsJazzFix ? INITIAL_SETTINGS.jazzCashNumber : stripFreshQoot(current.jazzCashNumber),
+          jazzCashAccountTitle: current.jazzCashAccountTitle || 'Alam Sher',
+          easyPaisaNumber: needsEasyClear ? '' : stripFreshQoot(current.easyPaisaNumber),
+          bankName: current.bankName || 'MCB Bank',
+          bankAccountTitle: current.bankAccountTitle || 'Alam Sher',
+          bankAccountNumber: current.bankAccountNumber || '1166043241000889',
+          invoiceFooterMessage:
+            stripFreshQoot(current.invoiceFooterMessage) || INITIAL_SETTINGS.invoiceFooterMessage
+        };
+        settingsRef.current = updated;
+        setSettings(updated);
+        if (options?.allowWriteBack && !d.metadata.fromCache) {
+          setDoc(doc(db, 'settings', 'store_config'), cleanForFirestore(updated))
+            .then(() => trackFirestoreWrite('settings', 1))
+            .catch(() => {});
+        }
+        return updated;
+      }
+
+      const normalized: SystemSettings = { ...INITIAL_SETTINGS, ...current };
+      settingsRef.current = normalized;
+      setSettings(normalized);
+      return normalized;
+    }
+
+    if (options?.allowWriteBack && !d.metadata.fromCache) {
+      setDoc(doc(db, 'settings', 'store_config'), cleanForFirestore(settingsRef.current || INITIAL_SETTINGS))
+        .then(() => trackFirestoreWrite('settings', 1))
+        .catch(e => console.warn('Firestore seed settings error:', e));
+    }
+    return null;
+  };
+
+  const fetchCatalogAndRatesFromFirestore = async (options?: {
+    forceServer?: boolean;
+    isCancelledFn?: () => boolean;
+    productsAlreadySeeded?: boolean;
+    hasAnyCachedProducts?: boolean;
+  }): Promise<boolean> => {
+    const isCancelledFn = options?.isCancelledFn || (() => false);
+    const readDoc = options?.forceServer ? getDocFromServer : getDoc;
+    let fetchedProducts: Product[] | undefined;
+    let fetchedCategories: string[] | undefined;
+    let fetchedConfig: SystemSettings | undefined;
+    let freshServerRead = false;
+
+    const bundleSnap = await readDoc(doc(db, 'settings', 'catalog_bundle'));
+    if (isCancelledFn()) return false;
+    trackDocSnapshotUsage('settings', bundleSnap);
+    if (!bundleSnap.metadata.fromCache) {
+      freshServerRead = true;
+      hasFirestoreConnectedRef.current = true;
+      setIsFirestoreConnected(true);
+    }
+
+    if (bundleSnap.exists()) {
+      const data = bundleSnap.data() as { products?: Product[] };
+      if (Array.isArray(data?.products) && data.products.length > 0) {
+        hasFirestoreProductsRef.current = true;
+        const list: Product[] = data.products.map(p => normalizeProductForState(p));
+        fetchedProducts = list;
+        productsRef.current = list;
+        setProducts(list);
+        saveCachedProductsToIdb(list).catch(() => {});
+        try {
+          const prev = localStorage.getItem(LOCAL_STORAGE_KEY);
+          const parsed = prev ? JSON.parse(prev) : {};
+          localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify({ ...parsed, products: list }));
+          localStorage.setItem('dogar_products_seeded_v1', 'true');
+        } catch {}
+        if (!options?.productsAlreadySeeded && !bundleSnap.metadata.fromCache) {
+          setDoc(doc(db, 'settings', 'data_migrations'), { productsSeeded: true }, { merge: true })
+            .then(() => trackFirestoreWrite('settings', 1))
+            .catch(() => {});
+        }
+      }
+    } else if (!bundleSnap.metadata.fromCache) {
+      try {
+        const serverSnap = await getDocsFromServer(collection(db, 'products'));
+        if (isCancelledFn()) return false;
+        trackFirestoreRead('products', Math.max(1, serverSnap.size));
+        if (!serverSnap.empty) {
+          const legacyList: Product[] = [];
+          serverSnap.forEach(d => legacyList.push(normalizeProductForState(d.data() as Product)));
+          hasFirestoreProductsRef.current = true;
+          fetchedProducts = legacyList;
+          productsRef.current = legacyList;
+          setProducts(legacyList);
+          saveCachedProductsToIdb(legacyList).catch(() => {});
+          try {
+            const prev = localStorage.getItem(LOCAL_STORAGE_KEY);
+            const parsed = prev ? JSON.parse(prev) : {};
+            localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify({ ...parsed, products: legacyList }));
+            localStorage.setItem('dogar_products_seeded_v1', 'true');
+          } catch {}
+          await persistCatalogBundleToFirestore(legacyList);
+          if (!options?.productsAlreadySeeded) {
+            setDoc(doc(db, 'settings', 'data_migrations'), { productsSeeded: true }, { merge: true })
+              .then(() => trackFirestoreWrite('settings', 1))
+              .catch(() => {});
+          }
+        } else if (!options?.hasAnyCachedProducts && !options?.productsAlreadySeeded) {
+          const sourceProducts = (productsRef.current.length > 0 ? productsRef.current : INITIAL_PRODUCTS).map(p =>
+            normalizeProductForState(p)
+          );
+          hasFirestoreProductsRef.current = true;
+          fetchedProducts = sourceProducts;
+          productsRef.current = sourceProducts;
+          setProducts(sourceProducts);
+          saveCachedProductsToIdb(sourceProducts).catch(() => {});
+          await persistCatalogBundleToFirestore(sourceProducts);
+          try { localStorage.setItem('dogar_products_seeded_v1', 'true'); } catch {}
+          setDoc(doc(db, 'settings', 'data_migrations'), { productsSeeded: true }, { merge: true })
+            .then(() => trackFirestoreWrite('settings', 1))
+            .catch(() => {});
+        }
+      } catch (err) {
+        reportFirestoreError(err, OperationType.LIST, 'products');
+      }
+    }
+
+    // Fetch static categories & store_config once alongside catalog_bundle (shares 4h TTL)
+    try {
+      const catSnap = await readDoc(doc(db, 'settings', 'categories'));
+      if (isCancelledFn()) return false;
+      trackDocSnapshotUsage('settings', catSnap);
+      if (!catSnap.metadata.fromCache) freshServerRead = true;
+      if (catSnap.exists()) {
+        const data = catSnap.data();
+        if (Array.isArray(data?.list) && data.list.length > 0) {
+          fetchedCategories = data.list;
+          categoriesRef.current = data.list;
+          setCategories(data.list);
+          try {
+            localStorage.setItem('dogar_categories', JSON.stringify(data.list));
+          } catch {}
+        }
+      }
+    } catch (err) {
+      reportFirestoreError(err, OperationType.GET, 'settings/categories');
+    }
+
+    try {
+      const cfgSnap = await readDoc(doc(db, 'settings', 'store_config'));
+      if (isCancelledFn()) return false;
+      trackDocSnapshotUsage('settings', cfgSnap);
+      if (!cfgSnap.metadata.fromCache) freshServerRead = true;
+      const nextCfg = applyStoreConfigFromSnapshot(cfgSnap, { allowWriteBack: true });
+      if (nextCfg) fetchedConfig = nextCfg;
+    } catch (err) {
+      reportFirestoreError(err, OperationType.GET, 'settings/store_config');
+    }
+
+    const existingMeta = readCatalogRateCache();
+    const stampedAt = writeCatalogRateCache({
+      products: fetchedProducts || productsRef.current,
+      categories: fetchedCategories || categoriesRef.current,
+      storeConfig: fetchedConfig || settingsRef.current,
+      lastFetchedAt: freshServerRead ? Date.now() : (existingMeta?.lastFetchedAt || Date.now()),
+      source: 'firestore'
+    });
+    if (stampedAt > 0) {
+      setCatalogLastFetchedAt(stampedAt);
+    }
+
+    return true;
+  };
+
+  const refreshCatalogAndRates = async (force = true, silent = false): Promise<boolean> => {
+    const cached = readCatalogRateCache();
+    if (!force && isCatalogRateCacheFresh(cached)) {
+      trackFirestoreCacheHit();
+      return true;
+    }
+    if (isQuotaPausedRef.current) {
+      if (!silent) showToast('Quota paused — showing latest cached rates from local storage.', 'info');
+      return false;
+    }
+    try {
+      const ok = await fetchCatalogAndRatesFromFirestore({
+        forceServer: force,
+        productsAlreadySeeded: true,
+        hasAnyCachedProducts: productsRef.current.length > 0
+      });
+      if (ok && !silent) {
+        showToast('Product catalog & rate lists synced from cloud!', 'success');
+      }
+      return ok;
+    } catch (err) {
+      reportFirestoreError(err, OperationType.GET, 'settings/catalog_bundle');
+      if (!silent) {
+        showToast('Could not refresh rates right now — using cached local copy.', 'error');
+      }
+      return false;
+    }
+  };
+
   const retryFirestoreSync = async (): Promise<boolean> => {
     try {
       await clearQuotaExceededFlag();
@@ -837,8 +1236,14 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       setIsQuotaPaused(false);
       setFirestoreQuotaError(null);
       setIsFirestoreConnected(true);
-      if (probe.exists()) {
-        setSettings((prev) => ({ ...prev, ...(probe.data() as SystemSettings) }));
+      const nextCfg = applyStoreConfigFromSnapshot(probe);
+      if (nextCfg) {
+        writeCatalogRateCache({
+          products: productsRef.current,
+          categories: categoriesRef.current,
+          storeConfig: nextCfg,
+          source: 'firestore'
+        });
       }
       setSyncGeneration((g) => g + 1);
       usersLoadedRef.current = false;
@@ -887,6 +1292,16 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   };
 
   const persistCatalogBundleToFirestore = async (productsList: Product[]) => {
+    // Keep 4-hour localStorage cache immediately up to date with local price/catalog mutations
+    const stampedAt = writeCatalogRateCache({
+      products: productsList,
+      categories: categoriesRef.current,
+      storeConfig: settingsRef.current,
+      lastFetchedAt: Date.now(),
+      source: 'local_edit'
+    });
+    if (stampedAt > 0) setCatalogLastFetchedAt(stampedAt);
+
     if (isQuotaPausedRef.current) return;
     try {
       const bundlePayload = cleanForFirestore({
@@ -1056,31 +1471,51 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         }
       })();
 
-      const cachedLocalProducts = (() => {
-        try {
-          const cached = localStorage.getItem(LOCAL_STORAGE_KEY) || localStorage.getItem(LEGACY_STORAGE_KEY);
-          if (cached) {
-            const parsed = JSON.parse(cached);
-            if (Array.isArray(parsed?.products) && parsed.products.length > 0) {
-              return parsed.products.map((p: Product) => normalizeProductForState(p));
-            }
-          }
-        } catch {}
-        return null;
-      })();
+      const initialCatalogCache = readCatalogRateCache();
+      const cachedLocalProducts = initialCatalogCache?.products?.length
+        ? initialCatalogCache.products
+        : (() => {
+            try {
+              const cached = localStorage.getItem(LOCAL_STORAGE_KEY) || localStorage.getItem(LEGACY_STORAGE_KEY);
+              if (cached) {
+                const parsed = JSON.parse(cached);
+                if (Array.isArray(parsed?.products) && parsed.products.length > 0) {
+                  return parsed.products.map((p: Product) => normalizeProductForState(p));
+                }
+              }
+            } catch {}
+            return null;
+          })();
 
       const idbProductsRaw = await loadCachedProductsFromIdb();
       if (isCancelled) return;
-      const idbProducts = idbProductsRaw && idbProductsRaw.length > 0
+      const idbProducts: Product[] | null = idbProductsRaw && idbProductsRaw.length > 0
         ? idbProductsRaw.map((p: Product) => normalizeProductForState(p))
         : null;
 
-      if (!hasFirestoreProductsRef.current && idbProducts && idbProducts.length > 0) {
-        const mergedCached = cachedLocalProducts
-          ? mergeProductsPreservingCustomImages(idbProducts, cachedLocalProducts)
-          : idbProducts;
-        productsRef.current = mergedCached;
-        setProducts(mergedCached);
+      if (!hasFirestoreProductsRef.current && cachedLocalProducts && cachedLocalProducts.length > 0) {
+        let resolvedLocal = cachedLocalProducts;
+        if (initialCatalogCache?.compactImages && idbProducts && idbProducts.length > 0) {
+          const idbById = new Map<string, Product>(idbProducts.map((p: Product) => [p.id, p]));
+          resolvedLocal = cachedLocalProducts.map((p: Product) => {
+            const match = idbById.get(p.id);
+            return !p.uploadedImage && match?.uploadedImage ? { ...p, uploadedImage: match.uploadedImage } : p;
+          });
+        } else if (!initialCatalogCache?.products?.length && idbProducts && idbProducts.length > 0) {
+          resolvedLocal = mergeProductsPreservingCustomImages(idbProducts, cachedLocalProducts);
+        }
+        productsRef.current = resolvedLocal;
+        setProducts(resolvedLocal);
+        hasFirestoreProductsRef.current = true;
+      } else if (!hasFirestoreProductsRef.current && idbProducts && idbProducts.length > 0) {
+        productsRef.current = idbProducts;
+        setProducts(idbProducts);
+        hasFirestoreProductsRef.current = true;
+      }
+
+      if (initialCatalogCache?.categories && initialCatalogCache.categories.length > 0) {
+        categoriesRef.current = initialCatalogCache.categories;
+        setCategories(initialCatalogCache.categories);
       }
 
       const hasAnyCachedProducts = Boolean((idbProducts && idbProducts.length > 0) || (cachedLocalProducts && cachedLocalProducts.length > 0));
@@ -1104,7 +1539,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           if (serverDb.purchases && Array.isArray(serverDb.purchases) && serverDb.purchases.length > 0) setPurchases(serverDb.purchases);
           if (Array.isArray(serverDb.expenses)) setExpenses(serverDb.expenses);
           if (serverDb.inventoryMovements && Array.isArray(serverDb.inventoryMovements) && serverDb.inventoryMovements.length > 0) setInventoryMovements(serverDb.inventoryMovements);
-          if (serverDb.settings) setSettings(serverDb.settings);
+          if (serverDb.settings && !initialCatalogCache?.storeConfig) setSettings(serverDb.settings);
         }
       } catch {
         const cached = localStorage.getItem(LOCAL_STORAGE_KEY) || localStorage.getItem(LEGACY_STORAGE_KEY);
@@ -1123,7 +1558,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         }
       }
 
-      // 2. Connect to Cloud Firestore with minimal Tier-1 Storefront listeners (uses persistent IndexedDB cache)
+      // 2. Connect to Cloud Firestore with 4-hour localStorage Cache-First logic for Product Catalog & Rate Lists
       try {
         // Fast check against server usage telemetry (0 Firestore reads) to synchronize quota status across devices & avoid stale browser flags
         let serverQuotaStatusChecked = false;
@@ -1161,6 +1596,16 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           return;
         }
 
+        // Cache-First Gate: if catalog & rate lists were synced within the last 4 hours, skip Firestore reads completely
+        const freshCacheCheck = readCatalogRateCache();
+        if (isCatalogRateCacheFresh(freshCacheCheck) && freshCacheCheck && hasLocalSalesReset) {
+          setCatalogLastFetchedAt(freshCacheCheck.lastFetchedAt);
+          trackFirestoreCacheHit();
+          hasFirestoreConnectedRef.current = true;
+          setIsFirestoreConnected(true);
+          return;
+        }
+
         const hasLocalProductsSeeded = (() => {
           try {
             return localStorage.getItem('dogar_products_seeded_v1') === 'true';
@@ -1169,7 +1614,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           }
         })();
 
-        // Only check data_migrations if local completion flags aren't already cached (uses cache-first getDoc)
+        // Only check data_migrations if local completion flags aren't already cached
         let migData: Record<string, unknown> | null = null;
         let migCheckDone = hasLocalSalesReset && hasLocalProductsSeeded;
         if (!migCheckDone) {
@@ -1221,184 +1666,23 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
         if (isCancelled || isQuotaPausedRef.current) return;
 
+        // Re-check 4-hour freshness in case only salesReset migration flag needed one check
+        const cacheAfterMig = readCatalogRateCache();
+        if (isCatalogRateCacheFresh(cacheAfterMig) && cacheAfterMig) {
+          setCatalogLastFetchedAt(cacheAfterMig.lastFetchedAt);
+          trackFirestoreCacheHit();
+          hasFirestoreConnectedRef.current = true;
+          setIsFirestoreConnected(true);
+          return;
+        }
+
         const productsAlreadySeeded = hasLocalProductsSeeded || Boolean(migData?.productsSeeded === true);
-        let didCheckInitialProductSeed = false;
-
-        const bundleSyncedRef = { current: false };
-        // Real-time Products Catalog Bundle (1 single doc read instead of ~135 separate reads)
-        const unsubProd = onSnapshot(doc(db, 'settings', 'catalog_bundle'), (snapshot) => {
-          trackDocSnapshotUsage('settings', snapshot, bundleSyncedRef);
-          if (!snapshot.metadata.fromCache) {
-            hasFirestoreConnectedRef.current = true;
-            setIsFirestoreConnected(true);
-          }
-          if (snapshot.exists()) {
-            const data = snapshot.data() as { products?: Product[] };
-            if (Array.isArray(data?.products) && data.products.length > 0) {
-              hasFirestoreProductsRef.current = true;
-              const list: Product[] = data.products.map(p => normalizeProductForState(p));
-              productsRef.current = list;
-              setProducts(list);
-              saveCachedProductsToIdb(list).catch(() => {});
-              try {
-                const prev = localStorage.getItem(LOCAL_STORAGE_KEY);
-                const parsed = prev ? JSON.parse(prev) : {};
-                localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify({ ...parsed, products: list }));
-                localStorage.setItem('dogar_products_seeded_v1', 'true');
-              } catch {}
-              if (!productsAlreadySeeded && !snapshot.metadata.fromCache) {
-                setDoc(doc(db, 'settings', 'data_migrations'), { productsSeeded: true }, { merge: true })
-                  .then(() => trackFirestoreWrite('settings', 1))
-                  .catch(() => {});
-              }
-              return;
-            }
-          }
-
-          if (!snapshot.metadata.fromCache && !didCheckInitialProductSeed) {
-            didCheckInitialProductSeed = true;
-            // One-time migration from legacy `products` collection into single-doc `catalog_bundle`
-            getDocsFromServer(collection(db, 'products'))
-              .then(async (serverSnap) => {
-                trackFirestoreRead('products', Math.max(1, serverSnap.size));
-                if (!serverSnap.empty) {
-                  const legacyList: Product[] = [];
-                  serverSnap.forEach(d => legacyList.push(normalizeProductForState(d.data() as Product)));
-                  hasFirestoreProductsRef.current = true;
-                  productsRef.current = legacyList;
-                  setProducts(legacyList);
-                  saveCachedProductsToIdb(legacyList).catch(() => {});
-                  try {
-                    const prev = localStorage.getItem(LOCAL_STORAGE_KEY);
-                    const parsed = prev ? JSON.parse(prev) : {};
-                    localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify({ ...parsed, products: legacyList }));
-                    localStorage.setItem('dogar_products_seeded_v1', 'true');
-                  } catch {}
-                  await persistCatalogBundleToFirestore(legacyList);
-                  if (!productsAlreadySeeded) {
-                    setDoc(doc(db, 'settings', 'data_migrations'), { productsSeeded: true }, { merge: true })
-                      .then(() => trackFirestoreWrite('settings', 1))
-                      .catch(() => {});
-                  }
-                  return;
-                }
-
-                if (!hasAnyCachedProducts && !productsAlreadySeeded) {
-                  const sourceProducts = (productsRef.current.length > 0 ? productsRef.current : INITIAL_PRODUCTS).map(p =>
-                    normalizeProductForState(p)
-                  );
-                  hasFirestoreProductsRef.current = true;
-                  productsRef.current = sourceProducts;
-                  setProducts(sourceProducts);
-                  saveCachedProductsToIdb(sourceProducts).catch(() => {});
-                  await persistCatalogBundleToFirestore(sourceProducts);
-                  try { localStorage.setItem('dogar_products_seeded_v1', 'true'); } catch {}
-                  setDoc(doc(db, 'settings', 'data_migrations'), { productsSeeded: true }, { merge: true })
-                    .then(() => trackFirestoreWrite('settings', 1))
-                    .catch(() => {});
-                }
-              })
-              .catch(err => reportFirestoreError(err, OperationType.LIST, 'products'));
-          }
-        }, (err) => reportFirestoreError(err, OperationType.GET, 'settings/catalog_bundle'));
-        unsubs.push(unsubProd);
-
-        tier1UnsubsRef.current = [...unsubs];
-
-        // Non-critical static settings fetched once via getDoc (0 persistent real-time listeners)
-        getDoc(doc(db, 'settings', 'categories'))
-          .then((snapshot) => {
-            if (isCancelled) return;
-            trackDocSnapshotUsage('settings', snapshot);
-            if (snapshot.exists()) {
-              const data = snapshot.data();
-              if (Array.isArray(data?.list) && data.list.length > 0) {
-                categoriesRef.current = data.list;
-                setCategories(data.list);
-                try {
-                  localStorage.setItem('dogar_categories', JSON.stringify(data.list));
-                } catch {}
-              }
-            }
-          })
-          .catch((err) => reportFirestoreError(err, OperationType.GET, 'settings/categories'));
-
-        getDoc(doc(db, 'settings', 'store_config'))
-          .then((d) => {
-            if (isCancelled) return;
-            trackDocSnapshotUsage('settings', d);
-            if (!d.metadata.fromCache) {
-              hasFirestoreConnectedRef.current = true;
-              setIsFirestoreConnected(true);
-            }
-            if (d.exists()) {
-              const current = d.data() as SystemSettings;
-              const stripFreshQoot = (val?: string) => (val || '').replace(/fresh\s*qoot/gi, 'Dogar Sabzi');
-              const hasFreshQoot = /fresh\s*qoot/i.test(
-                [
-                  current.businessName,
-                  current.tagline,
-                  current.address,
-                  current.invoiceFooterMessage,
-                  current.jazzCashNumber,
-                  current.easyPaisaNumber
-                ].join(' ')
-              );
-              const needsPhoneFix = current.phone === '0300-1234567' || current.phone === '03214650552' || !current.phone;
-              const needsJazzFix =
-                !current.jazzCashNumber ||
-                current.jazzCashNumber.includes('(Dogar Sabzi)') ||
-                /fresh\s*qoot/i.test(current.jazzCashNumber) ||
-                current.jazzCashNumber.includes('0321-8823388') ||
-                current.jazzCashNumber.includes('03218823388') ||
-                !current.jazzCashAccountTitle;
-              const needsEasyClear = Boolean(
-                current.easyPaisaNumber &&
-                  (current.easyPaisaNumber.includes('(Dogar Sabzi)') ||
-                    /fresh\s*qoot/i.test(current.easyPaisaNumber) ||
-                    current.easyPaisaNumber.includes('0321-8823388') ||
-                    current.easyPaisaNumber.includes('03218823388'))
-              );
-              const needsBankInit =
-                !current.bankName || !current.bankAccountTitle || !current.bankAccountNumber;
-
-              if (needsPhoneFix || hasFreshQoot || needsJazzFix || needsEasyClear || needsBankInit) {
-                const updated: SystemSettings = {
-                  ...INITIAL_SETTINGS,
-                  ...current,
-                  businessName: 'Dogar Sabzi',
-                  tagline: stripFreshQoot(current.tagline) || 'Multan Chungi Sabzi Mandi',
-                  address: stripFreshQoot(current.address) || 'Multan Chungi Sabzi Mandi, Lahore',
-                  phone: needsPhoneFix ? '0321-8823388' : current.phone,
-                  whatsapp: needsPhoneFix ? '0321-8823388' : current.whatsapp,
-                  jazzCashNumber: needsJazzFix ? INITIAL_SETTINGS.jazzCashNumber : stripFreshQoot(current.jazzCashNumber),
-                  jazzCashAccountTitle: current.jazzCashAccountTitle || 'Alam Sher',
-                  easyPaisaNumber: needsEasyClear ? '' : stripFreshQoot(current.easyPaisaNumber),
-                  bankName: current.bankName || 'MCB Bank',
-                  bankAccountTitle: current.bankAccountTitle || 'Alam Sher',
-                  bankAccountNumber: current.bankAccountNumber || '1166043241000889',
-                  invoiceFooterMessage:
-                    stripFreshQoot(current.invoiceFooterMessage) || INITIAL_SETTINGS.invoiceFooterMessage
-                };
-                setSettings(updated);
-                if (!d.metadata.fromCache) {
-                  setDoc(doc(db, 'settings', 'store_config'), cleanForFirestore(updated))
-                    .then(() => trackFirestoreWrite('settings', 1))
-                    .catch(() => {});
-                }
-              } else {
-                setSettings({
-                  ...INITIAL_SETTINGS,
-                  ...current
-                });
-              }
-            } else if (!d.metadata.fromCache) {
-              setDoc(doc(db, 'settings', 'store_config'), cleanForFirestore(settingsRef.current || INITIAL_SETTINGS))
-                .then(() => trackFirestoreWrite('settings', 1))
-                .catch(e => console.warn('Firestore seed settings error:', e));
-            }
-          })
-          .catch((err) => reportFirestoreError(err, OperationType.GET, 'settings/store_config'));
+        await fetchCatalogAndRatesFromFirestore({
+          forceServer: false,
+          isCancelledFn: () => isCancelled,
+          productsAlreadySeeded,
+          hasAnyCachedProducts
+        });
       } catch (err) {
         reportFirestoreError(err, OperationType.GET, 'firestore_init');
       } finally {
@@ -2054,8 +2338,6 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     paymentMethod: PaymentMethod;
     paidAmount?: number;
     deliveryPartner: Order['deliveryPartner'];
-    riderName?: string;
-    riderPhone?: string;
     deliverySlot: string;
     notes?: string;
     allowNegativeStock?: boolean;
@@ -2156,8 +2438,6 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       paidAmount: initialPaid,
       payments: paymentsList,
       deliveryPartner: orderData.deliveryPartner,
-      riderName: orderData.riderName || '',
-      riderPhone: orderData.riderPhone || '',
       deliverySlot: orderData.deliverySlot,
       orderDate: nowIso,
       notes: orderData.notes || '',
@@ -2242,11 +2522,14 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     const newOrdersList = [newOrder, ...orders];
     const newMovementsList = [...newMovements, ...inventoryMovements];
 
-    // 3. Update React state immediately
+    // 3. Update React state & 4h localStorage cache immediately
     customersRef.current = updatedCustomers;
     productsRef.current = updatedProducts;
     setProducts(updatedProducts);
     saveCachedProductsToIdb(updatedProducts).catch(() => {});
+    if (changedProducts.length > 0) {
+      writeCatalogRateCache({ products: updatedProducts, source: 'local_edit' });
+    }
     setInventoryMovements(newMovementsList);
     setCustomers(updatedCustomers);
     setOrders(newOrdersList);
@@ -2429,6 +2712,9 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     productsRef.current = updatedProducts;
     setProducts(updatedProducts);
     saveCachedProductsToIdb(updatedProducts).catch(() => {});
+    if (restoredProducts.length > 0) {
+      writeCatalogRateCache({ products: updatedProducts, source: 'local_edit' });
+    }
     setInventoryMovements(nextMovements);
     setCustomers(updatedCustomers);
     setOrders(nextOrders);
@@ -3366,7 +3652,14 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   // Settings & Roles
   const updateSettings = (updates: Partial<SystemSettings>) => {
     const nextSettings = { ...settings, ...updates };
+    settingsRef.current = nextSettings;
     setSettings(nextSettings);
+    writeCatalogRateCache({
+      products: productsRef.current,
+      categories: categoriesRef.current,
+      storeConfig: nextSettings,
+      source: 'local_edit'
+    });
     persistDocToFirestore('settings', 'store_config', nextSettings);
     syncToLocalAndServer({ settings: nextSettings });
     showToast('System preferences saved');
@@ -4009,6 +4302,14 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             trackFirestoreWrite('orders', data.db.orders.length);
             trackFirestoreWrite('settings', 2);
             await batch.commit();
+            const stampedAt = writeCatalogRateCache({
+              products: data.db.products,
+              categories: categoriesRef.current,
+              storeConfig: data.db.settings,
+              lastFetchedAt: Date.now(),
+              source: 'local_edit'
+            });
+            if (stampedAt > 0) setCatalogLastFetchedAt(stampedAt);
           } catch (e) {
             console.warn('Firestore reset sync error:', e);
           }
@@ -4022,6 +4323,8 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }
 
     localStorage.removeItem(LOCAL_STORAGE_KEY);
+    localStorage.removeItem(CATALOG_RATE_CACHE_KEY);
+    localStorage.removeItem(CATALOG_RATE_META_KEY);
     setProducts(INITIAL_PRODUCTS);
     setCustomers(INITIAL_CUSTOMERS);
     setSuppliers(INITIAL_SUPPLIERS);
@@ -4122,6 +4425,14 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         }
         if (settingsWrites > 0) trackFirestoreWrite('settings', settingsWrites);
         await batch.commit();
+        const stampedAt = writeCatalogRateCache({
+          products: parsed.products,
+          categories: categoriesRef.current,
+          storeConfig: parsed.settings || settingsRef.current,
+          lastFetchedAt: Date.now(),
+          source: 'local_edit'
+        });
+        if (stampedAt > 0) setCatalogLastFetchedAt(stampedAt);
       } catch (err) {
         console.warn('Firestore backup restore error:', err);
       }
@@ -4262,6 +4573,8 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       firestoreQuotaError,
       dismissFirestoreQuotaError,
       retryFirestoreSync,
+      catalogLastFetchedAt,
+      refreshCatalogAndRates,
       toasts,
       showToast,
       removeToast,

@@ -37,9 +37,9 @@ export const ReportsView: React.FC = () => {
   });
 
   // Financial calculations
-  // Product sales (excluding rider delivery charges as per Dogar Sabzi business rule)
+  // Product sales (excluding pass-through delivery charges as per Dogar Sabzi business rule)
   const totalVegetableRevenue = filteredOrders.reduce((sum, o) => sum + o.vegetableTotal, 0);
-  const totalRiderChargesCollected = filteredOrders.reduce((sum, o) => sum + o.deliveryCharges, 0);
+  const totalDeliveryChargesHandled = filteredOrders.reduce((sum, o) => sum + o.deliveryCharges, 0);
   const totalDiscountsGiven = filteredOrders.reduce((sum, o) => sum + o.discount, 0);
 
   // Cost of Goods Sold (COGS)
@@ -64,7 +64,7 @@ export const ReportsView: React.FC = () => {
 
   // Export to CSV
   const handleExportCSV = () => {
-    const headers = ['Order ID', 'Date', 'Customer Name', 'Area', 'Vegetable Total (PKR)', 'Rider Delivery (PKR)', 'Grand Total (PKR)', 'Payment Status', 'Delivery Status'];
+    const headers = ['Order ID', 'Date', 'Customer Name', 'Area', 'Vegetable Total (PKR)', 'Delivery Charges (PKR)', 'Grand Total (PKR)', 'Payment Status', 'Delivery Status'];
     const rows = filteredOrders.map(o => [
       o.id,
       new Date(o.orderDate).toLocaleDateString('en-PK'),
@@ -116,7 +116,7 @@ export const ReportsView: React.FC = () => {
             Financial & Profit / Loss Statement
           </h2>
           <p className="text-xs sm:text-sm text-slate-500 mt-1">
-            Separates produce sales revenue from pass-through rider delivery charges with true Net Profit accounting.
+            Separates produce sales revenue from pass-through delivery charges with true Net Profit accounting.
           </p>
         </div>
 
@@ -240,10 +240,10 @@ export const ReportsView: React.FC = () => {
           </div>
         </div>
 
-        {/* Note on Rider charges */}
+        {/* Note on Delivery charges */}
         <div className="p-3.5 bg-amber-50/70 border border-amber-200/60 rounded-xl text-xs text-amber-900 leading-snug">
           <span className="font-bold">Pass-Through Accounting Rule: </span>
-          A total of <b>Rs. {totalRiderChargesCollected.toLocaleString()}</b> was handled in rider delivery charges across {filteredOrders.length} dispatches. In accordance with Dogar Sabzi policies, rider delivery fees are paid directly to Yango, inDrive, or contract riders, and are not counted as Dogar Sabzi business revenue.
+          A total of <b>Rs. {totalDeliveryChargesHandled.toLocaleString()}</b> was recorded in pass-through delivery charges across {filteredOrders.length} orders, excluded from Dogar Sabzi produce revenue.
         </div>
       </div>
 

@@ -37,7 +37,7 @@ export const Dashboard: React.FC = () => {
   const todayStr = new Date().toISOString().split('T')[0];
   const todayOrders = orders.filter(o => o.orderDate.startsWith(todayStr));
   
-  // Total vegetable sales (excluding rider delivery fee as per business rule)
+  // Total vegetable sales (excluding delivery fee as per business rule)
   const todayTotalSales = todayOrders.reduce((sum, o) => sum + o.vegetableTotal, 0);
   const allTimeSales = orders.reduce((sum, o) => sum + o.vegetableTotal, 0);
   
@@ -378,7 +378,7 @@ export const Dashboard: React.FC = () => {
                     </td>
                     <td className="py-3 font-bold tabular-nums">
                       Rs. {order.vegetableTotal}
-                      <span className="text-[10px] text-slate-400 block font-normal">+ Rs. {order.deliveryCharges} rider</span>
+                      <span className="text-[10px] text-slate-400 block font-normal">+ Rs. {order.deliveryCharges} delivery</span>
                     </td>
                     <td className="py-3">
                       <span className={`px-2 py-0.5 rounded-md text-[10px] font-bold ${
@@ -491,10 +491,10 @@ export const Dashboard: React.FC = () => {
               <span>Pending Deliveries</span>
             </h3>
             <button
-              onClick={() => setActiveTab('delivery')}
+              onClick={() => setActiveTab('orders')}
               className="text-xs font-semibold text-[#16834A] hover:underline"
             >
-              Schedule
+              Orders
             </button>
           </div>
 
@@ -514,7 +514,7 @@ export const Dashboard: React.FC = () => {
                   </div>
                   <div className="font-medium text-slate-700 mt-1">{o.customerName} - {o.deliveryArea}</div>
                   <div className="text-[10px] text-slate-500 mt-0.5">
-                    Partner: {o.deliveryPartner} {o.riderName ? `(${o.riderName})` : ''}
+                    Delivery: {(o.deliveryPartner as string) === 'Dogar Sabzi Own Rider' ? 'Standard Delivery' : o.deliveryPartner}
                   </div>
                 </div>
               ))}

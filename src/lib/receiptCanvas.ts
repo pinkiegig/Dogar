@@ -356,7 +356,7 @@ export function drawReceiptToCanvas(
   if (order.deliveryCharges && order.deliveryCharges > 0) {
     drawRow('Delivery Charges (Included in Bill):', `Rs. ${order.deliveryCharges}`);
   } else {
-    drawRow('Rider Delivery Charges:', 'Pay to rider at doorstep');
+    drawRow('Delivery Charges:', 'Separate (not in bill)');
   }
 
   // Grand Total Banner
@@ -418,7 +418,7 @@ export function drawReceiptToCanvas(
   const deliveryNote =
     order.deliveryCharges && order.deliveryCharges > 0
       ? `Check quality at doorstep. Send Rs. ${order.vegetableTotal} via MCB or JazzCash (Delivery Rs. ${order.deliveryCharges} included).`
-      : `Check quality at doorstep. Send vegetable total Rs. ${order.vegetableTotal} below & pay delivery fee to rider.`;
+      : `Check quality at doorstep. Send vegetable total Rs. ${order.vegetableTotal} using either payment option below.`;
   ctx.fillText(deliveryNote, leftColX + 10, boxY);
 
   y += 98;
@@ -549,6 +549,33 @@ export function drawReceiptToCanvas(
   return canvas;
 }
 
+let cachedReceiptLogos: { mcbLogo: HTMLImageElement | null; jazzCashLogo: HTMLImageElement | null } | null = null;
+let receiptLogosPromise: Promise<{ mcbLogo: HTMLImageElement | null; jazzCashLogo: HTMLImageElement | null }> | null = null;
+
+/**
+ * Preloads static MCB Bank & JazzCash logos once into memory so clicking
+ * "Send on WhatsApp" renders the PNG receipt almost instantaneously,
+ * preserving browser user-gesture activation for native file sharing.
+ */
+export function preloadReceiptLogos(): Promise<{
+  mcbLogo: HTMLImageElement | null;
+  jazzCashLogo: HTMLImageElement | null;
+}> {
+  if (cachedReceiptLogos) {
+    return Promise.resolve(cachedReceiptLogos);
+  }
+  if (!receiptLogosPromise) {
+    receiptLogosPromise = Promise.all([
+      loadCanvasImage(MCB_LOGO_PATH),
+      loadCanvasImage(JAZZCASH_LOGO_PATH)
+    ]).then(([mcbLogo, jazzCashLogo]) => {
+      cachedReceiptLogos = { mcbLogo, jazzCashLogo };
+      return cachedReceiptLogos;
+    });
+  }
+  return receiptLogosPromise;
+}
+
 /**
  * Generates high-resolution PNG screenshot from the Canvas 2D receipt engine.
  */
@@ -556,11 +583,8 @@ export async function generateReceiptImage(
   order: Order,
   settings: SystemSettings
 ): Promise<{ blob: Blob; dataUrl: string }> {
-  const [mcbLogo, jazzCashLogo] = await Promise.all([
-    loadCanvasImage(MCB_LOGO_PATH),
-    loadCanvasImage(JAZZCASH_LOGO_PATH)
-  ]);
-  const canvas2d = drawReceiptToCanvas(order, settings, { mcbLogo, jazzCashLogo });
+  const logos = await preloadReceiptLogos();
+  const canvas2d = drawReceiptToCanvas(order, settings, logos);
   const dataUrl = canvas2d.toDataURL('image/png');
   const blob = await new Promise<Blob>((resolve) => {
     canvas2d.toBlob((b) => resolve(b || new Blob()), 'image/png', 0.98);
@@ -1447,226 +1471,6 @@ export async function generateMonthlyStatementImage(params: {
   ctx.fillStyle = '#64748b';
   ctx.font = `11px ${fontStack}`;
   ctx.fillText('Please verify your monthly bills and clear any pending balance at your earliest convenience. JazakAllah!', width / 2, y);
-
-  const dataUrl = canvas.toDataURL('image/jpeg', 0.96);
-  const blob = await new Promise<Blob>((resolve) => {
-    canvas.toBlob((b) => resolve(b || new Blob()), 'image/jpeg', 0.96);
-  });
-  return { blob, dataUrl };
-}
-
-export async function generateRiderDeliverySheetImage(params: {
-  title?: string;
-  dateLabel: string;
-  areaLabel: string;
-  riderLabel: string;
-  orders: Order[];
-  settings: SystemSettings;
-}): Promise<{ blob: Blob; dataUrl: string }> {
-  const {
-    title = 'Rider Dispatch & Cash Collection Sheet',
-    dateLabel,
-    areaLabel,
-    riderLabel,
-    orders,
-    settings
-  } = params;
-
-  const width = 980;
-  const fontStack = '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
-  const rowH = 74;
-  const bodyH = orders.length > 0 ? orders.length * rowH : 80;
-  const totalHeight = 250 + bodyH + 110;
-
-  const canvas = document.createElement('canvas');
-  canvas.width = width;
-  canvas.height = totalHeight;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return { blob: new Blob(), dataUrl: '' };
-
-  const phone = settings.phone || '0321-8823388';
-  const totalCashToCollect = orders.reduce((sum, o) => {
-    const due = Math.max(0, (o.grandTotal || 0) - (o.paymentStatus === 'Paid' ? (o.grandTotal || 0) : (o.paidAmount || 0)));
-    return sum + due;
-  }, 0);
-  const totalDeliveryFees = orders.reduce((sum, o) => sum + (o.deliveryCharges || 0), 0);
-
-  // White paper background
-  ctx.fillStyle = '#ffffff';
-  ctx.fillRect(0, 0, width, totalHeight);
-  ctx.strokeStyle = '#cbd5e1';
-  ctx.lineWidth = 2;
-  ctx.strokeRect(10, 10, width - 20, totalHeight - 20);
-
-  // Header Banner
-  ctx.fillStyle = '#0f172a';
-  ctx.fillRect(10, 10, width - 20, 82);
-
-  ctx.textAlign = 'left';
-  ctx.fillStyle = '#22c55e';
-  ctx.font = `bold 12px ${fontStack}`;
-  ctx.fillText('DOGAR SABZI · MULTAN CHUNGI SABZI MANDI', 35, 36);
-
-  ctx.fillStyle = '#ffffff';
-  ctx.font = `bold 23px ${fontStack}`;
-  ctx.fillText(title, 35, 68);
-
-  ctx.textAlign = 'right';
-  ctx.fillStyle = '#e2e8f0';
-  ctx.font = `bold 13px ${fontStack}`;
-  ctx.fillText(`${dateLabel}`, width - 35, 44);
-  ctx.fillStyle = '#94a3b8';
-  ctx.font = `12px ${fontStack}`;
-  ctx.fillText(`Rider: ${riderLabel} · Area: ${areaLabel}`, width - 35, 68);
-
-  // 3 Summary KPI Cards
-  let y = 110;
-  const cardW = (width - 70 - 20) / 3;
-  const cardH = 66;
-  const kpis = [
-    { label: 'TOTAL STOPS / ORDERS', val: `${orders.length} Orders`, color: '#0f172a' },
-    { label: 'CASH TO COLLECT (COD)', val: `Rs. ${totalCashToCollect.toLocaleString()}`, color: '#dc2626' },
-    { label: 'RIDER DELIVERY FEES', val: `Rs. ${totalDeliveryFees.toLocaleString()}`, color: '#16834a' }
-  ];
-
-  kpis.forEach((k, idx) => {
-    const cx = 35 + idx * (cardW + 10);
-    ctx.fillStyle = '#f8fafc';
-    ctx.beginPath();
-    ctx.roundRect(cx, y, cardW, cardH, 10);
-    ctx.fill();
-    ctx.strokeStyle = '#e2e8f0';
-    ctx.stroke();
-
-    ctx.textAlign = 'left';
-    ctx.fillStyle = '#64748b';
-    ctx.font = `bold 10px ${fontStack}`;
-    ctx.fillText(k.label, cx + 14, y + 22);
-
-    ctx.fillStyle = k.color;
-    ctx.font = `bold 21px ${fontStack}`;
-    ctx.fillText(k.val, cx + 14, y + 50);
-  });
-
-  // Table Header
-  y += 86;
-  ctx.fillStyle = '#16834a';
-  ctx.fillRect(35, y, width - 70, 38);
-  ctx.fillStyle = '#ffffff';
-  ctx.font = `bold 11px ${fontStack}`;
-  ctx.textAlign = 'left';
-  ctx.fillText('SR.', 48, y + 23);
-  ctx.fillText('CUSTOMER & PHONE', 86, y + 23);
-  ctx.fillText('AREA & ADDRESS', 310, y + 23);
-  ctx.fillText('ITEMS', 595, y + 23);
-  ctx.textAlign = 'right';
-  ctx.fillText('CASH COLLECT', width - 48, y + 23);
-
-  y += 38;
-
-  if (orders.length === 0) {
-    ctx.fillStyle = '#64748b';
-    ctx.font = `14px ${fontStack}`;
-    ctx.textAlign = 'center';
-    ctx.fillText('No orders in this dispatch sheet.', width / 2, y + 46);
-    y += 80;
-  } else {
-    orders.forEach((o, idx) => {
-      if (idx % 2 === 1) {
-        ctx.fillStyle = '#f8fafc';
-        ctx.fillRect(35, y, width - 70, rowH);
-      }
-
-      const cashDue = Math.max(
-        0,
-        (o.grandTotal || 0) - (o.paymentStatus === 'Paid' ? (o.grandTotal || 0) : (o.paidAmount || 0))
-      );
-
-      ctx.textAlign = 'left';
-      ctx.fillStyle = '#475569';
-      ctx.font = `bold 14px ${fontStack}`;
-      ctx.fillText(String(idx + 1), 48, y + 38);
-
-      // Customer + Phone + Order ID
-      ctx.fillStyle = '#0f172a';
-      ctx.font = `bold 14px ${fontStack}`;
-      const cName = (o.customerName || 'Customer').slice(0, 22);
-      ctx.fillText(cName, 86, y + 26);
-
-      ctx.fillStyle = '#16834a';
-      ctx.font = `bold 12px ${fontStack}`;
-      ctx.fillText(o.customerPhone || 'No Phone', 86, y + 45);
-
-      ctx.fillStyle = '#64748b';
-      ctx.font = `11px ${fontStack}`;
-      ctx.fillText(`${o.id}${o.riderName ? ` · ${o.riderName}` : ''}`, 86, y + 62);
-
-      // Area & Address
-      ctx.fillStyle = '#0f172a';
-      ctx.font = `bold 12px ${fontStack}`;
-      ctx.fillText((o.deliveryArea || 'Lahore').slice(0, 26), 310, y + 26);
-
-      ctx.fillStyle = '#475569';
-      ctx.font = `11px ${fontStack}`;
-      const addr = o.deliveryAddress || 'Standard Delivery';
-      ctx.fillText(addr.length > 36 ? `${addr.slice(0, 33)}...` : addr, 310, y + 45);
-      ctx.fillStyle = '#64748b';
-      ctx.fillText(`Status: ${o.orderStatus}`, 310, y + 62);
-
-      // Items summary
-      const itemsText = o.items.map((it) => `${it.productName} x${it.quantity}`).join(', ');
-      ctx.fillStyle = '#334155';
-      ctx.font = `11px ${fontStack}`;
-      const line1 = itemsText.slice(0, 28);
-      const line2 = itemsText.length > 28 ? itemsText.slice(28, 54) + (itemsText.length > 54 ? '...' : '') : '';
-      ctx.fillText(line1, 595, y + 30);
-      if (line2) ctx.fillText(line2, 595, y + 48);
-
-      // Cash Due
-      ctx.textAlign = 'right';
-      if (cashDue > 0) {
-        ctx.fillStyle = '#dc2626';
-        ctx.font = `bold 16px ${fontStack}`;
-        ctx.fillText(`Rs. ${cashDue.toLocaleString()}`, width - 48, y + 34);
-        ctx.fillStyle = '#64748b';
-        ctx.font = `11px ${fontStack}`;
-        ctx.fillText(`Fee: Rs. ${o.deliveryCharges || 0}`, width - 48, y + 54);
-      } else {
-        ctx.fillStyle = '#16834a';
-        ctx.font = `bold 15px ${fontStack}`;
-        ctx.fillText('PAID ONLINE', width - 48, y + 34);
-        ctx.fillStyle = '#64748b';
-        ctx.font = `11px ${fontStack}`;
-        ctx.fillText(`Fee: Rs. ${o.deliveryCharges || 0}`, width - 48, y + 54);
-      }
-
-      ctx.strokeStyle = '#e2e8f0';
-      ctx.beginPath();
-      ctx.moveTo(35, y + rowH);
-      ctx.lineTo(width - 35, y + rowH);
-      ctx.stroke();
-
-      y += rowH;
-    });
-  }
-
-  // Footer Settlement Signature Strip
-  y += 28;
-  ctx.fillStyle = '#f8fafc';
-  ctx.beginPath();
-  ctx.roundRect(35, y, width - 70, 56, 10);
-  ctx.fill();
-  ctx.strokeStyle = '#cbd5e1';
-  ctx.stroke();
-
-  ctx.textAlign = 'left';
-  ctx.fillStyle = '#334155';
-  ctx.font = `bold 12px ${fontStack}`;
-  ctx.fillText(`Rider Sign: _____________________`, 52, y + 33);
-  ctx.fillText(`Cash Settled: Rs. ______________`, 365, y + 33);
-  ctx.textAlign = 'right';
-  ctx.fillStyle = '#16834a';
-  ctx.fillText(`Admin Contact: ${phone}`, width - 52, y + 33);
 
   const dataUrl = canvas.toDataURL('image/jpeg', 0.96);
   const blob = await new Promise<Blob>((resolve) => {

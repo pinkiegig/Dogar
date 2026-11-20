@@ -78,9 +78,7 @@ export const PointOfSale: React.FC = () => {
   // Order settings
   const [discountAmount, setDiscountAmount] = useState<number>(0);
   const [deliveryCharges, setDeliveryCharges] = useState<number>(settings.defaultDeliveryFee);
-  const [deliveryPartner, setDeliveryPartner] = useState<DeliveryPartner>('Dogar Sabzi Own Rider');
-  const [riderName, setRiderName] = useState('');
-  const [riderPhone, setRiderPhone] = useState('');
+  const [deliveryPartner, setDeliveryPartner] = useState<DeliveryPartner>('Standard Delivery');
   const [deliverySlot, setDeliverySlot] = useState(settings.standardDeliverySlot);
   const [paymentStatus, setPaymentStatus] = useState<PaymentStatus>('Unpaid'); // Default Dogar Sabzi post-check
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('JazzCash');
@@ -154,8 +152,6 @@ export const PointOfSale: React.FC = () => {
       paymentMethod,
       paidAmount: paymentStatus === 'Paid' ? vegetableTotal : (paymentStatus === 'Partially Paid' ? paidAmountInput : 0),
       deliveryPartner,
-      riderName: riderName || undefined,
-      riderPhone: riderPhone || undefined,
       deliverySlot,
       notes: orderNotes,
       allowNegativeStock: allowNegative
@@ -596,7 +592,7 @@ export const PointOfSale: React.FC = () => {
 
             <div>
               <label className="text-[10px] font-semibold text-slate-500 block mb-1">
-                Rider Delivery Charges (PKR)
+                Delivery Charges (PKR)
               </label>
               <input
                 type="number"
@@ -608,21 +604,21 @@ export const PointOfSale: React.FC = () => {
             </div>
           </div>
 
-          {/* Delivery Partner & Payment Status */}
+          {/* Delivery Mode & Payment Status */}
           <div className="grid grid-cols-2 gap-2 text-xs">
             <div>
               <label className="text-[10px] font-semibold text-slate-500 block mb-1">
-                Delivery Partner
+                Delivery Mode
               </label>
               <select
                 value={deliveryPartner}
                 onChange={(e) => setDeliveryPartner(e.target.value as DeliveryPartner)}
                 className="w-full bg-white border border-[#E2E8E5] rounded-lg px-2 py-1.5 font-medium text-slate-800 outline-none"
               >
-                <option value="Dogar Sabzi Own Rider">Dogar Sabzi Own Rider</option>
+                <option value="Standard Delivery">Standard Delivery</option>
                 <option value="Yango">Yango</option>
                 <option value="inDrive">inDrive</option>
-                <option value="Other Riders">Other Riders</option>
+                <option value="Other Delivery">Other Delivery</option>
               </select>
             </div>
 
@@ -706,7 +702,7 @@ export const PointOfSale: React.FC = () => {
           {/* Dogar Sabzi Business Notice */}
           <div className="text-[10px] text-slate-500 bg-amber-50/70 border border-amber-200/60 p-2 rounded-lg leading-tight">
             <span className="font-bold text-amber-900">Dogar Sabzi Rule: </span>
-            Vegetable total (Rs. {vegetableTotal}) paid directly to Dogar Sabzi. Rider fee (Rs. {deliveryCharges}) is paid separately to the delivery rider.
+            Vegetable total (Rs. {vegetableTotal}) is payable directly to Dogar Sabzi (Delivery fee: Rs. {deliveryCharges}).
           </div>
 
           {/* Price Breakdown */}
@@ -726,7 +722,7 @@ export const PointOfSale: React.FC = () => {
               <span className="tabular-nums font-extrabold">Rs. {vegetableTotal}</span>
             </div>
             <div className="flex justify-between text-slate-500">
-              <span>Delivery Fee (Payable to Rider):</span>
+              <span>Delivery Fee:</span>
               <span className="tabular-nums font-semibold">Rs. {deliveryCharges}</span>
             </div>
             <div className="flex justify-between text-base font-extrabold text-[#202923] pt-1 border-t border-slate-200">

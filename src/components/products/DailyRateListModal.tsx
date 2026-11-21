@@ -1,20 +1,17 @@
 import React, { useMemo, useState } from 'react';
 import {
   X,
-  Camera,
   MessageCircle,
-  Copy,
-  Check,
   Loader2,
-  Share2,
   ListChecks,
-  RefreshCw
+  RefreshCw,
+  ExternalLink
 } from 'lucide-react';
 import { useStore } from '../../context/StoreContext';
 import { sortProductsBySales } from '../../utils/productUtils';
 import { resolveProductImage, resolveProductFallbackImage, handleImageFallback } from '../../utils/imageUtils';
 import { generateRateListImage } from '../../lib/receiptCanvas';
-import { copyImageToClipboard, triggerFileDownload } from '../../utils/whatsappShare';
+import { shareImageWithTextOnWhatsApp } from '../../utils/whatsappShare';
 
 interface DailyRateListModalProps {
   isOpen: boolean;
@@ -26,7 +23,7 @@ export const DailyRateListModal: React.FC<DailyRateListModalProps> = ({ isOpen, 
   const [selectedCategory, setSelectedCategory] = useState<string>('Vegetables');
   const [isGeneratingImage, setIsGeneratingImage] = useState(false);
   const [isRefreshingRates, setIsRefreshingRates] = useState(false);
-  const [copiedText, setCopiedText] = useState(false);
+  const [waFallbackUrl, setWaFallbackUrl] = useState<string | null>(null);
 
   const activeProducts = useMemo(() => {
     const sorted = sortProductsBySales(products, orders).filter((p) => p.isActive !== false);
@@ -45,7 +42,6 @@ export const DailyRateListModal: React.FC<DailyRateListModalProps> = ({ isOpen, 
     ...baseCategories.filter(c => !priority.some(p => p.toLowerCase() === c.toLowerCase())),
     'All'
   ];
-  const phone = settings.phone || '0321-8823388';
   const todayStr = new Date().toLocaleDateString('en-PK', {
     timeZone: 'Asia/Karachi',
     weekday: 'short',
@@ -54,40 +50,7 @@ export const DailyRateListModal: React.FC<DailyRateListModalProps> = ({ isOpen, 
     year: 'numeric'
   });
 
-  const buildWhatsAppRateText = () => {
-    const header = `*Dogar Sabzi — Today's Fresh Mandi Rates*\n${todayStr} (${selectedCategory === 'All' ? 'All Fresh Items' : selectedCategory})\nMultan Chungi Sabzi Mandi, Lahore\n------------------------------------`;
-    const lines = activeProducts.map((p, idx) => {
-      const displayName = !p.name.includes('(') && p.urduName ? `${p.name} (${p.urduName})` : p.name;
-      const unitLabel = p.baseUnit === 'KG' ? '1 KG' : p.baseUnit;
-      return `${idx + 1}. *${displayName}* (${unitLabel}) — Rs. ${Number(p.sellingPrice || 0).toLocaleString('en-PK')}`;
-    });
-    const footer = `------------------------------------\n*Order on WhatsApp / Call:* ${phone}\nFresh mandi quality & accurate weight guaranteed at doorstep.`;
-    return [header, ...lines, footer].join('\n');
-  };
-
-  const handleCopyText = async () => {
-    try {
-      await navigator.clipboard.writeText(buildWhatsAppRateText());
-      setCopiedText(true);
-      showToast("Today's rate list copied for WhatsApp!");
-      setTimeout(() => setCopiedText(false), 2500);
-    } catch {
-      showToast('Could not copy text', 'error');
-    }
-  };
-
-  const handleShareWhatsAppText = () => {
-    const url = `https://wa.me/?text=${encodeURIComponent(buildWhatsAppRateText())}`;
-    const link = document.createElement('a');
-    link.href = url;
-    link.target = '_blank';
-    link.rel = 'noopener noreferrer';
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-  };
-
-  const handleDownloadOrShareImage = async (shareDirectly: boolean) => {
+  const handleShareWhatsAppImage = async () => {
     if (activeProducts.length === 0) {
       showToast('No active items in this category', 'error');
       return;
@@ -95,35 +58,42 @@ export const DailyRateListModal: React.FC<DailyRateListModalProps> = ({ isOpen, 
 
     try {
       setIsGeneratingImage(true);
+      setWaFallbackUrl(null);
       const categoryLabel = selectedCategory === 'All' ? 'All Fresh Items' : selectedCategory;
       const res = await generateRateListImage(activeProducts, settings, categoryLabel);
       const dateSlug = new Date().toISOString().slice(0, 10);
       const fileName = `Dogar_Sabzi_Rate_List_${dateSlug}.${res.extension || 'jpg'}`;
-      const mimeType = res.blob.type || 'image/jpeg';
-      const imageFile = new File([res.blob], fileName, { type: mimeType });
-      const sizeKb = Math.max(1, Math.round(res.blob.size / 1024));
 
-      await copyImageToClipboard(res.blob, res.dataUrl);
+      const result = await shareImageWithTextOnWhatsApp({
+        blob: res.blob,
+        dataUrl: res.dataUrl,
+        fileName,
+        downloadOnFallback: true
+      });
 
-      if (shareDirectly && navigator.canShare && navigator.canShare({ files: [imageFile] })) {
-        try {
-          await navigator.share({
-            files: [imageFile],
-            title: `Dogar Sabzi Today's Rate List (${todayStr})`,
-            text: `Dogar Sabzi Today's Fresh Mandi Rates — Order on WhatsApp: ${phone}`
-          });
-          showToast('Rate list image shared!');
-          return;
-        } catch (err: any) {
-          if (err?.name === 'AbortError') return;
-        }
+      if (result.method === 'cancelled') {
+        return;
       }
 
-      triggerFileDownload(res.dataUrl, fileName);
-      showToast(`Rate list image saved! (${fileName}, ${sizeKb} KB)`);
+      if (result.method === 'native_share_file_and_text') {
+        showToast('Rate list image opened on WhatsApp!');
+        return;
+      }
+
+      if (result.method === 'wa_me_opened') {
+        showToast(
+          result.imageCopiedToClipboard
+            ? `WhatsApp opened! Rate list image copied — paste (Ctrl+V) or attach ${fileName}.`
+            : `WhatsApp opened! Attach ${fileName} from Downloads.`
+        );
+        return;
+      }
+
+      setWaFallbackUrl(result.waUrl);
+      showToast('Rate list image downloaded! Tap "Open WhatsApp" to send.', 'info');
     } catch (err) {
       console.error('Rate list image error:', err);
-      showToast('Failed to generate rate list image', 'error');
+      showToast('Failed to prepare rate list image', 'error');
     } finally {
       setIsGeneratingImage(false);
     }
@@ -155,7 +125,7 @@ export const DailyRateListModal: React.FC<DailyRateListModalProps> = ({ isOpen, 
                 Today&apos;s Morning Rate List
               </h3>
               <p className="text-[11px] text-slate-400 truncate">
-                {todayStr} · Share image or WhatsApp rate card to customers &amp; hotels
+                {todayStr} · Send today&apos;s rate list image directly on WhatsApp
               </p>
             </div>
           </div>
@@ -270,50 +240,37 @@ export const DailyRateListModal: React.FC<DailyRateListModalProps> = ({ isOpen, 
           </div>
         </div>
 
-        {/* Footer Action Buttons */}
-        <div className={`min-w-0 p-4 pb-safe border-t grid grid-cols-2 sm:flex sm:items-center justify-end gap-2 shrink-0 ${
+        {/* Footer Action: Single Direct WhatsApp Image Share Button */}
+        <div className={`min-w-0 p-4 pb-safe border-t flex flex-col gap-2 shrink-0 ${
           darkMode ? 'border-[#1F3325] bg-[#142017]' : 'border-slate-200 bg-slate-50'
         }`}>
-          <button
-            type="button"
-            onClick={handleCopyText}
-            className={`min-w-0 min-h-[42px] px-3 sm:px-3.5 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-all ${
+          {waFallbackUrl && (
+            <div className={`rounded-xl px-3 py-2 border flex items-center justify-between gap-2 text-xs ${
               darkMode
-                ? 'border-white/15 bg-white/5 hover:bg-white/10 text-white'
-                : 'border-slate-300 bg-white hover:bg-slate-100 text-slate-800'
-            }`}
-          >
-            {copiedText ? <Check size={14} className="text-[#22C55E] shrink-0" /> : <Copy size={14} className="shrink-0" />}
-            <span className="truncate">{copiedText ? 'Copied!' : 'Copy Text'}</span>
-          </button>
+                ? 'bg-emerald-500/10 border-emerald-500/25 text-emerald-200'
+                : 'bg-emerald-50 border-emerald-200 text-emerald-900'
+            }`}>
+              <span className="font-medium truncate">Image ready! Open WhatsApp to send:</span>
+              <a
+                href={waFallbackUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#25D366] hover:bg-[#1EBE5D] text-white font-bold shrink-0"
+              >
+                <ExternalLink size={13} />
+                <span>Open WhatsApp</span>
+              </a>
+            </div>
+          )}
 
           <button
             type="button"
-            onClick={handleShareWhatsAppText}
-            className="min-w-0 min-h-[42px] px-3 sm:px-3.5 rounded-xl bg-[#25D366] hover:bg-[#1EBE5D] text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-all"
-          >
-            <MessageCircle size={14} className="shrink-0" />
-            <span className="truncate">WhatsApp Text</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => handleDownloadOrShareImage(true)}
+            onClick={handleShareWhatsAppImage}
             disabled={isGeneratingImage}
-            className="min-w-0 min-h-[42px] px-3 sm:px-3.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-all disabled:opacity-50"
+            className="w-full min-h-[46px] px-4 rounded-xl bg-[#25D366] hover:bg-[#1EBE5D] text-white text-sm font-black flex items-center justify-center gap-2 cursor-pointer transition-all shadow-xs disabled:opacity-50"
           >
-            {isGeneratingImage ? <Loader2 size={14} className="animate-spin shrink-0" /> : <Share2 size={14} className="shrink-0" />}
-            <span className="truncate">Share Image</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => handleDownloadOrShareImage(false)}
-            disabled={isGeneratingImage}
-            className="min-w-0 min-h-[42px] px-3 sm:px-3.5 rounded-xl bg-[#22C55E] hover:bg-[#1fa950] text-slate-950 text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer transition-all disabled:opacity-50"
-          >
-            {isGeneratingImage ? <Loader2 size={14} className="animate-spin shrink-0" /> : <Camera size={14} className="shrink-0" />}
-            <span className="truncate">Save Image</span>
+            {isGeneratingImage ? <Loader2 size={16} className="animate-spin shrink-0" /> : <MessageCircle size={16} className="shrink-0" />}
+            <span>{isGeneratingImage ? 'Preparing Image...' : 'Send on WhatsApp'}</span>
           </button>
         </div>
       </div>

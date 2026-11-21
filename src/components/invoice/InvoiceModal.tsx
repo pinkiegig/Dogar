@@ -113,14 +113,6 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({ order, onClose }) =>
     'Thank you for choosing Dogar Sabzi! Check quality and quantity at your doorstep before payment.';
 
   const targetPhoneRaw = order.customerWhatsapp || order.customerPhone || '';
-  const billSummaryText =
-    `Assalam-o-Alaikum ${order.customerName}!\n` +
-    `*Dogar Sabzi — Order Bill (${order.id})*\n` +
-    `Grand Total: *Rs. ${order.grandTotal.toLocaleString()}*\n\n` +
-    `*For Payment (${bankAccountTitle}):*\n` +
-    `🏦 ${bankName}: ${bankAccountNumber}\n` +
-    `📱 JazzCash: ${jazzCashNumber}\n\n` +
-    `JazakAllah!`;
 
   // Capture & Download Screenshot (and prepare instant 1-tap push to WhatsApp)
   const handleCaptureScreenshot = async () => {
@@ -133,7 +125,7 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({ order, onClose }) =>
       triggerFileDownload(res.dataUrl, fileName);
       await copyImageToClipboard(res.blob, res.dataUrl);
 
-      const { waUrl, hasCustomerPhone } = buildWhatsAppChatUrl(targetPhoneRaw, billSummaryText);
+      const { waUrl, hasCustomerPhone } = buildWhatsAppChatUrl(targetPhoneRaw);
       setPreparedBill({
         blob: res.blob,
         dataUrl: res.dataUrl,
@@ -143,7 +135,7 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({ order, onClose }) =>
         source: 'downloaded'
       });
 
-      showToast(`Bill downloaded (${fileName}, ${sizeKb} KB)! Tap "Send on WhatsApp" to push bill + message.`);
+      showToast(`Bill downloaded (${fileName}, ${sizeKb} KB)! Tap "Send on WhatsApp" to send invoice image.`);
     } catch (err) {
       console.error('Screenshot capture error:', err);
       showToast('Error capturing screenshot, please try again', 'error');
@@ -152,7 +144,7 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({ order, onClose }) =>
     }
   };
 
-  // Generate Screenshot (if not already ready) & Share Image + Performa Text to WhatsApp (0 credits)
+  // Generate Screenshot (if not already ready) & Share ONLY the Invoice Image to WhatsApp (no extra text)
   const handleSendDirectWhatsapp = async () => {
     try {
       setIsSendingWhatsapp(true);
@@ -165,8 +157,6 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({ order, onClose }) =>
         blob: res.blob,
         dataUrl: res.dataUrl,
         fileName,
-        title: `Dogar Sabzi Bill - ${order.id}`,
-        text: billSummaryText,
         phone: targetPhoneRaw,
         downloadOnFallback: !preparedBill || preparedBill.source !== 'downloaded'
       });
@@ -184,7 +174,7 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({ order, onClose }) =>
           hasCustomerPhone: result.hasCustomerPhone,
           source: 'fallback'
         });
-        showToast(`Bill image + message opened for ${order.customerName} on WhatsApp!`);
+        showToast(`Invoice image opened for ${order.customerName} on WhatsApp!`);
         return;
       }
 
@@ -243,7 +233,7 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({ order, onClose }) =>
               onClick={handleSendDirectWhatsapp}
               disabled={isSendingWhatsapp || isCapturing}
               className="flex-1 sm:flex-none min-h-[42px] px-3.5 sm:px-4 py-2 rounded-xl bg-[#25D366] hover:bg-[#1EBE5D] text-white text-xs font-bold flex items-center justify-center gap-1.5 transition-colors shadow-xs cursor-pointer disabled:opacity-50"
-              title={`Send bill image + message to ${order.customerName} on WhatsApp`}
+              title={`Send invoice image to ${order.customerName} on WhatsApp`}
             >
               {isSendingWhatsapp ? (
                 <Loader2 size={15} className="animate-spin shrink-0" />
@@ -271,7 +261,7 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({ order, onClose }) =>
           <div className="no-print rounded-xl bg-emerald-50 border border-emerald-200 px-3 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
             <div className="min-w-0 text-emerald-950 font-semibold">
               {preparedBill.source === 'downloaded'
-                ? 'Bill saved! Push bill image + message to WhatsApp:'
+                ? 'Bill saved! Push invoice image to WhatsApp:'
                 : 'Bill image copied/saved. Need direct customer chat?'}
             </div>
             <div className="flex flex-wrap items-center gap-1.5 shrink-0">
@@ -283,7 +273,7 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({ order, onClose }) =>
                   className="inline-flex items-center gap-1 px-3 min-h-[34px] rounded-lg bg-[#25D366] hover:bg-[#1EBE5D] text-white font-bold cursor-pointer"
                 >
                   <MessageCircle size={13} />
-                  <span>Push Image + Text</span>
+                  <span>Push Invoice</span>
                 </button>
               )}
               <a

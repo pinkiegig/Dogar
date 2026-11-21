@@ -4,8 +4,8 @@ export interface WhatsAppShareParams {
   blob: Blob;
   dataUrl: string;
   fileName: string;
-  title: string;
-  text: string;
+  title?: string;
+  text?: string;
   phone?: string;
   /**
    * When native file share is unavailable (e.g. desktop browsers) or blocked,
@@ -26,7 +26,7 @@ export interface WhatsAppShareResult {
   imageDownloaded: boolean;
 }
 
-export function buildWhatsAppChatUrl(phone: string | undefined, text: string): {
+export function buildWhatsAppChatUrl(phone: string | undefined, text?: string): {
   waUrl: string;
   hasCustomerPhone: boolean;
   waDigits: string;
@@ -34,9 +34,14 @@ export function buildWhatsAppChatUrl(phone: string | undefined, text: string): {
   const raw = (phone || '').trim();
   const hasCustomerPhone = raw.replace(/\D/g, '').length >= 7;
   const waDigits = hasCustomerPhone ? cleanPhoneNumber(raw) : '';
+  const cleanText = (text || '').trim();
   const waUrl = hasCustomerPhone
-    ? `https://wa.me/${waDigits}?text=${encodeURIComponent(text)}`
-    : `https://wa.me/?text=${encodeURIComponent(text)}`;
+    ? cleanText
+      ? `https://wa.me/${waDigits}?text=${encodeURIComponent(cleanText)}`
+      : `https://wa.me/${waDigits}`
+    : cleanText
+      ? `https://wa.me/?text=${encodeURIComponent(cleanText)}`
+      : 'https://wa.me/';
   return { waUrl, hasCustomerPhone, waDigits };
 }
 
@@ -119,11 +124,12 @@ export async function shareImageWithTextOnWhatsApp(
     downloadOnFallback = true
   } = params;
 
-  const { waUrl, hasCustomerPhone } = buildWhatsAppChatUrl(phone, text);
+  const cleanText = (text || '').trim();
+  const { waUrl, hasCustomerPhone } = buildWhatsAppChatUrl(phone, cleanText);
   const mimeType = blob.type || (fileName.toLowerCase().endsWith('.jpg') || fileName.toLowerCase().endsWith('.jpeg') ? 'image/jpeg' : 'image/png');
   const imageFile = new File([blob], fileName, { type: mimeType });
 
-  // 1. Primary path: Native Web Share with File + Text (sends image + message together with 0 credits)
+  // 1. Primary path: Native Web Share with File (and optional text only when provided)
   if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
     const supportsFileShare =
       typeof navigator.canShare === 'function'
@@ -132,11 +138,12 @@ export async function shareImageWithTextOnWhatsApp(
 
     if (supportsFileShare) {
       try {
-        await navigator.share({
-          files: [imageFile],
-          title,
-          text
-        });
+        const shareData: ShareData = { files: [imageFile] };
+        if (cleanText) {
+          shareData.text = cleanText;
+          if (title) shareData.title = title;
+        }
+        await navigator.share(shareData);
         return {
           method: 'native_share_file_and_text',
           waUrl,

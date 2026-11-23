@@ -15,7 +15,8 @@ import {
   Clock,
   Ban,
   UserCheck,
-  Send
+  Send,
+  RefreshCw
 } from 'lucide-react';
 import { useStore } from '../../context/StoreContext';
 
@@ -31,12 +32,18 @@ export const AdminLoginGate: React.FC<AdminLoginGateProps> = ({ onSuccess, onCan
     setActiveTab,
     getDeviceApprovalState,
     requestDeviceApproval,
+    ensureAuthDirectoryLoaded,
     staffDevices,
     currentDeviceId
   } = useStore();
 
+  // Device state for Staff (synced live from Firestore staffDevices)
+  const deviceState = getDeviceApprovalState();
+
   // Two Portals: 'admin' (Owner) vs 'staff' (Admin-created Staff + Approved Device Gate)
-  const [activePortal, setActivePortal] = useState<'admin' | 'staff'>('admin');
+  const [activePortal, setActivePortal] = useState<'admin' | 'staff'>(() =>
+    deviceState.status === 'pending' || deviceState.status === 'blocked' ? 'staff' : 'admin'
+  );
 
   // Admin form state (no exposed passwords or autofill)
   const [adminIdentifier, setAdminIdentifier] = useState('');
@@ -48,12 +55,16 @@ export const AdminLoginGate: React.FC<AdminLoginGateProps> = ({ onSuccess, onCan
   const [staffPassword, setStaffPassword] = useState('');
   const [showStaffPassword, setShowStaffPassword] = useState(false);
 
-  // Device state for Staff (synced live from Firestore staffDevices)
-  const deviceState = getDeviceApprovalState();
   const [customDeviceName, setCustomDeviceName] = useState(() => {
     return deviceState.device?.deviceName || '';
   });
   const [isUpdatingRequest, setIsUpdatingRequest] = useState(false);
+  const [isCheckingApproval, setIsCheckingApproval] = useState(false);
+  const [pendingStaffCreds, setPendingStaffCreds] = useState<{
+    identifier: string;
+    password: string;
+    deviceName?: string;
+  } | null>(null);
 
   // Notifications & loading
   const [errorMsg, setErrorMsg] = useState('');
@@ -70,10 +81,32 @@ export const AdminLoginGate: React.FC<AdminLoginGateProps> = ({ onSuccess, onCan
     if (deviceState.device?.deviceName && !customDeviceName) {
       setCustomDeviceName(deviceState.device.deviceName);
     }
-  }, [staffDevices]);
+  }, [staffDevices, deviceState.device?.deviceName, customDeviceName]);
+
+  // Switch to Staff Portal automatically if this device is pending/blocked (e.g. redirected from AuthModal)
+  useEffect(() => {
+    if (deviceState.status === 'pending' || deviceState.status === 'blocked') {
+      setActivePortal('staff');
+    }
+  }, [deviceState.status]);
+
+  // Auto-sign in Staff as soon as Admin approves their pending device while waiting
+  useEffect(() => {
+    if (deviceState.status !== 'active' || !pendingStaffCreds) return;
+    const creds = pendingStaffCreds;
+    setPendingStaffCreds(null);
+    const res = login(creds);
+    if (res.success && res.user?.role === 'Staff') {
+      setErrorMsg('');
+      setSuccessMsg('Device approved! Signing you in...');
+      if (onSuccess) onSuccess();
+    } else if (res.error) {
+      setErrorMsg(res.error);
+    }
+  }, [deviceState.status, pendingStaffCreds, login, onSuccess]);
 
   // Handle Admin Portal Login
-  const handleAdminSubmit = (e: React.FormEvent) => {
+  const handleAdminSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg('');
     setSuccessMsg('');
@@ -88,12 +121,20 @@ export const AdminLoginGate: React.FC<AdminLoginGateProps> = ({ onSuccess, onCan
     }
 
     setIsLoading(true);
-    setTimeout(() => {
-      const res = login({
+    try {
+      await ensureAuthDirectoryLoaded();
+      let res = login({
         identifier: adminIdentifier.trim(),
         password: adminPassword.trim()
       });
-      setIsLoading(false);
+
+      if (!res.success && res.error?.includes('Account not found')) {
+        await ensureAuthDirectoryLoaded(true);
+        res = login({
+          identifier: adminIdentifier.trim(),
+          password: adminPassword.trim()
+        });
+      }
 
       if (!res.success) {
         setErrorMsg(res.error || 'Admin login failed. Please verify credentials.');
@@ -107,7 +148,9 @@ export const AdminLoginGate: React.FC<AdminLoginGateProps> = ({ onSuccess, onCan
       }
 
       if (onSuccess) onSuccess();
-    }, 250);
+    } finally {
+      setIsLoading(false);
+    }
   };
 
   // Handle Staff Portal Login (Checks account + device approval in Firestore)
@@ -130,31 +173,40 @@ export const AdminLoginGate: React.FC<AdminLoginGateProps> = ({ onSuccess, onCan
       return;
     }
 
-    setIsLoading(true);
-    const res = login({
+    const creds = {
       identifier: staffIdentifier.trim(),
-      password: staffPassword.trim()
-    });
-    setIsLoading(false);
+      password: staffPassword.trim(),
+      deviceName: customDeviceName.trim() || undefined
+    };
 
-    if (!res.success) {
-      if (res.deviceStatus === 'pending' && customDeviceName.trim()) {
-        // Save custom device label along with the pending request so Admin knows which device it is
-        await requestDeviceApproval({
-          deviceName: customDeviceName.trim(),
-          userPhone: staffIdentifier.trim()
-        });
+    setIsLoading(true);
+    try {
+      await ensureAuthDirectoryLoaded(true);
+      const res = login(creds);
+
+      if (!res.success) {
+        if (res.deviceStatus === 'pending') {
+          setPendingStaffCreds(creds);
+          setSuccessMsg(
+            'Approval request sent to Admin Panel. Stay on this screen — you will be signed in automatically as soon as Admin approves this device.'
+          );
+          setErrorMsg('');
+        } else {
+          setErrorMsg(res.error || 'Staff login failed.');
+        }
+        return;
       }
-      setErrorMsg(res.error || 'Staff login failed.');
-      return;
-    }
 
-    if (res.user?.role !== 'Staff') {
-      setErrorMsg('Please use the Admin Portal tab for Owner / Manager credentials.');
-      return;
-    }
+      if (res.user?.role !== 'Staff') {
+        setErrorMsg('Please use the Admin Portal tab for Owner / Manager credentials.');
+        return;
+      }
 
-    if (onSuccess) onSuccess();
+      setPendingStaffCreds(null);
+      if (onSuccess) onSuccess();
+    } finally {
+      setIsLoading(false);
+    }
   };
 
   // Update pending device name & resend request notification
@@ -177,6 +229,38 @@ export const AdminLoginGate: React.FC<AdminLoginGateProps> = ({ onSuccess, onCan
       setSuccessMsg('Device approval request sent to Admin Panel! Login will unlock as soon as Admin approves this device.');
     } else {
       setErrorMsg(res.error || 'Could not submit request.');
+    }
+  };
+
+  // Manually refresh device approval status from Firestore server
+  const handleCheckApprovalStatus = async () => {
+    setErrorMsg('');
+    setSuccessMsg('');
+    setIsCheckingApproval(true);
+    try {
+      await ensureAuthDirectoryLoaded(true);
+      const latest = getDeviceApprovalState();
+      if (latest.status === 'active') {
+        if (staffIdentifier.trim() && staffPassword.trim()) {
+          const res = login({
+            identifier: staffIdentifier.trim(),
+            password: staffPassword.trim(),
+            deviceName: customDeviceName.trim() || undefined
+          });
+          if (res.success && res.user?.role === 'Staff') {
+            setPendingStaffCreds(null);
+            if (onSuccess) onSuccess();
+            return;
+          }
+        }
+        setSuccessMsg('This device is now approved! Click Sign In below to enter Staff Portal.');
+      } else if (latest.status === 'blocked') {
+        setErrorMsg('This device was blocked by Admin.');
+      } else {
+        setSuccessMsg('Still waiting for Admin approval in Admin Panel -> Staff & Security -> Device Approvals.');
+      }
+    } finally {
+      setIsCheckingApproval(false);
     }
   };
 
@@ -417,6 +501,15 @@ export const AdminLoginGate: React.FC<AdminLoginGateProps> = ({ onSuccess, onCan
                   >
                     <Send size={13} />
                     <span>{isUpdatingRequest ? 'Sending...' : 'Update Name'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleCheckApprovalStatus}
+                    disabled={isCheckingApproval}
+                    className="px-3.5 min-h-[42px] rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-400 border border-emerald-500/30 font-black text-xs flex items-center justify-center gap-1.5 cursor-pointer shrink-0 disabled:opacity-60"
+                  >
+                    <RefreshCw size={13} className={isCheckingApproval ? 'animate-spin' : ''} />
+                    <span>{isCheckingApproval ? 'Checking...' : 'Check Approval'}</span>
                   </button>
                 </form>
               </div>

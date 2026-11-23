@@ -211,7 +211,8 @@ interface StoreContextType {
   // Authentication & Users
   isAuthenticated: boolean;
   registeredUsers: AppUser[];
-  login: (credentials: { identifier: string; password?: string }) => {
+  ensureAuthDirectoryLoaded: (forceServer?: boolean) => Promise<void>;
+  login: (credentials: { identifier: string; password?: string; deviceName?: string }) => {
     success: boolean;
     user?: AppUser;
     error?: string;
@@ -292,6 +293,33 @@ const LEGACY_STORAGE_KEY = 'freshqoot_master_state_v2';
 const CATALOG_CACHE_TTL_MS = 4 * 60 * 60 * 1000; // 4 hours in milliseconds
 const CATALOG_RATE_CACHE_KEY = 'dogar_catalog_rates_cache_v1';
 const CATALOG_RATE_META_KEY = 'dogar_catalog_rates_meta_v1';
+const STAFF_03218823388_RESET_LOCAL_KEY = 'dogar_staff_reset_03218823388_v1';
+const STAFF_03218823388_MIGRATION_FIELD = 'staffReset_03218823388_2026_11_22';
+const STAFF_03218823388_USER_ID = 'usr-staff-03218823388';
+
+function normalizePkPhoneKey(phone?: string): string {
+  const digits = (phone || '').replace(/\D/g, '');
+  if (!digits) return '';
+  if (digits.startsWith('92') && digits.length >= 12) return digits.slice(2);
+  if (digits.startsWith('0') && digits.length >= 11) return digits.slice(1);
+  return digits.length >= 10 ? digits.slice(-10) : digits;
+}
+
+function buildStaff03218823388Account(): AppUser {
+  return {
+    id: STAFF_03218823388_USER_ID,
+    name: 'Staff (03218823388)',
+    role: 'Staff',
+    phone: '03218823388',
+    email: '03218823388@staff.dogarsabzi.com',
+    password: '8888',
+    isActive: true,
+    assignedWork: 'Orders & Counter Billing',
+    allowedModules: ['orders_billing'],
+    createdBy: 'Aleem Ch (Owner)',
+    createdAt: new Date().toISOString()
+  };
+}
 
 interface CatalogRateCacheEntry {
   products: Product[];
@@ -637,6 +665,14 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   ];
 
   const [registeredUsers, setRegisteredUsers] = useState<AppUser[]>(() => {
+    const needsStaffReset = (() => {
+      try {
+        return localStorage.getItem(STAFF_03218823388_RESET_LOCAL_KEY) !== 'true';
+      } catch {
+        return false;
+      }
+    })();
+
     try {
       const saved = localStorage.getItem('dogar_registered_users');
       if (saved) {
@@ -654,6 +690,11 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
                 email: 'alamsher@dogarsabzi.com',
                 isActive: true
               });
+            } else if (
+              needsStaffReset &&
+              (normalizePkPhoneKey(u.phone) === '3218823388' || (u.email || '').toLowerCase().includes('03218823388'))
+            ) {
+              // Purge stale pre-reset user entries for 03218823388; clean Staff account added below
             } else {
               map.set(u.id || u.phone, {
                 ...u,
@@ -664,11 +705,14 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
               });
             }
           });
+          if (needsStaffReset && !map.has(STAFF_03218823388_USER_ID)) {
+            map.set(STAFF_03218823388_USER_ID, buildStaff03218823388Account());
+          }
           return Array.from(map.values());
         }
       }
     } catch {}
-    return DEFAULT_SYSTEM_USERS;
+    return [...DEFAULT_SYSTEM_USERS, buildStaff03218823388Account()];
   });
 
   const registeredUsersRef = useRef(registeredUsers);
@@ -734,6 +778,15 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           localStorage.setItem('dogar_auth_user', JSON.stringify(updatedOwner));
           return updatedOwner;
         }
+        if (
+          user &&
+          localStorage.getItem(STAFF_03218823388_RESET_LOCAL_KEY) !== 'true' &&
+          normalizePkPhoneKey(user.phone) === '3218823388' &&
+          user.id !== STAFF_03218823388_USER_ID
+        ) {
+          localStorage.removeItem('dogar_auth_user');
+          return null;
+        }
         return user;
       }
     } catch {}
@@ -765,7 +818,24 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [staffDevices, setStaffDevices] = useState<AuthorizedStaffDevice[]>(() => {
     try {
       const saved = localStorage.getItem('dogar_staff_devices');
-      if (saved) return JSON.parse(saved);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) {
+          if (localStorage.getItem(STAFF_03218823388_RESET_LOCAL_KEY) !== 'true') {
+            const cleaned = parsed.filter((d: AuthorizedStaffDevice) => {
+              const phoneMatch = normalizePkPhoneKey(d.requestedByPhone) === '3218823388';
+              const orphanBlockedOrPending =
+                (d.status === 'blocked' || d.status === 'revoked' || d.status === 'pending') &&
+                !d.requestedByPhone &&
+                !d.requestedByUserId;
+              return !phoneMatch && !orphanBlockedOrPending;
+            });
+            localStorage.setItem('dogar_staff_devices', JSON.stringify(cleaned));
+            return cleaned;
+          }
+          return parsed;
+        }
+      }
     } catch {}
     return [];
   });
@@ -1596,9 +1666,99 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           return;
         }
 
-        // Cache-First Gate: if catalog & rate lists were synced within the last 4 hours, skip Firestore reads completely
+        const hasLocalStaff03218823388Reset = (() => {
+          try {
+            return localStorage.getItem(STAFF_03218823388_RESET_LOCAL_KEY) === 'true';
+          } catch {
+            return false;
+          }
+        })();
+
+        // One-time migration: wipe stale 03218823388 records (old Customer/User/Device blocks) and re-register as Staff (PIN 8888)
+        const executeStaff03218823388Reset = async (alreadyDoneRemote: boolean) => {
+          const freshStaff = buildStaff03218823388Account();
+          if (!alreadyDoneRemote) {
+            try {
+              const usersSnap = await getDocsFromServer(collection(db, 'users')).catch(() => getDocs(collection(db, 'users')));
+              trackFirestoreRead('users', Math.max(1, usersSnap.size));
+              const deletedIds = new Set<string>();
+              const nextUserMap = new Map<string, AppUser>();
+
+              for (const userDoc of usersSnap.docs) {
+                const u = userDoc.data() as AppUser;
+                const docId = userDoc.id || u.id;
+                const isTargetPhone =
+                  normalizePkPhoneKey(u.phone) === '3218823388' ||
+                  (u.email || '').toLowerCase().includes('03218823388');
+                const isProtectedOwner = docId === 'usr-admin-1' || u.role === 'Admin';
+                if (isTargetPhone && !isProtectedOwner) {
+                  deletedIds.add(docId);
+                  if (u.id) deletedIds.add(u.id);
+                  await deleteDoc(doc(db, 'users', docId)).catch(() => {});
+                  trackFirestoreDelete('users', 1);
+                } else {
+                  nextUserMap.set(docId, u);
+                }
+              }
+
+              await setDoc(doc(db, 'users', freshStaff.id), cleanForFirestore(freshStaff));
+              trackFirestoreWrite('users', 1);
+              nextUserMap.set(freshStaff.id, freshStaff);
+
+              // Clear any stale/blocked/pending device approvals linked to old 03218823388 attempts
+              const devSnap = await getDocsFromServer(collection(db, 'authorized_devices')).catch(() => getDocs(collection(db, 'authorized_devices')));
+              trackFirestoreRead('authorized_devices', Math.max(1, devSnap.size));
+              const remainingDevices: AuthorizedStaffDevice[] = [];
+              for (const devDoc of devSnap.docs) {
+                const d = devDoc.data() as AuthorizedStaffDevice;
+                const devId = devDoc.id || d.id;
+                const matchesPhone = normalizePkPhoneKey(d.requestedByPhone) === '3218823388';
+                const matchesOldUser = Boolean(d.requestedByUserId && deletedIds.has(d.requestedByUserId));
+                const isOrphanStuck =
+                  (d.status === 'blocked' || d.status === 'revoked' || d.status === 'pending') &&
+                  !d.requestedByPhone &&
+                  !d.requestedByUserId;
+                if (matchesPhone || matchesOldUser || isOrphanStuck) {
+                  await deleteDoc(doc(db, 'authorized_devices', devId)).catch(() => {});
+                  trackFirestoreDelete('authorized_devices', 1);
+                } else {
+                  remainingDevices.push(d);
+                }
+              }
+
+              const finalUsers = Array.from(nextUserMap.values());
+              registeredUsersRef.current = finalUsers;
+              setRegisteredUsers(finalUsers);
+              staffDevicesRef.current = remainingDevices;
+              setStaffDevices(remainingDevices);
+              try {
+                localStorage.setItem('dogar_registered_users', JSON.stringify(finalUsers));
+                localStorage.setItem('dogar_staff_devices', JSON.stringify(remainingDevices));
+              } catch {}
+
+              await setDoc(
+                doc(db, 'settings', 'data_migrations'),
+                {
+                  [STAFF_03218823388_MIGRATION_FIELD]: true,
+                  staffReset03218823388At: new Date().toISOString()
+                },
+                { merge: true }
+              ).catch(() => {});
+              trackFirestoreWrite('settings', 1);
+            } catch (err) {
+              console.warn('[Migration] 03218823388 reset warning:', err);
+            }
+          }
+
+          usersLoadedRef.current = false;
+          try {
+            localStorage.setItem(STAFF_03218823388_RESET_LOCAL_KEY, 'true');
+          } catch {}
+        };
+
+        // Cache-First Gate: if catalog & rate lists were synced within the last 4 hours (and migrations done), skip Firestore reads completely
         const freshCacheCheck = readCatalogRateCache();
-        if (isCatalogRateCacheFresh(freshCacheCheck) && freshCacheCheck && hasLocalSalesReset) {
+        if (isCatalogRateCacheFresh(freshCacheCheck) && freshCacheCheck && hasLocalSalesReset && hasLocalStaff03218823388Reset) {
           setCatalogLastFetchedAt(freshCacheCheck.lastFetchedAt);
           trackFirestoreCacheHit();
           hasFirestoreConnectedRef.current = true;
@@ -1616,7 +1776,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
         // Only check data_migrations if local completion flags aren't already cached
         let migData: Record<string, unknown> | null = null;
-        let migCheckDone = hasLocalSalesReset && hasLocalProductsSeeded;
+        let migCheckDone = hasLocalSalesReset && hasLocalProductsSeeded && hasLocalStaff03218823388Reset;
         if (!migCheckDone) {
           try {
             const migDoc = await getDoc(doc(db, 'settings', 'data_migrations'));
@@ -1655,6 +1815,11 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
                 localStorage.setItem('dogar_products_seeded_v1', 'true');
               } catch {}
             }
+
+            if (!hasLocalStaff03218823388Reset) {
+              await executeStaff03218823388Reset(Boolean(migData[STAFF_03218823388_MIGRATION_FIELD] === true));
+              if (isCancelled) return;
+            }
           } catch (migErr) {
             if (isCancelled) return;
             if (isFirestoreQuotaError(migErr)) {
@@ -1666,7 +1831,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
         if (isCancelled || isQuotaPausedRef.current) return;
 
-        // Re-check 4-hour freshness in case only salesReset migration flag needed one check
+        // Re-check 4-hour freshness in case only migration flags needed one check
         const cacheAfterMig = readCatalogRateCache();
         if (isCatalogRateCacheFresh(cacheAfterMig) && cacheAfterMig) {
           setCatalogLastFetchedAt(cacheAfterMig.lastFetchedAt);
@@ -1715,6 +1880,8 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     !isQuotaPaused &&
     Boolean(
       isAuthModalOpen ||
+        activeTab === 'admin' ||
+        activeTab === 'products' ||
         authUserRole === 'Admin' ||
         authUserRole === 'Manager' ||
         authUserRole === 'Staff'
@@ -1724,6 +1891,92 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     : authUserRole === 'Admin' || authUserRole === 'Manager'
       ? 'all'
       : 'single';
+
+  const applyUsersSnapshotToState = (snapshot: {
+    empty: boolean;
+    size: number;
+    metadata: { fromCache: boolean };
+    forEach: (cb: (d: { id: string; data: () => any }) => void) => void;
+  }) => {
+    if (snapshot.metadata.fromCache) {
+      trackFirestoreCacheHit();
+    } else {
+      usersLoadedRef.current = true;
+      trackFirestoreRead('users', Math.max(1, snapshot.size));
+    }
+    if (!snapshot.empty) {
+      const list: AppUser[] = [];
+      snapshot.forEach(d => {
+        const u = d.data() as AppUser;
+        if (u.id === 'usr-admin-1' || u.role === 'Admin') {
+          const normalizedAdmin: AppUser = {
+            ...u,
+            id: d.id || u.id || 'usr-admin-1',
+            name: 'Aleem Ch (Owner)',
+            phone: '03228012246',
+            isActive: true
+          };
+          if ((u.name !== 'Aleem Ch (Owner)' || u.phone !== '03228012246') && !snapshot.metadata.fromCache) {
+            setDoc(doc(db, 'users', normalizedAdmin.id), cleanForFirestore(normalizedAdmin))
+              .then(() => trackFirestoreWrite('users', 1))
+              .catch(() => {});
+          }
+          list.push(normalizedAdmin);
+        } else {
+          list.push({
+            ...u,
+            id: u.id || d.id
+          });
+        }
+      });
+      if (!list.some(u => u.id === 'usr-admin-1' || u.role === 'Admin')) {
+        list.unshift(DEFAULT_SYSTEM_USERS[0]);
+      }
+      registeredUsersRef.current = list;
+      setRegisteredUsers(list);
+      try {
+        localStorage.setItem('dogar_registered_users', JSON.stringify(list));
+      } catch {}
+    } else if (!snapshot.metadata.fromCache) {
+      const batch = writeBatch(db);
+      const seedSource = registeredUsersRef.current.length > 0 ? registeredUsersRef.current : DEFAULT_SYSTEM_USERS;
+      seedSource.forEach(u => batch.set(doc(db, 'users', u.id), cleanForFirestore(u)));
+      batch
+        .commit()
+        .then(() => trackFirestoreWrite('users', seedSource.length))
+        .catch(e => console.warn('Firestore seed users error:', e));
+    }
+  };
+
+  const ensureAuthDirectoryLoaded = async (forceServer = false): Promise<void> => {
+    if (isQuotaPausedRef.current) return;
+    if (!usersLoadedRef.current || forceServer) {
+      try {
+        const snapshot = forceServer
+          ? await getDocsFromServer(collection(db, 'users')).catch(() => getDocs(collection(db, 'users')))
+          : await getDocs(collection(db, 'users'));
+        applyUsersSnapshotToState(snapshot);
+      } catch (err) {
+        reportFirestoreError(err, OperationType.LIST, 'users');
+      }
+    }
+
+    if (forceServer || authDeviceSyncMode === 'single') {
+      try {
+        const devSnap = await getDocFromServer(doc(db, 'authorized_devices', currentDeviceId)).catch(() =>
+          getDoc(doc(db, 'authorized_devices', currentDeviceId))
+        );
+        trackDocSnapshotUsage('authorized_devices', devSnap);
+        const prev = staffDevicesRef.current.filter(dev => dev.id !== currentDeviceId);
+        const nextList = devSnap.exists() ? [devSnap.data() as AuthorizedStaffDevice, ...prev] : prev;
+        setStaffDevices(nextList);
+        staffDevicesRef.current = nextList;
+        try {
+          localStorage.setItem('dogar_staff_devices', JSON.stringify(nextList));
+        } catch {}
+      } catch {}
+    }
+  };
 
   // Tier 2A: Auth Directory & Device Security
   // Uses one-time getDocs/getDoc for non-critical directory & security config;
@@ -1738,51 +1991,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       getDocs(collection(db, 'users'))
         .then((snapshot) => {
           if (isCancelled) return;
-          if (snapshot.metadata.fromCache) {
-            trackFirestoreCacheHit();
-          } else {
-            usersLoadedRef.current = true;
-            trackFirestoreRead('users', Math.max(1, snapshot.size));
-          }
-          if (!snapshot.empty) {
-            const list: AppUser[] = [];
-            snapshot.forEach(d => {
-              const u = d.data() as AppUser;
-              if (u.id === 'usr-admin-1' || u.role === 'Admin') {
-                const normalizedAdmin: AppUser = {
-                  ...u,
-                  id: u.id || 'usr-admin-1',
-                  name: 'Aleem Ch (Owner)',
-                  phone: '03228012246',
-                  isActive: true
-                };
-                if ((u.name !== 'Aleem Ch (Owner)' || u.phone !== '03228012246') && !snapshot.metadata.fromCache) {
-                  setDoc(doc(db, 'users', normalizedAdmin.id), cleanForFirestore(normalizedAdmin))
-                    .then(() => trackFirestoreWrite('users', 1))
-                    .catch(() => {});
-                }
-                list.push(normalizedAdmin);
-              } else {
-                list.push(u);
-              }
-            });
-            if (!list.some(u => u.id === 'usr-admin-1' || u.role === 'Admin')) {
-              list.unshift(DEFAULT_SYSTEM_USERS[0]);
-            }
-            registeredUsersRef.current = list;
-            setRegisteredUsers(list);
-            try {
-              localStorage.setItem('dogar_registered_users', JSON.stringify(list));
-            } catch {}
-          } else if (!snapshot.metadata.fromCache) {
-            const batch = writeBatch(db);
-            const seedSource = registeredUsersRef.current.length > 0 ? registeredUsersRef.current : DEFAULT_SYSTEM_USERS;
-            seedSource.forEach(u => batch.set(doc(db, 'users', u.id), cleanForFirestore(u)));
-            batch
-              .commit()
-              .then(() => trackFirestoreWrite('users', seedSource.length))
-              .catch(e => console.warn('Firestore seed users error:', e));
-          }
+          applyUsersSnapshotToState(snapshot);
         })
         .catch((err) => reportFirestoreError(err, OperationType.LIST, 'users'));
     }
@@ -1904,7 +2113,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       tier2AuthUnsubsRef.current = [];
       unsubs.forEach(u => u());
     };
-  }, [shouldSyncAuthDirectory, authDeviceSyncMode, authUserRole, currentUser?.id, currentDeviceId, syncGeneration]);
+  }, [shouldSyncAuthDirectory, authDeviceSyncMode, authUserRole, currentUser?.id, currentDeviceId, activeTab, syncGeneration]);
 
   // Tier 2B: Back-Office Data Sync
   // Critical real-time listener: `orders` ONLY.
@@ -3743,15 +3952,17 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       requestedByPhone: params.userPhone || existing?.requestedByPhone || ''
     };
 
+    // Immediately reflect pending approval locally so UI flips to Waiting state cleanly
+    const optimisticDevices = [pendingDevice, ...list.filter(d => d.id !== currentDevId)];
+    setStaffDevices(optimisticDevices);
+    staffDevicesRef.current = optimisticDevices;
+    try {
+      localStorage.setItem('dogar_staff_devices', JSON.stringify(optimisticDevices));
+    } catch {}
+
     try {
       trackFirestoreWrite('authorized_devices', 1);
       await setDoc(doc(db, 'authorized_devices', currentDevId), cleanForFirestore(pendingDevice));
-      const nextDevices = [pendingDevice, ...list.filter(d => d.id !== currentDevId)];
-      setStaffDevices(nextDevices);
-      staffDevicesRef.current = nextDevices;
-      try {
-        localStorage.setItem('dogar_staff_devices', JSON.stringify(nextDevices));
-      } catch {}
       return { success: true, status: 'pending' };
     } catch (err) {
       console.error('Error requesting device approval:', err);
@@ -3763,7 +3974,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }
   };
 
-  const login = (credentials: { identifier: string; password?: string }): {
+  const login = (credentials: { identifier: string; password?: string; deviceName?: string }): {
     success: boolean;
     user?: AppUser;
     error?: string;
@@ -3771,17 +3982,20 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   } => {
     const rawId = credentials.identifier.trim();
     const cleanId = rawId.toLowerCase();
-    const cleanDigits = rawId.replace(/[\s\-\+]/g, '');
+    const cleanDigits = rawId.replace(/\D/g, '');
+    const cleanPkPhone = normalizePkPhoneKey(rawId);
     const cleanPass = credentials.password?.trim() || '';
 
     const userList = registeredUsersRef.current.length > 0 ? registeredUsersRef.current : registeredUsers;
 
-    const found = userList.find(u => {
-      const uDigits = u.phone.replace(/[\s\-\+]/g, '');
+    const matchingUsers = userList.filter(u => {
+      const uDigits = (u.phone || '').replace(/\D/g, '');
+      const uPkPhone = normalizePkPhoneKey(u.phone);
       const uEmail = (u.email || '').toLowerCase();
-      const uName = u.name.toLowerCase();
+      const uName = (u.name || '').toLowerCase();
       return (
-        (cleanDigits.length >= 7 && (uDigits === cleanDigits || uDigits.endsWith(cleanDigits) || cleanDigits.endsWith(uDigits))) ||
+        (cleanPkPhone.length >= 7 && uPkPhone === cleanPkPhone) ||
+        (cleanDigits.length >= 7 && uDigits.length >= 7 && (uDigits === cleanDigits || uDigits.endsWith(cleanDigits) || cleanDigits.endsWith(uDigits))) ||
         (cleanId && uEmail === cleanId) ||
         (cleanId && uName === cleanId) ||
         (cleanId === 'aleem ch' && u.role === 'Admin') ||
@@ -3790,6 +4004,14 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         (cleanId === 'owner' && u.role === 'Admin')
       );
     });
+
+    const roleRank = (role: UserRole) =>
+      role === 'Admin' ? 0 : role === 'Manager' ? 1 : role === 'Staff' ? 2 : 3;
+    const found = matchingUsers.sort((a, b) => {
+      const activeDiff = (a.isActive === false ? 1 : 0) - (b.isActive === false ? 1 : 0);
+      if (activeDiff !== 0) return activeDiff;
+      return roleRank(a.role) - roleRank(b.role);
+    })[0];
 
     if (!found) {
       return { success: false, error: 'Account not found. Check your mobile number or ask Admin to create your staff account.' };
@@ -3819,9 +4041,9 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         };
       }
       if (devState.status !== 'active' || !devState.device) {
-        // Auto-submit/refresh approval request in Firestore so Admin sees it in Admin Panel
+        // Submit/refresh approval request in Firestore so Admin sees it in Admin Panel
         requestDeviceApproval({
-          deviceName: devState.device?.deviceName,
+          deviceName: credentials.deviceName?.trim() || devState.device?.deviceName,
           userId: found.id,
           userName: found.name,
           userPhone: found.phone
@@ -3829,6 +4051,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
         return {
           success: false,
+          user: found,
           deviceStatus: 'pending',
           error: 'Device Not Approved: Access blocked. An approval request has been sent to the Admin Panel.'
         };
@@ -4032,9 +4255,25 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }
 
     const cleanPhone = phone.replace(/[\s-]/g, '');
+    const pkPhone = normalizePkPhoneKey(phone);
     const list = registeredUsersRef.current.length > 0 ? registeredUsersRef.current : registeredUsers;
-    if (list.some(u => u.phone.replace(/[\s-]/g, '') === cleanPhone)) {
-      return { success: false, error: 'An account with this mobile number already exists.' };
+    const conflictingPrivileged = list.find(
+      u => u.role !== 'Customer' && normalizePkPhoneKey(u.phone) === pkPhone
+    );
+    if (conflictingPrivileged) {
+      return { success: false, error: 'A Staff/Admin account with this mobile number already exists.' };
+    }
+
+    // Cleanly remove any old Customer-only registrations matching this number before creating Staff
+    const customerConflicts = list.filter(
+      u => u.role === 'Customer' && normalizePkPhoneKey(u.phone) === pkPhone
+    );
+    const conflictIds = new Set(customerConflicts.map(u => u.id));
+    for (const oldCust of customerConflicts) {
+      try {
+        trackFirestoreDelete('users', 1);
+        await deleteDoc(doc(db, 'users', oldCust.id));
+      } catch {}
     }
 
     const newStaff: AppUser = {
@@ -4054,7 +4293,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     try {
       trackFirestoreWrite('users', 1);
       await setDoc(doc(db, 'users', newStaff.id), cleanForFirestore(newStaff));
-      const nextUsers = [...list, newStaff];
+      const nextUsers = [...list.filter(u => !conflictIds.has(u.id)), newStaff];
       setRegisteredUsers(nextUsers);
       registeredUsersRef.current = nextUsers;
       try {
@@ -4625,6 +4864,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       importDatabase,
       isAuthenticated: Boolean(currentUser),
       registeredUsers,
+      ensureAuthDirectoryLoaded,
       login,
       register,
       logout,

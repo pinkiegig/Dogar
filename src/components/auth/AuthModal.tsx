@@ -24,7 +24,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   onClose,
   initialMode = 'login'
 }) => {
-  const { login, register, darkMode, currentUser, logout, showToast, setActiveTab } = useStore();
+  const { login, register, darkMode, currentUser, logout, showToast, setActiveTab, ensureAuthDirectoryLoaded } = useStore();
   const [mode, setMode] = useState<'login' | 'register'>(initialMode);
 
   // Login form state
@@ -44,7 +44,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   if (!isOpen) return null;
 
   // Handle Login
-  const handleLoginSubmit = (e: React.FormEvent) => {
+  const handleLoginSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!loginIdentifier.trim()) {
       showToast('Please enter your mobile number or email', 'error');
@@ -52,12 +52,21 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     }
 
     setIsLoading(true);
-    setTimeout(() => {
-      const res = login({
+    try {
+      await ensureAuthDirectoryLoaded();
+      let res = login({
         identifier: loginIdentifier.trim(),
         password: loginPassword
       });
-      setIsLoading(false);
+
+      if (!res.success && !res.deviceStatus && res.error?.includes('Account not found')) {
+        await ensureAuthDirectoryLoaded(true);
+        res = login({
+          identifier: loginIdentifier.trim(),
+          password: loginPassword
+        });
+      }
+
       if (res.success) {
         onClose();
       } else {
@@ -67,7 +76,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           setActiveTab('admin');
         }
       }
-    }, 300);
+    } finally {
+      setIsLoading(false);
+    }
   };
 
   // Handle Register (Strictly Customer role only)

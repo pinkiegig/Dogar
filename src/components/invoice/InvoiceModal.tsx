@@ -7,7 +7,8 @@ import {
   LogIn,
   MessageCircle,
   ExternalLink,
-  Download
+  Download,
+  Trash2
 } from 'lucide-react';
 import { Order } from '../../types';
 import { useStore } from '../../context/StoreContext';
@@ -28,9 +29,10 @@ const MCB_LOGO_SRC = '/assets/aistudio/image_f0d246a1.png';
 const JAZZCASH_LOGO_SRC = '/assets/aistudio/image_bd5446b9.png';
 
 export const InvoiceModal: React.FC<InvoiceModalProps> = ({ order, onClose }) => {
-  const { settings, showToast, currentUser, setIsAuthModalOpen } = useStore();
+  const { settings, showToast, currentUser, setIsAuthModalOpen, deleteOrder } = useStore();
   const [isCapturing, setIsCapturing] = useState(false);
   const [isSendingWhatsapp, setIsSendingWhatsapp] = useState(false);
+  const [confirmDeleteBill, setConfirmDeleteBill] = useState(false);
   const [preparedBill, setPreparedBill] = useState<{
     blob: Blob;
     dataUrl: string;
@@ -46,7 +48,10 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({ order, onClose }) =>
 
   useEffect(() => {
     setPreparedBill(null);
+    setConfirmDeleteBill(false);
   }, [order?.id]);
+
+  const isOwnerAdmin = currentUser?.role === 'Admin' || currentUser?.role === 'Manager';
 
   if (!order) return null;
 
@@ -246,15 +251,57 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({ order, onClose }) =>
             </button>
           </div>
 
-          <button
-            onClick={onClose}
-            className="w-10 h-10 rounded-xl border border-[#E2E8E5] flex items-center justify-center text-slate-500 hover:text-slate-700 cursor-pointer shrink-0"
-            title="Close bill"
-            aria-label="Close bill"
-          >
-            <X size={18} />
-          </button>
+          <div className="flex items-center gap-1.5 shrink-0">
+            {isOwnerAdmin && (
+              <button
+                type="button"
+                onClick={() => setConfirmDeleteBill(v => !v)}
+                className="w-10 h-10 rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-100 flex items-center justify-center text-rose-600 cursor-pointer shrink-0 transition-colors"
+                title="Delete Bill & Update Khata (Admin Only)"
+                aria-label="Delete bill"
+              >
+                <Trash2 size={16} />
+              </button>
+            )}
+
+            <button
+              onClick={onClose}
+              className="w-10 h-10 rounded-xl border border-[#E2E8E5] flex items-center justify-center text-slate-500 hover:text-slate-700 cursor-pointer shrink-0"
+              title="Close bill"
+              aria-label="Close bill"
+            >
+              <X size={18} />
+            </button>
+          </div>
         </div>
+
+        {/* Admin-Only Delete Bill Confirmation Strip */}
+        {isOwnerAdmin && confirmDeleteBill && (
+          <div className="no-print rounded-xl bg-rose-50 border border-rose-200 px-3 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="min-w-0 text-rose-950 font-semibold">
+              Delete Bill <strong>#{order.id}</strong>? Khata balance &amp; item stock will auto-update.
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => setConfirmDeleteBill(false)}
+                className="px-3 min-h-[34px] rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 font-bold cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const ok = deleteOrder(order.id);
+                  if (ok) onClose();
+                }}
+                className="px-3 min-h-[34px] rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-black cursor-pointer"
+              >
+                Confirm Delete
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* Ready-to-Push / Direct WhatsApp Bar (ensures downloaded bills & blocked popups always push cleanly) */}
         {preparedBill && (

@@ -54,7 +54,7 @@ import {
   ReferenceLine
 } from 'recharts';
 import { useStore } from '../../context/StoreContext';
-import { OrderStatus, StaffWorkModule } from '../../types';
+import { Order, OrderStatus, StaffWorkModule } from '../../types';
 import { ExpenseModuleView } from './ExpenseModuleView';
 import { DailyRateListModal } from '../products/DailyRateListModal';
 import { RegularCustomersView } from '../customers/RegularCustomersView';
@@ -133,6 +133,7 @@ export const DogarAdminPanel: React.FC = () => {
     setSelectedOrderForInvoice,
     updatePaymentStatus,
     updateOrderStatus,
+    deleteOrder,
     darkMode,
     setActiveTab,
     logout,
@@ -161,6 +162,7 @@ export const DogarAdminPanel: React.FC = () => {
   const [isStaffModalOpen, setIsStaffModalOpen] = useState(false);
   const [isResetSalesModalOpen, setIsResetSalesModalOpen] = useState(false);
   const [isResettingSales, setIsResettingSales] = useState(false);
+  const [deleteBillTarget, setDeleteBillTarget] = useState<Order | null>(null);
   const [isRateListModalOpen, setIsRateListModalOpen] = useState(false);
   const [isQuotaModalOpen, setIsQuotaModalOpen] = useState(false);
   const [quotaUsage, setQuotaUsage] = useState<FirestoreDailyUsage>(() => getFirestoreDailyUsage());
@@ -2231,13 +2233,26 @@ export const DogarAdminPanel: React.FC = () => {
                         </span>
                       )}
 
-                      <button
-                        onClick={() => setSelectedOrderForInvoice(order)}
-                        className="inline-flex items-center justify-center gap-1.5 px-4 min-h-[40px] rounded-xl bg-[#16834A] hover:bg-[#136e3e] text-white font-bold text-xs shadow-xs cursor-pointer transition-all shrink-0"
-                      >
-                        <Eye size={14} />
-                        <span>View Bill</span>
-                      </button>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          onClick={() => setSelectedOrderForInvoice(order)}
+                          className="inline-flex items-center justify-center gap-1.5 px-3.5 min-h-[40px] rounded-xl bg-[#16834A] hover:bg-[#136e3e] text-white font-bold text-xs shadow-xs cursor-pointer transition-all shrink-0"
+                        >
+                          <Eye size={14} />
+                          <span>View Bill</span>
+                        </button>
+                        {isOwner && !isStaff && (
+                          <button
+                            type="button"
+                            onClick={() => setDeleteBillTarget(order)}
+                            className="inline-flex items-center justify-center w-10 min-h-[40px] rounded-xl border border-rose-500/30 bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 cursor-pointer transition-all shrink-0"
+                            title="Delete Bill & Update Khata (Admin Only)"
+                            aria-label={`Delete bill ${order.id}`}
+                          >
+                            <Trash2 size={15} />
+                          </button>
+                        )}
+                      </div>
                     </div>
                   </div>
                 );
@@ -2315,13 +2330,26 @@ export const DogarAdminPanel: React.FC = () => {
                           </button>
                         </td>
                         <td className="py-3 pl-2 text-right whitespace-nowrap">
-                          <button
-                            onClick={() => setSelectedOrderForInvoice(order)}
-                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#16834A] hover:bg-[#136e3e] text-white font-bold text-[11px] shadow-xs cursor-pointer transition-all"
-                          >
-                            <Eye size={12} />
-                            <span>View Bill</span>
-                          </button>
+                          <div className="inline-flex items-center justify-end gap-1.5">
+                            <button
+                              onClick={() => setSelectedOrderForInvoice(order)}
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#16834A] hover:bg-[#136e3e] text-white font-bold text-[11px] shadow-xs cursor-pointer transition-all"
+                            >
+                              <Eye size={12} />
+                              <span>View Bill</span>
+                            </button>
+                            {isOwner && !isStaff && (
+                              <button
+                                type="button"
+                                onClick={() => setDeleteBillTarget(order)}
+                                className="inline-flex items-center justify-center w-8 h-8 rounded-xl border border-rose-500/30 bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 cursor-pointer transition-all"
+                                title="Delete Bill & Update Khata (Admin Only)"
+                                aria-label={`Delete bill ${order.id}`}
+                              >
+                                <Trash2 size={13} />
+                              </button>
+                            )}
+                          </div>
                         </td>
                       </tr>
                     );
@@ -3046,6 +3074,76 @@ export const DogarAdminPanel: React.FC = () => {
                 className="flex-1 min-h-[44px] rounded-xl bg-red-600 hover:bg-red-500 text-white text-xs font-black cursor-pointer disabled:opacity-60"
               >
                 {isResettingSales ? 'Clearing...' : 'Yes, Clear All Sales'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ========================================================================
+          ADMIN MODAL 4: CONFIRM DELETE SINGLE BILL & AUTO-UPDATE KHATA
+      ======================================================================== */}
+      {isOwner && !isStaff && deleteBillTarget && (
+        <div
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/75 backdrop-blur-xs"
+          onClick={() => setDeleteBillTarget(null)}
+        >
+          <div
+            className="w-full max-w-md min-w-0 overflow-x-hidden rounded-t-3xl sm:rounded-3xl border border-rose-500/30 bg-[#121E16] text-white p-5 sm:p-6 shadow-2xl space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="w-12 h-1.5 rounded-full bg-slate-600/40 mx-auto sm:hidden" />
+            <div className="flex items-center gap-3">
+              <div className="w-11 h-11 rounded-2xl bg-rose-500/15 text-rose-400 flex items-center justify-center shrink-0">
+                <Trash2 size={22} />
+              </div>
+              <div className="min-w-0">
+                <h3 className="text-base font-black text-white truncate">
+                  Delete Bill #{deleteBillTarget.id}?
+                </h3>
+                <p className="text-xs text-slate-400 truncate">
+                  {deleteBillTarget.customerName || 'Customer'} · {deleteBillTarget.customerPhone || 'No phone'}
+                </p>
+              </div>
+            </div>
+
+            <div className="rounded-2xl bg-[#0D1610] border border-[#1E2F24] p-3.5 space-y-1.5 text-xs">
+              <div className="flex justify-between">
+                <span className="text-slate-400">Bill Total:</span>
+                <span className="font-black text-white tabular-nums">
+                  Rs. {Number(deleteBillTarget.grandTotal || 0).toLocaleString()}
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-400">Payment Status:</span>
+                <span className={`font-bold ${deleteBillTarget.paymentStatus === 'Paid' ? 'text-emerald-400' : 'text-amber-400'}`}>
+                  {deleteBillTarget.paymentStatus}
+                </span>
+              </div>
+            </div>
+
+            <p className="text-xs text-slate-300 leading-relaxed">
+              Deleting this bill will permanently remove it from orders, <strong className="text-emerald-400">automatically adjust {deleteBillTarget.customerName || 'the customer'}&apos;s Khata / Udhaar balance</strong>, and restore product stock.
+            </p>
+
+            <div className="flex items-center gap-2 pt-2 pb-safe">
+              <button
+                type="button"
+                onClick={() => setDeleteBillTarget(null)}
+                className="flex-1 min-h-[44px] rounded-xl border border-white/15 text-slate-300 hover:bg-white/5 text-xs font-bold cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const id = deleteBillTarget.id;
+                  setDeleteBillTarget(null);
+                  deleteOrder(id);
+                }}
+                className="flex-1 min-h-[44px] rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-black cursor-pointer"
+              >
+                Delete Bill &amp; Update Khata
               </button>
             </div>
           </div>

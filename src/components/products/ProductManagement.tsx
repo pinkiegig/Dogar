@@ -76,7 +76,7 @@ export const ProductManagement: React.FC = () => {
     setName('');
     setUrduName('');
     setCategory('Vegetables');
-    setSku(`FQ-PROD-${Math.floor(100 + Math.random() * 900)}`);
+    setSku(`DS-PROD-${Math.floor(100 + Math.random() * 900)}`);
     setPurchasePrice(50);
     setSellingPrice(80);
     setBaseUnit('KG');

@@ -162,6 +162,7 @@ interface StoreContextType {
   updateOrderStatus: (orderId: string, status: OrderStatus, notes?: string) => void;
   updatePaymentStatus: (orderId: string, status: PaymentStatus) => void;
   cancelOrder: (orderId: string, reason?: string) => boolean;
+  deleteOrder: (orderId: string) => boolean;
   recordOrderPayment: (orderId: string, amount: number, paymentMethod: PaymentMethod, reference?: string) => void;
   updateOrderDetails: (orderId: string, updates: Partial<Order>) => void;
   
@@ -296,6 +297,7 @@ const CATALOG_RATE_META_KEY = 'dogar_catalog_rates_meta_v1';
 const STAFF_03218823388_RESET_LOCAL_KEY = 'dogar_staff_reset_03218823388_v1';
 const STAFF_03218823388_MIGRATION_FIELD = 'staffReset_03218823388_2026_11_22';
 const STAFF_03218823388_USER_ID = 'usr-staff-03218823388';
+const DOGAR_SABZI_BRAND_SYNC_KEY = 'dogar_sabzi_brand_sync_v2';
 
 function normalizePkPhoneKey(phone?: string): string {
   const digits = (phone || '').replace(/\D/g, '');
@@ -592,40 +594,83 @@ function writeCatalogRateCache(update: {
   return nextLastFetchedAt;
 }
 
+function readInitialMasterState(): Record<string, any> | null {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return null;
+    const saved = localStorage.getItem(LOCAL_STORAGE_KEY) || localStorage.getItem(LEGACY_STORAGE_KEY);
+    if (!saved) return null;
+    const parsed = JSON.parse(saved);
+    return parsed && typeof parsed === 'object' ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
 export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [products, setProducts] = useState<Product[]>(() => {
+  const initialMasterState = readInitialMasterState();
+  const initialLocalCatalog = readCatalogRateCache();
+  const initialHasCachedCatalog = Boolean(
+    (initialLocalCatalog?.products && initialLocalCatalog.products.length > 0) ||
+    (Array.isArray(initialMasterState?.products) && initialMasterState.products.length > 0)
+  );
+  const initialHasSalesReset = (() => {
     try {
-      const cachedCatalog = readCatalogRateCache();
-      if (cachedCatalog && cachedCatalog.products.length > 0) {
-        return cachedCatalog.products;
-      }
-      const saved = localStorage.getItem(LOCAL_STORAGE_KEY) || localStorage.getItem(LEGACY_STORAGE_KEY);
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed?.products) && parsed.products.length > 0) {
-          return parsed.products.map((p: Product) => normalizeProductForState(p));
-        }
-      }
-    } catch {}
+      return typeof window !== 'undefined' && localStorage.getItem('dogar_sales_reset_2026_11_13') === 'true';
+    } catch {
+      return false;
+    }
+  })();
+
+  const [products, setProducts] = useState<Product[]>(() => {
+    if (initialLocalCatalog && initialLocalCatalog.products.length > 0) {
+      return initialLocalCatalog.products;
+    }
+    if (Array.isArray(initialMasterState?.products) && initialMasterState.products.length > 0) {
+      return initialMasterState.products.map((p: Product) => normalizeProductForState(p));
+    }
     return INITIAL_PRODUCTS.map(p => normalizeProductForState(p));
   });
-  const [customers, setCustomers] = useState<Customer[]>(INITIAL_CUSTOMERS);
-  const [suppliers, setSuppliers] = useState<Supplier[]>(INITIAL_SUPPLIERS);
-  const [orders, setOrders] = useState<Order[]>([]);
-  const [purchases, setPurchases] = useState<Purchase[]>(INITIAL_PURCHASES);
-  const [expenses, setExpenses] = useState<Expense[]>(INITIAL_EXPENSES);
-  const [inventoryMovements, setInventoryMovements] = useState<InventoryMovement[]>([
-    {
-      id: 'mov-1',
-      productId: 'prod-1',
-      productName: 'Red Tomatoes (Tamatar)',
-      type: 'Initial Stock',
-      quantity: 120,
-      unit: 'KG',
-      date: new Date().toISOString(),
-      notes: 'Warehouse starting inventory'
-    }
-  ]);
+  const [customers, setCustomers] = useState<Customer[]>(() =>
+    Array.isArray(initialMasterState?.customers) && initialMasterState.customers.length > 0
+      ? initialMasterState.customers
+      : INITIAL_CUSTOMERS
+  );
+  const [suppliers, setSuppliers] = useState<Supplier[]>(() =>
+    Array.isArray(initialMasterState?.suppliers) && initialMasterState.suppliers.length > 0
+      ? initialMasterState.suppliers
+      : INITIAL_SUPPLIERS
+  );
+  const [orders, setOrders] = useState<Order[]>(() =>
+    initialHasSalesReset && Array.isArray(initialMasterState?.orders)
+      ? initialMasterState.orders
+      : []
+  );
+  const [purchases, setPurchases] = useState<Purchase[]>(() =>
+    Array.isArray(initialMasterState?.purchases) && initialMasterState.purchases.length > 0
+      ? initialMasterState.purchases
+      : INITIAL_PURCHASES
+  );
+  const [expenses, setExpenses] = useState<Expense[]>(() =>
+    Array.isArray(initialMasterState?.expenses)
+      ? initialMasterState.expenses
+      : INITIAL_EXPENSES
+  );
+  const [inventoryMovements, setInventoryMovements] = useState<InventoryMovement[]>(() =>
+    Array.isArray(initialMasterState?.inventoryMovements) && initialMasterState.inventoryMovements.length > 0
+      ? initialMasterState.inventoryMovements
+      : [
+          {
+            id: 'mov-1',
+            productId: 'prod-1',
+            productName: 'Red Tomatoes (Tamatar)',
+            type: 'Initial Stock',
+            quantity: 120,
+            unit: 'KG',
+            date: new Date().toISOString(),
+            notes: 'Warehouse starting inventory'
+          }
+        ]
+  );
   const DEFAULT_SYSTEM_USERS: AppUser[] = [
     {
       id: 'usr-admin-1',
@@ -796,7 +841,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [cart, setCart] = useState<CartItem[]>([]);
   const [activeTab, setActiveTab] = useState<string>('storefront');
   const [selectedOrderForInvoice, setSelectedOrderForInvoice] = useState<Order | null>(null);
-  const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [isLoading, setIsLoading] = useState<boolean>(false);
   const [isFirestoreConnected, setIsFirestoreConnected] = useState<boolean>(false);
   const initialQuotaExhaustedToday = Boolean(getFirestoreDailyUsage().quotaExceededAt);
   const [firestoreQuotaError, setFirestoreQuotaError] = useState<string | null>(
@@ -969,8 +1014,11 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     return true;
   };
 
-  const isInitialLoad = useRef(true);
-  const hasFirestoreProductsRef = useRef(false);
+  const isInitialLoad = useRef(false);
+  const suppressAutoSyncRef = useRef(true);
+  const hasUserMutatedRef = useRef(false);
+  const hasFirestoreOrdersSnapshotRef = useRef(false);
+  const hasFirestoreProductsRef = useRef(initialHasCachedCatalog);
   const hasFirestoreConnectedRef = useRef(false);
   const isQuotaPausedRef = useRef(initialQuotaExhaustedToday);
 
@@ -1144,85 +1192,97 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     let fetchedConfig: SystemSettings | undefined;
     let freshServerRead = false;
 
-    const bundleSnap = await readDoc(doc(db, 'settings', 'catalog_bundle'));
+    // Parallel fetch of catalog_bundle, categories, and store_config to cut cold-start latency 3x
+    const [bundleRes, catRes, cfgRes] = await Promise.allSettled([
+      readDoc(doc(db, 'settings', 'catalog_bundle')),
+      readDoc(doc(db, 'settings', 'categories')),
+      readDoc(doc(db, 'settings', 'store_config'))
+    ]);
     if (isCancelledFn()) return false;
-    trackDocSnapshotUsage('settings', bundleSnap);
-    if (!bundleSnap.metadata.fromCache) {
-      freshServerRead = true;
-      hasFirestoreConnectedRef.current = true;
-      setIsFirestoreConnected(true);
-    }
 
-    if (bundleSnap.exists()) {
-      const data = bundleSnap.data() as { products?: Product[] };
-      if (Array.isArray(data?.products) && data.products.length > 0) {
-        hasFirestoreProductsRef.current = true;
-        const list: Product[] = data.products.map(p => normalizeProductForState(p));
-        fetchedProducts = list;
-        productsRef.current = list;
-        setProducts(list);
-        saveCachedProductsToIdb(list).catch(() => {});
-        try {
-          const prev = localStorage.getItem(LOCAL_STORAGE_KEY);
-          const parsed = prev ? JSON.parse(prev) : {};
-          localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify({ ...parsed, products: list }));
-          localStorage.setItem('dogar_products_seeded_v1', 'true');
-        } catch {}
-        if (!options?.productsAlreadySeeded && !bundleSnap.metadata.fromCache) {
-          setDoc(doc(db, 'settings', 'data_migrations'), { productsSeeded: true }, { merge: true })
-            .then(() => trackFirestoreWrite('settings', 1))
-            .catch(() => {});
-        }
+    if (bundleRes.status === 'fulfilled') {
+      const bundleSnap = bundleRes.value;
+      trackDocSnapshotUsage('settings', bundleSnap);
+      if (!bundleSnap.metadata.fromCache) {
+        freshServerRead = true;
+        hasFirestoreConnectedRef.current = true;
+        setIsFirestoreConnected(true);
       }
-    } else if (!bundleSnap.metadata.fromCache) {
-      try {
-        const serverSnap = await getDocsFromServer(collection(db, 'products'));
-        if (isCancelledFn()) return false;
-        trackFirestoreRead('products', Math.max(1, serverSnap.size));
-        if (!serverSnap.empty) {
-          const legacyList: Product[] = [];
-          serverSnap.forEach(d => legacyList.push(normalizeProductForState(d.data() as Product)));
+
+      if (bundleSnap.exists()) {
+        const data = bundleSnap.data() as { products?: Product[] };
+        if (Array.isArray(data?.products) && data.products.length > 0 && !hasUserMutatedRef.current) {
           hasFirestoreProductsRef.current = true;
-          fetchedProducts = legacyList;
-          productsRef.current = legacyList;
-          setProducts(legacyList);
-          saveCachedProductsToIdb(legacyList).catch(() => {});
+          const list: Product[] = data.products.map(p => normalizeProductForState(p));
+          fetchedProducts = list;
+          productsRef.current = list;
+          suppressAutoSyncRef.current = true;
+          setProducts(list);
+          saveCachedProductsToIdb(list).catch(() => {});
           try {
             const prev = localStorage.getItem(LOCAL_STORAGE_KEY);
             const parsed = prev ? JSON.parse(prev) : {};
-            localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify({ ...parsed, products: legacyList }));
+            localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify({ ...parsed, products: list }));
             localStorage.setItem('dogar_products_seeded_v1', 'true');
           } catch {}
-          await persistCatalogBundleToFirestore(legacyList);
-          if (!options?.productsAlreadySeeded) {
+          if (!options?.productsAlreadySeeded && !bundleSnap.metadata.fromCache) {
             setDoc(doc(db, 'settings', 'data_migrations'), { productsSeeded: true }, { merge: true })
               .then(() => trackFirestoreWrite('settings', 1))
               .catch(() => {});
           }
-        } else if (!options?.hasAnyCachedProducts && !options?.productsAlreadySeeded) {
-          const sourceProducts = (productsRef.current.length > 0 ? productsRef.current : INITIAL_PRODUCTS).map(p =>
-            normalizeProductForState(p)
-          );
-          hasFirestoreProductsRef.current = true;
-          fetchedProducts = sourceProducts;
-          productsRef.current = sourceProducts;
-          setProducts(sourceProducts);
-          saveCachedProductsToIdb(sourceProducts).catch(() => {});
-          await persistCatalogBundleToFirestore(sourceProducts);
-          try { localStorage.setItem('dogar_products_seeded_v1', 'true'); } catch {}
-          setDoc(doc(db, 'settings', 'data_migrations'), { productsSeeded: true }, { merge: true })
-            .then(() => trackFirestoreWrite('settings', 1))
-            .catch(() => {});
         }
-      } catch (err) {
-        reportFirestoreError(err, OperationType.LIST, 'products');
+      } else if (!bundleSnap.metadata.fromCache) {
+        try {
+          const serverSnap = await getDocsFromServer(collection(db, 'products'));
+          if (isCancelledFn()) return false;
+          trackFirestoreRead('products', Math.max(1, serverSnap.size));
+          if (!serverSnap.empty) {
+            const legacyList: Product[] = [];
+            serverSnap.forEach(d => legacyList.push(normalizeProductForState(d.data() as Product)));
+            hasFirestoreProductsRef.current = true;
+            fetchedProducts = legacyList;
+            productsRef.current = legacyList;
+            suppressAutoSyncRef.current = true;
+            setProducts(legacyList);
+            saveCachedProductsToIdb(legacyList).catch(() => {});
+            try {
+              const prev = localStorage.getItem(LOCAL_STORAGE_KEY);
+              const parsed = prev ? JSON.parse(prev) : {};
+              localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify({ ...parsed, products: legacyList }));
+              localStorage.setItem('dogar_products_seeded_v1', 'true');
+            } catch {}
+            await persistCatalogBundleToFirestore(legacyList);
+            if (!options?.productsAlreadySeeded) {
+              setDoc(doc(db, 'settings', 'data_migrations'), { productsSeeded: true }, { merge: true })
+                .then(() => trackFirestoreWrite('settings', 1))
+                .catch(() => {});
+            }
+          } else if (!options?.hasAnyCachedProducts && !options?.productsAlreadySeeded) {
+            const sourceProducts = (productsRef.current.length > 0 ? productsRef.current : INITIAL_PRODUCTS).map(p =>
+              normalizeProductForState(p)
+            );
+            hasFirestoreProductsRef.current = true;
+            fetchedProducts = sourceProducts;
+            productsRef.current = sourceProducts;
+            suppressAutoSyncRef.current = true;
+            setProducts(sourceProducts);
+            saveCachedProductsToIdb(sourceProducts).catch(() => {});
+            await persistCatalogBundleToFirestore(sourceProducts);
+            try { localStorage.setItem('dogar_products_seeded_v1', 'true'); } catch {}
+            setDoc(doc(db, 'settings', 'data_migrations'), { productsSeeded: true }, { merge: true })
+              .then(() => trackFirestoreWrite('settings', 1))
+              .catch(() => {});
+          }
+        } catch (err) {
+          reportFirestoreError(err, OperationType.LIST, 'products');
+        }
       }
+    } else {
+      reportFirestoreError(bundleRes.reason, OperationType.GET, 'settings/catalog_bundle');
     }
 
-    // Fetch static categories & store_config once alongside catalog_bundle (shares 4h TTL)
-    try {
-      const catSnap = await readDoc(doc(db, 'settings', 'categories'));
-      if (isCancelledFn()) return false;
+    if (catRes.status === 'fulfilled') {
+      const catSnap = catRes.value;
       trackDocSnapshotUsage('settings', catSnap);
       if (!catSnap.metadata.fromCache) freshServerRead = true;
       if (catSnap.exists()) {
@@ -1236,19 +1296,18 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           } catch {}
         }
       }
-    } catch (err) {
-      reportFirestoreError(err, OperationType.GET, 'settings/categories');
+    } else {
+      reportFirestoreError(catRes.reason, OperationType.GET, 'settings/categories');
     }
 
-    try {
-      const cfgSnap = await readDoc(doc(db, 'settings', 'store_config'));
-      if (isCancelledFn()) return false;
+    if (cfgRes.status === 'fulfilled') {
+      const cfgSnap = cfgRes.value;
       trackDocSnapshotUsage('settings', cfgSnap);
       if (!cfgSnap.metadata.fromCache) freshServerRead = true;
       const nextCfg = applyStoreConfigFromSnapshot(cfgSnap, { allowWriteBack: true });
       if (nextCfg) fetchedConfig = nextCfg;
-    } catch (err) {
-      reportFirestoreError(err, OperationType.GET, 'settings/store_config');
+    } else {
+      reportFirestoreError(cfgRes.reason, OperationType.GET, 'settings/store_config');
     }
 
     const existingMeta = readCatalogRateCache();
@@ -1532,7 +1591,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     let isCancelled = false;
     const unsubs: (() => void)[] = [];
 
-    async function loadData() {
+    async function hydrateIdbAndServerFallback() {
       const hasLocalSalesReset = (() => {
         try {
           return localStorage.getItem('dogar_sales_reset_2026_11_13') === 'true';
@@ -1557,30 +1616,29 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             return null;
           })();
 
-      const idbProductsRaw = await loadCachedProductsFromIdb();
-      if (isCancelled) return;
+      const idbProductsRaw = await loadCachedProductsFromIdb().catch(() => null);
+      if (isCancelled) return { hasAnyCachedProducts: Boolean(cachedLocalProducts?.length) };
       const idbProducts: Product[] | null = idbProductsRaw && idbProductsRaw.length > 0
         ? idbProductsRaw.map((p: Product) => normalizeProductForState(p))
         : null;
 
-      if (!hasFirestoreProductsRef.current && cachedLocalProducts && cachedLocalProducts.length > 0) {
-        let resolvedLocal = cachedLocalProducts;
-        if (initialCatalogCache?.compactImages && idbProducts && idbProducts.length > 0) {
+      if (!hasUserMutatedRef.current && idbProducts && idbProducts.length > 0) {
+        if (cachedLocalProducts && cachedLocalProducts.length > 0 && initialCatalogCache?.compactImages) {
           const idbById = new Map<string, Product>(idbProducts.map((p: Product) => [p.id, p]));
-          resolvedLocal = cachedLocalProducts.map((p: Product) => {
+          const resolvedLocal = cachedLocalProducts.map((p: Product) => {
             const match = idbById.get(p.id);
             return !p.uploadedImage && match?.uploadedImage ? { ...p, uploadedImage: match.uploadedImage } : p;
           });
-        } else if (!initialCatalogCache?.products?.length && idbProducts && idbProducts.length > 0) {
-          resolvedLocal = mergeProductsPreservingCustomImages(idbProducts, cachedLocalProducts);
+          productsRef.current = resolvedLocal;
+          suppressAutoSyncRef.current = true;
+          setProducts(resolvedLocal);
+          hasFirestoreProductsRef.current = true;
+        } else if (!hasFirestoreProductsRef.current) {
+          productsRef.current = idbProducts;
+          suppressAutoSyncRef.current = true;
+          setProducts(idbProducts);
+          hasFirestoreProductsRef.current = true;
         }
-        productsRef.current = resolvedLocal;
-        setProducts(resolvedLocal);
-        hasFirestoreProductsRef.current = true;
-      } else if (!hasFirestoreProductsRef.current && idbProducts && idbProducts.length > 0) {
-        productsRef.current = idbProducts;
-        setProducts(idbProducts);
-        hasFirestoreProductsRef.current = true;
       }
 
       if (initialCatalogCache?.categories && initialCatalogCache.categories.length > 0) {
@@ -1590,43 +1648,69 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
       const hasAnyCachedProducts = Boolean((idbProducts && idbProducts.length > 0) || (cachedLocalProducts && cachedLocalProducts.length > 0));
 
-      // 1. Initial server fallback load (ONLY apply products if browser has ZERO cached products in IndexedDB/localStorage)
-      try {
-        const res = await fetch('/api/db');
-        if (isCancelled) return;
-        if (res.ok) {
-          const serverDb = await res.json();
-          if (isCancelled) return;
-          if (!hasFirestoreProductsRef.current && !hasAnyCachedProducts && serverDb.products && Array.isArray(serverDb.products) && serverDb.products.length > 0) {
-            const serverProds = serverDb.products.map((p: Product) => normalizeProductForState(p));
-            const nextProds = mergeProductsPreservingCustomImages(serverProds, productsRef.current);
-            productsRef.current = nextProds;
-            setProducts(nextProds);
-          }
-          if (serverDb.customers && Array.isArray(serverDb.customers) && serverDb.customers.length > 0) setCustomers(serverDb.customers);
-          if (serverDb.suppliers && Array.isArray(serverDb.suppliers) && serverDb.suppliers.length > 0) setSuppliers(serverDb.suppliers);
-          if (Array.isArray(serverDb.orders)) setOrders(hasLocalSalesReset ? serverDb.orders : []);
-          if (serverDb.purchases && Array.isArray(serverDb.purchases) && serverDb.purchases.length > 0) setPurchases(serverDb.purchases);
-          if (Array.isArray(serverDb.expenses)) setExpenses(serverDb.expenses);
-          if (serverDb.inventoryMovements && Array.isArray(serverDb.inventoryMovements) && serverDb.inventoryMovements.length > 0) setInventoryMovements(serverDb.inventoryMovements);
-          if (serverDb.settings && !initialCatalogCache?.storeConfig) setSettings(serverDb.settings);
-        }
-      } catch {
-        const cached = localStorage.getItem(LOCAL_STORAGE_KEY) || localStorage.getItem(LEGACY_STORAGE_KEY);
-        if (cached) {
-          try {
-            const parsed = JSON.parse(cached);
-            if (!hasFirestoreProductsRef.current && (!idbProducts || idbProducts.length === 0) && parsed.products) {
-              const nextProds = parsed.products.map((p: Product) => normalizeProductForState(p));
-              productsRef.current = nextProds;
-              setProducts(nextProds);
+      // Non-blocking background server DB fallback: only fills missing collections without clobbering live mutations or Firestore snapshots
+      if (!hasAnyCachedProducts || !initialMasterState) {
+        try {
+          const res = await fetch('/api/db');
+          if (!isCancelled && res.ok) {
+            const serverDb = await res.json();
+            if (!isCancelled && !hasUserMutatedRef.current) {
+              suppressAutoSyncRef.current = true;
+              if (!hasFirestoreProductsRef.current && !hasAnyCachedProducts && Array.isArray(serverDb.products) && serverDb.products.length > 0) {
+                const serverProds = serverDb.products.map((p: Product) => normalizeProductForState(p));
+                const nextProds = mergeProductsPreservingCustomImages(serverProds, productsRef.current);
+                productsRef.current = nextProds;
+                setProducts(nextProds);
+                hasFirestoreProductsRef.current = true;
+              }
+              if (!initialMasterState?.customers?.length && Array.isArray(serverDb.customers) && serverDb.customers.length > 0) {
+                customersRef.current = serverDb.customers;
+                setCustomers(serverDb.customers);
+              }
+              if (!initialMasterState?.suppliers?.length && Array.isArray(serverDb.suppliers) && serverDb.suppliers.length > 0) {
+                suppliersRef.current = serverDb.suppliers;
+                setSuppliers(serverDb.suppliers);
+              }
+              if (!hasFirestoreOrdersSnapshotRef.current && !initialMasterState?.orders?.length && Array.isArray(serverDb.orders)) {
+                const nextOrders = hasLocalSalesReset ? serverDb.orders : [];
+                ordersRef.current = nextOrders;
+                setOrders(nextOrders);
+              }
+              if (!initialMasterState?.purchases?.length && Array.isArray(serverDb.purchases) && serverDb.purchases.length > 0) {
+                purchasesRef.current = serverDb.purchases;
+                setPurchases(serverDb.purchases);
+              }
+              if (!initialMasterState?.expenses?.length && Array.isArray(serverDb.expenses)) {
+                expensesRef.current = serverDb.expenses;
+                setExpenses(serverDb.expenses);
+              }
+              if (!initialMasterState?.inventoryMovements?.length && Array.isArray(serverDb.inventoryMovements) && serverDb.inventoryMovements.length > 0) {
+                inventoryRef.current = serverDb.inventoryMovements;
+                setInventoryMovements(serverDb.inventoryMovements);
+              }
+              if (serverDb.settings && !initialCatalogCache?.storeConfig && !initialMasterState?.settings) {
+                settingsRef.current = serverDb.settings;
+                setSettings(serverDb.settings);
+              }
             }
-            if (parsed.customers) setCustomers(parsed.customers);
-            if (Array.isArray(parsed.orders)) setOrders(hasLocalSalesReset ? parsed.orders : []);
-            if (Array.isArray(parsed.expenses)) setExpenses(parsed.expenses);
-          } catch {}
-        }
+          }
+        } catch {}
       }
+
+      return { hasAnyCachedProducts };
+    }
+
+    async function loadData() {
+      const hasLocalSalesReset = (() => {
+        try {
+          return localStorage.getItem('dogar_sales_reset_2026_11_13') === 'true';
+        } catch {
+          return false;
+        }
+      })();
+
+      // Run IDB image enrichment + fallback /api/db in parallel with usage & Firestore sync so UI stays 100% unblocked
+      const localHydrationPromise = hydrateIdbAndServerFallback();
 
       // 2. Connect to Cloud Firestore with 4-hour localStorage Cache-First logic for Product Catalog & Rate Lists
       try {
@@ -1756,6 +1840,46 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           } catch {}
         };
 
+        // One-time Dogar Sabzi brand sync across local cache & Firestore store_config (preserves cached products & 4-hour gate)
+        const hasSyncedDogarSabziBrand = (() => {
+          try {
+            return localStorage.getItem(DOGAR_SABZI_BRAND_SYNC_KEY) === 'true';
+          } catch {
+            return false;
+          }
+        })();
+        if (!hasSyncedDogarSabziBrand) {
+          const stripFreshQoot = (val?: string) => (val || '').replace(/fresh\s*qoot/gi, 'Dogar Sabzi');
+          const curSettings = settingsRef.current || INITIAL_SETTINGS;
+          const syncedSettings: SystemSettings = {
+            ...INITIAL_SETTINGS,
+            ...curSettings,
+            businessName: 'Dogar Sabzi',
+            tagline: stripFreshQoot(curSettings.tagline) || 'Multan Chungi Sabzi Mandi',
+            address: stripFreshQoot(curSettings.address) || 'Multan Chungi Sabzi Mandi, Lahore',
+            invoiceFooterMessage:
+              stripFreshQoot(curSettings.invoiceFooterMessage) || INITIAL_SETTINGS.invoiceFooterMessage
+          };
+          settingsRef.current = syncedSettings;
+          setSettings(syncedSettings);
+          writeCatalogRateCache({ storeConfig: syncedSettings, source: 'migration' });
+          setDoc(
+            doc(db, 'settings', 'store_config'),
+            cleanForFirestore({
+              businessName: syncedSettings.businessName,
+              tagline: syncedSettings.tagline,
+              address: syncedSettings.address,
+              invoiceFooterMessage: syncedSettings.invoiceFooterMessage
+            }),
+            { merge: true }
+          )
+            .then(() => trackFirestoreWrite('settings', 1))
+            .catch(() => {});
+          try {
+            localStorage.setItem(DOGAR_SABZI_BRAND_SYNC_KEY, 'true');
+          } catch {}
+        }
+
         // Cache-First Gate: if catalog & rate lists were synced within the last 4 hours (and migrations done), skip Firestore reads completely
         const freshCacheCheck = readCatalogRateCache();
         if (isCatalogRateCacheFresh(freshCacheCheck) && freshCacheCheck && hasLocalSalesReset && hasLocalStaff03218823388Reset) {
@@ -1841,6 +1965,8 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           return;
         }
 
+        const { hasAnyCachedProducts } = await localHydrationPromise;
+        if (isCancelled || isQuotaPausedRef.current) return;
         const productsAlreadySeeded = hasLocalProductsSeeded || Boolean(migData?.productsSeeded === true);
         await fetchCatalogAndRatesFromFirestore({
           forceServer: false,
@@ -2184,10 +2310,12 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           query(collection(db, 'orders'), orderBy('orderDate', 'desc'), limit(100)),
           (snapshot) => {
             trackQuerySnapshotUsage('orders', snapshot, ordersSyncedRef);
+            hasFirestoreOrdersSnapshotRef.current = true;
             const list: Order[] = [];
             snapshot.forEach(d => list.push(d.data() as Order));
             list.sort((a, b) => new Date(b.orderDate).getTime() - new Date(a.orderDate).getTime());
             ordersRef.current = list;
+            suppressAutoSyncRef.current = true;
             setOrders(list);
           },
           (err) => reportFirestoreError(err, OperationType.LIST, 'orders')
@@ -2288,10 +2416,15 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }
   };
 
-  // Periodic and debounced auto-sync of full state to backend DB and local cache
+  // Periodic and debounced auto-sync of full state to backend DB and local cache (only when user actually mutates state)
   useEffect(() => {
     if (isInitialLoad.current) return;
     if (!hasFirestoreProductsRef.current) return;
+    if (suppressAutoSyncRef.current) {
+      suppressAutoSyncRef.current = false;
+      return;
+    }
+    if (!hasUserMutatedRef.current) return;
 
     const timeout = setTimeout(() => {
       syncToLocalAndServer();
@@ -2728,10 +2861,13 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       return cust;
     });
 
-    const newOrdersList = [newOrder, ...orders];
-    const newMovementsList = [...newMovements, ...inventoryMovements];
+    hasUserMutatedRef.current = true;
+    const newOrdersList = [newOrder, ...ordersRef.current];
+    const newMovementsList = [...newMovements, ...inventoryRef.current];
 
     // 3. Update React state & 4h localStorage cache immediately
+    ordersRef.current = newOrdersList;
+    inventoryRef.current = newMovementsList;
     customersRef.current = updatedCustomers;
     productsRef.current = updatedProducts;
     setProducts(updatedProducts);
@@ -2917,8 +3053,12 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       return o;
     });
 
-    const nextMovements = [...restoredMovements, ...inventoryMovements];
+    hasUserMutatedRef.current = true;
+    const nextMovements = [...restoredMovements, ...inventoryRef.current];
     productsRef.current = updatedProducts;
+    inventoryRef.current = nextMovements;
+    customersRef.current = updatedCustomers;
+    ordersRef.current = nextOrders;
     setProducts(updatedProducts);
     saveCachedProductsToIdb(updatedProducts).catch(() => {});
     if (restoredProducts.length > 0) {
@@ -2978,6 +3118,164 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     return true;
   };
 
+  // Admin-Only Delete Bill: Permanently deletes order, restores stock (if active), and reconciles customer Khata / Ledger
+  const deleteOrder = (orderId: string): boolean => {
+    const role = currentUserRef.current?.role;
+    if (role !== 'Admin' && role !== 'Manager') {
+      showToast('Only Admin / Owner can delete a bill.', 'error');
+      return false;
+    }
+
+    const targetOrder = ordersRef.current.find(o => o.id === orderId);
+    if (!targetOrder) {
+      showToast('Bill / order not found.', 'error');
+      return false;
+    }
+
+    hasUserMutatedRef.current = true;
+    const nowIso = new Date().toISOString();
+
+    // 1. Restore inventory stock only if order was not already Cancelled
+    const restoredMovements: InventoryMovement[] = [];
+    const restoredProducts: Product[] = [];
+    const updatedProducts =
+      targetOrder.orderStatus === 'Cancelled'
+        ? productsRef.current
+        : productsRef.current.map(prod => {
+            const matchingItems = targetOrder.items.filter(i => i.productId === prod.id);
+            if (matchingItems.length === 0) return prod;
+            const restoredKg = matchingItems.reduce(
+              (sum, i) => sum + calculateUnitMultiplier(i.selectedUnit, i.customWeight) * i.quantity,
+              0
+            );
+            const newStock = Math.round((prod.currentStock + restoredKg) * 100) / 100;
+            restoredMovements.push({
+              id: `mov-${Date.now()}-${prod.id}`,
+              productId: prod.id,
+              productName: prod.name,
+              type: 'Adjustment',
+              quantity: restoredKg,
+              unit: prod.baseUnit,
+              referenceId: orderId,
+              date: nowIso,
+              notes: `Bill ${orderId} deleted by Admin`
+            });
+            const updatedP: Product = {
+              ...prod,
+              currentStock: newStock,
+              updatedAt: nowIso
+            };
+            restoredProducts.push(updatedP);
+            return updatedP;
+          });
+
+    // 2. Reconcile Customer Khata (outstandingBalance, totalOrders, totalSpent, and clean order/payment ledger rows)
+    const targetPhoneKey = normalizePkPhoneKey(targetOrder.customerPhone);
+    let updatedCustomerRecord: Customer | null = null;
+    const updatedCustomers = customersRef.current.map(cust => {
+      const idMatch = Boolean(targetOrder.customerId && cust.id === targetOrder.customerId);
+      const phoneMatch = !idMatch && Boolean(targetPhoneKey && normalizePkPhoneKey(cust.phone) === targetPhoneKey);
+      if (!idMatch && !phoneMatch) return cust;
+
+      const billTotal = Number(targetOrder.vegetableTotal ?? targetOrder.grandTotal) || 0;
+      const isCancelled = targetOrder.orderStatus === 'Cancelled';
+      const paidPortion =
+        targetOrder.paymentStatus === 'Paid'
+          ? billTotal
+          : Math.min(billTotal, Math.max(0, Number(targetOrder.paidAmount) || 0));
+      const unpaidPortion = isCancelled ? 0 : Math.max(0, billTotal - paidPortion);
+
+      // Clean out ledger rows directly tied to the deleted bill so Monthly Statements stay accurate
+      const cleanedLedger = (cust.ledger || []).filter(entry => entry.referenceId !== orderId);
+
+      const newOutstanding = isCancelled
+        ? Math.max(0, Number(cust.outstandingBalance) || 0)
+        : Math.max(0, (Number(cust.outstandingBalance) || 0) - unpaidPortion);
+
+      const newTotalSpent = isCancelled
+        ? Math.max(0, Number(cust.totalSpent) || 0)
+        : Math.max(0, (Number(cust.totalSpent) || 0) - billTotal);
+
+      updatedCustomerRecord = {
+        ...cust,
+        totalOrders: Math.max(0, (Number(cust.totalOrders) || 0) - 1),
+        totalSpent: newTotalSpent,
+        outstandingBalance: newOutstanding,
+        ledger: trimCustomerLedger(cleanedLedger)
+      };
+      return updatedCustomerRecord;
+    });
+
+    // 3. Remove order and close invoice modal if currently open for this bill
+    const nextOrders = ordersRef.current.filter(o => o.id !== orderId);
+    const nextMovements =
+      restoredMovements.length > 0 ? [...restoredMovements, ...inventoryRef.current] : inventoryRef.current;
+
+    ordersRef.current = nextOrders;
+    customersRef.current = updatedCustomers;
+    productsRef.current = updatedProducts;
+    inventoryRef.current = nextMovements;
+
+    setOrders(nextOrders);
+    setCustomers(updatedCustomers);
+    if (restoredProducts.length > 0) {
+      setProducts(updatedProducts);
+      setInventoryMovements(nextMovements);
+      saveCachedProductsToIdb(updatedProducts).catch(() => {});
+      writeCatalogRateCache({ products: updatedProducts, source: 'local_edit' });
+    }
+    setSelectedOrderForInvoice(prev => (prev?.id === orderId ? null : prev));
+
+    // 4. Atomic Firestore writeBatch: delete bill + update customer khata + restore catalog stock
+    if (!isQuotaPausedRef.current) {
+      try {
+        const batch = writeBatch(db);
+        batch.delete(doc(db, 'orders', orderId));
+        let settingsWritesCount = 0;
+        let customerWritesCount = 0;
+        if (restoredProducts.length > 0) {
+          batch.set(
+            doc(db, 'settings', 'catalog_bundle'),
+            cleanForFirestore({
+              version: Date.now(),
+              updatedAt: nowIso,
+              products: buildCatalogBundleProducts(updatedProducts)
+            })
+          );
+          settingsWritesCount = 1;
+        }
+        if (updatedCustomerRecord) {
+          batch.set(
+            doc(db, 'customers', (updatedCustomerRecord as Customer).id),
+            cleanForFirestore(updatedCustomerRecord)
+          );
+          customerWritesCount = 1;
+        }
+        batch
+          .commit()
+          .then(() => {
+            trackFirestoreDelete('orders', 1);
+            if (settingsWritesCount > 0) trackFirestoreWrite('settings', settingsWritesCount);
+            if (customerWritesCount > 0) trackFirestoreWrite('customers', customerWritesCount);
+          })
+          .catch(err => reportFirestoreError(err, OperationType.DELETE, `orders/${orderId}`));
+      } catch (err) {
+        reportFirestoreError(err, OperationType.DELETE, `orders/${orderId}`);
+      }
+    }
+
+    // 5. Synchronously update localStorage & server JSON DB
+    syncToLocalAndServer({
+      products: updatedProducts,
+      orders: nextOrders,
+      customers: updatedCustomers,
+      inventoryMovements: nextMovements
+    });
+
+    showToast(`Bill #${orderId} deleted & customer khata updated!`, 'info');
+    return true;
+  };
+
   // Record payment for an order
   const recordOrderPayment = (
     orderId: string, 
@@ -2985,9 +3283,10 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     paymentMethod: PaymentMethod, 
     reference?: string
   ) => {
-    const target = orders.find(o => o.id === orderId);
+    const target = ordersRef.current.find(o => o.id === orderId);
     if (!target) return;
 
+    hasUserMutatedRef.current = true;
     const nowIso = new Date().toISOString();
     const cleanAmount = Math.max(0, amount);
     const newPaidTotal = target.paidAmount + cleanAmount;
@@ -3004,7 +3303,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     };
 
     let updatedOrder: Order | null = null;
-    const nextOrders = orders.map(o => {
+    const nextOrders = ordersRef.current.map(o => {
       if (o.id === orderId) {
         updatedOrder = {
           ...o,
@@ -3019,9 +3318,12 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       return o;
     });
 
+    const targetPhoneKey = normalizePkPhoneKey(target.customerPhone);
     let updatedCust: Customer | null = null;
-    const nextCustomers = customers.map(c => {
-      if (c.id === target.customerId) {
+    const nextCustomers = customersRef.current.map(c => {
+      const idMatch = Boolean(target.customerId && c.id === target.customerId);
+      const phoneMatch = !idMatch && Boolean(targetPhoneKey && normalizePkPhoneKey(c.phone) === targetPhoneKey);
+      if (idMatch || phoneMatch) {
         const newBalance = Math.max(0, c.outstandingBalance - cleanAmount);
         const newLedger = c.ledger ? [...c.ledger] : [];
         newLedger.push({
@@ -3044,22 +3346,35 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       return c;
     });
 
+    ordersRef.current = nextOrders;
+    customersRef.current = nextCustomers;
     setOrders(nextOrders);
     setCustomers(nextCustomers);
 
     if (updatedOrder) persistDocToFirestore('orders', orderId, updatedOrder);
-    if (updatedCust) persistDocToFirestore('customers', target.customerId, updatedCust);
+    if (updatedCust) persistDocToFirestore('customers', (updatedCust as Customer).id, updatedCust);
     syncToLocalAndServer({ orders: nextOrders, customers: nextCustomers });
 
     showToast(`Payment of Rs. ${cleanAmount} recorded for Order #${orderId}`);
   };
 
   const updatePaymentStatus = (orderId: string, status: PaymentStatus) => {
+    const target = ordersRef.current.find(o => o.id === orderId);
+    if (!target) return;
+
+    hasUserMutatedRef.current = true;
+    const billAmount = Number(target.vegetableTotal ?? target.grandTotal) || 0;
+    const oldPaid =
+      target.paymentStatus === 'Paid'
+        ? billAmount
+        : Math.min(billAmount, Math.max(0, Number(target.paidAmount) || 0));
+    const isPaid = status === 'Paid';
+    const newPaidAmount = isPaid ? billAmount : (status === 'Unpaid' ? 0 : oldPaid);
+    const deltaPaid = newPaidAmount - oldPaid;
+
     let updatedOrder: Order | null = null;
-    const nextOrders = orders.map(o => {
+    const nextOrders = ordersRef.current.map(o => {
       if (o.id === orderId) {
-        const isPaid = status === 'Paid';
-        const newPaidAmount = isPaid ? o.vegetableTotal : (status === 'Unpaid' ? 0 : o.paidAmount);
         updatedOrder = {
           ...o,
           paymentStatus: status,
@@ -3070,17 +3385,43 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       return o;
     });
 
+    let updatedCust: Customer | null = null;
+    let nextCustomers = customersRef.current;
+    if (deltaPaid !== 0 && target.orderStatus !== 'Cancelled') {
+      const targetPhoneKey = normalizePkPhoneKey(target.customerPhone);
+      nextCustomers = customersRef.current.map(c => {
+        const idMatch = Boolean(target.customerId && c.id === target.customerId);
+        const phoneMatch = !idMatch && Boolean(targetPhoneKey && normalizePkPhoneKey(c.phone) === targetPhoneKey);
+        if (idMatch || phoneMatch) {
+          const newBalance = Math.max(0, (Number(c.outstandingBalance) || 0) - deltaPaid);
+          updatedCust = {
+            ...c,
+            outstandingBalance: newBalance
+          };
+          return updatedCust;
+        }
+        return c;
+      });
+    }
+
+    ordersRef.current = nextOrders;
+    customersRef.current = nextCustomers;
     setOrders(nextOrders);
+    if (updatedCust) setCustomers(nextCustomers);
     if (updatedOrder) {
       persistDocToFirestore('orders', orderId, updatedOrder);
-      syncToLocalAndServer({ orders: nextOrders });
+      if (updatedCust) {
+        persistDocToFirestore('customers', (updatedCust as Customer).id, updatedCust);
+      }
+      syncToLocalAndServer({ orders: nextOrders, customers: nextCustomers });
     }
     showToast(`Order #${orderId} payment status marked as ${status}`);
   };
 
   const updateOrderDetails = (orderId: string, updates: Partial<Order>) => {
+    hasUserMutatedRef.current = true;
     let updatedOrder: Order | null = null;
-    const nextOrders = orders.map(o => {
+    const nextOrders = ordersRef.current.map(o => {
       if (o.id === orderId) {
         updatedOrder = { ...o, ...updates };
         return updatedOrder;
@@ -3088,6 +3429,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       return o;
     });
 
+    ordersRef.current = nextOrders;
     setOrders(nextOrders);
     if (updatedOrder) {
       persistDocToFirestore('orders', orderId, updatedOrder);
@@ -4837,6 +5179,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       updateOrderStatus,
       updatePaymentStatus,
       cancelOrder,
+      deleteOrder,
       recordOrderPayment,
       updateOrderDetails,
       addProduct,

@@ -18,7 +18,8 @@ import {
   AlertTriangle,
   History,
   CreditCard,
-  ChevronLeft
+  ChevronLeft,
+  Trash2
 } from 'lucide-react';
 import { useStore } from '../../context/StoreContext';
 import { Order, OrderStatus, PaymentStatus, PaymentMethod } from '../../types';
@@ -39,14 +40,17 @@ const ORDER_STATUSES: ('All' | OrderStatus)[] = [
 export const OrderManagement: React.FC = () => {
   const { 
     orders, 
+    currentUser,
     updateOrderStatus, 
     cancelOrder,
+    deleteOrder,
     recordOrderPayment,
     updateOrderDetails,
     selectedOrderForInvoice, 
     setSelectedOrderForInvoice,
     showToast
   } = useStore();
+  const isOwnerAdmin = currentUser?.role === 'Admin' || currentUser?.role === 'Manager';
 
   const [search, setSearch] = useState('');
   const [selectedStatus, setSelectedStatus] = useState<'All' | OrderStatus>('All');
@@ -61,6 +65,7 @@ export const OrderManagement: React.FC = () => {
   // Cancel order modal
   const [cancelModalOrder, setCancelModalOrder] = useState<Order | null>(null);
   const [cancelReason, setCancelReason] = useState('Customer changed requirements');
+  const [deleteTargetOrder, setDeleteTargetOrder] = useState<Order | null>(null);
 
   // Record payment modal
   const [paymentModalOrder, setPaymentModalOrder] = useState<Order | null>(null);
@@ -143,7 +148,7 @@ export const OrderManagement: React.FC = () => {
             <Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
             <input
               type="text"
-              placeholder="Search by Order ID (e.g. FQ-2026-1001), customer, phone..."
+              placeholder="Search by Order ID (e.g. DS-2026-1001), customer, phone..."
               value={search}
               onChange={(e) => {
                 setSearch(e.target.value);
@@ -346,10 +351,20 @@ export const OrderManagement: React.FC = () => {
                                 setCancelModalOrder(order);
                                 setCancelReason('Customer cancelled morning delivery');
                               }}
-                              className="p-1.5 rounded-lg border border-red-200 text-red-600 hover:bg-red-50 transition-colors cursor-pointer"
+                              className="p-1.5 rounded-lg border border-amber-200 text-amber-600 hover:bg-amber-50 transition-colors cursor-pointer"
                               title="Cancel Order & Restore Stock"
                             >
                               <XCircle size={14} />
+                            </button>
+                          )}
+                          {isOwnerAdmin && (
+                            <button
+                              type="button"
+                              onClick={() => setDeleteTargetOrder(order)}
+                              className="p-1.5 rounded-lg border border-red-200 text-red-600 hover:bg-red-50 transition-colors cursor-pointer"
+                              title="Delete Bill Permanently & Update Khata (Admin Only)"
+                            >
+                              <Trash2 size={14} />
                             </button>
                           )}
                         </div>
@@ -428,6 +443,41 @@ export const OrderManagement: React.FC = () => {
         </div>
       )}
 
+      {/* Delete Bill Confirmation Modal (Admin Only) */}
+      {isOwnerAdmin && deleteTargetOrder && (
+        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4 shadow-xl border border-red-200">
+            <div className="flex items-center gap-2 text-red-600">
+              <Trash2 size={20} />
+              <h3 className="text-sm font-bold text-slate-900">Delete Bill #{deleteTargetOrder.id}?</h3>
+            </div>
+            <p className="text-xs text-slate-600 leading-relaxed">
+              Deleting this bill for <b>{deleteTargetOrder.customerName}</b> (Rs. {deleteTargetOrder.grandTotal.toLocaleString()}) will permanently remove the order, <b>update customer Khata balance</b>, and restore stock.
+            </p>
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => setDeleteTargetOrder(null)}
+                className="px-4 py-2 rounded-xl text-slate-600 hover:bg-slate-100 text-xs font-semibold cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const id = deleteTargetOrder.id;
+                  setDeleteTargetOrder(null);
+                  deleteOrder(id);
+                }}
+                className="px-4 py-2 rounded-xl bg-[#E7473D] hover:bg-red-700 text-white text-xs font-bold shadow-xs cursor-pointer"
+              >
+                Delete Bill & Update Khata
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Record Payment Modal */}
       {paymentModalOrder && (
         <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
@@ -476,8 +526,8 @@ export const OrderManagement: React.FC = () => {
                   onChange={(e) => setPaymentMethod(e.target.value as PaymentMethod)}
                   className="w-full bg-[#F4F7F5] border border-[#E2E8E5] focus:border-[#16834A] rounded-xl px-3 py-2 text-slate-800 outline-none font-bold"
                 >
-                  <option value="JazzCash">JazzCash (03214650552)</option>
-                  <option value="EasyPaisa">EasyPaisa (03214650552)</option>
+                  <option value="JazzCash">JazzCash</option>
+                  <option value="EasyPaisa">EasyPaisa</option>
                   <option value="Cash">Cash at Doorstep</option>
                   <option value="Bank Transfer">Bank Transfer</option>
                   <option value="Other">Other</option>

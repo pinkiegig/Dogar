@@ -218,10 +218,17 @@ function getInitialDatabase() {
       tagline: 'Multan Chungi Sabzi Mandi',
       phone: '0321-8823388',
       whatsapp: '0321-8823388',
+      jazzCashNumber: '03008540545',
+      jazzCashAccountTitle: 'Alam Sher',
+      easyPaisaNumber: '',
+      bankName: 'MCB Bank',
+      bankAccountTitle: 'Alam Sher',
+      bankAccountNumber: '1166043241000889',
       address: 'Multan Chungi Sabzi Mandi, Lahore',
       city: 'Lahore, Pakistan',
       currency: 'PKR',
-      defaultDeliveryFee: 150
+      defaultDeliveryFee: 150,
+      invoiceFooterMessage: 'Thank you for choosing Dogar Sabzi! Check quality and quantity at your doorstep before payment.'
     },
     currentUser: {
       id: 'usr-1',
@@ -233,16 +240,42 @@ function getInitialDatabase() {
   };
 }
 
+function normalizeLoadedDatabaseSettings(dbData: Record<string, any>) {
+  const s = dbData?.settings && typeof dbData.settings === 'object' ? dbData.settings : {};
+  const toDogarSabzi = (val?: string) => (val || '').replace(/fresh\s*qoot/gi, 'Dogar Sabzi');
+  const needsPhoneFix = !s.phone || s.phone === '03214650552' || s.phone === '0300-1234567';
+  const legacyPay = (v?: string) => !v || /dogar\s*sabzi|fresh\s*qoot|03214650552|0321-?8823388/i.test(v);
+
+  dbData.settings = {
+    ...s,
+    businessName: 'Dogar Sabzi',
+    tagline: s.tagline && s.tagline !== 'Tazgi bhi, Aasani bhi!' ? toDogarSabzi(s.tagline) : 'Multan Chungi Sabzi Mandi',
+    address: s.address && !/Badami Bagh/i.test(s.address) ? toDogarSabzi(s.address) : 'Multan Chungi Sabzi Mandi, Lahore',
+    phone: needsPhoneFix ? '0321-8823388' : s.phone,
+    whatsapp: needsPhoneFix ? '0321-8823388' : (s.whatsapp || '0321-8823388'),
+    jazzCashNumber: legacyPay(s.jazzCashNumber) ? '03008540545' : toDogarSabzi(s.jazzCashNumber),
+    jazzCashAccountTitle: s.jazzCashAccountTitle || 'Alam Sher',
+    easyPaisaNumber: legacyPay(s.easyPaisaNumber) ? '' : toDogarSabzi(s.easyPaisaNumber),
+    bankName: s.bankName || 'MCB Bank',
+    bankAccountTitle: s.bankAccountTitle || 'Alam Sher',
+    bankAccountNumber: s.bankAccountNumber || '1166043241000889',
+    invoiceFooterMessage:
+      toDogarSabzi(s.invoiceFooterMessage) ||
+      'Thank you for choosing Dogar Sabzi! Check quality and quantity at your doorstep before payment.'
+  };
+  return dbData;
+}
+
 function loadDatabase() {
   try {
     if (fs.existsSync(DB_FILE)) {
       const data = fs.readFileSync(DB_FILE, 'utf-8');
-      return JSON.parse(data);
+      return normalizeLoadedDatabaseSettings(JSON.parse(data));
     }
   } catch (err) {
     console.error('Error reading db.json, reinitializing:', err);
   }
-  const initDb = getInitialDatabase();
+  const initDb = normalizeLoadedDatabaseSettings(getInitialDatabase());
   fs.writeFileSync(DB_FILE, JSON.stringify(initDb, null, 2), 'utf-8');
   return initDb;
 }
@@ -511,6 +544,8 @@ const staticMimeHeaders = (res: express.Response, filePath: string) => {
 
   if (lower.endsWith('index.html') || lower.endsWith('sw.js')) {
     res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+  } else if (filePath.includes(`${path.sep}dist${path.sep}assets${path.sep}`)) {
+    res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
   }
 };
 

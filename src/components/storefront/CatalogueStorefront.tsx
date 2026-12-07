@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { 
   Plus, 
   Minus, 
@@ -32,43 +32,50 @@ export const CatalogueStorefront: React.FC<CatalogueStorefrontProps> = () => {
   const [isCartModalOpen, setIsCartModalOpen] = useState<boolean>(false);
 
   // Cart summary calculations
-  const totalCartCount = cart.reduce((sum, item) => sum + item.quantity, 0);
-  const totalCartAmount = cart.reduce((sum, item) => sum + item.subtotal, 0);
+  const totalCartCount = useMemo(() => cart.reduce((sum, item) => sum + item.quantity, 0), [cart]);
+  const totalCartAmount = useMemo(() => cart.reduce((sum, item) => sum + item.subtotal, 0), [cart]);
+
+  const cartQtyByProductId = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const item of cart) {
+      map.set(item.productId, (map.get(item.productId) || 0) + item.quantity);
+    }
+    return map;
+  }, [cart]);
 
   // Category ordering: 'Vegetables' first (default), then 'Fruits', 'Fresh Meat', other categories, and 'All'
-  const predefinedPriority = ['Vegetables', 'Fruits', 'Fresh Meat'];
-  const baseCategories = storeCategories && storeCategories.length > 0 ? storeCategories : ['Vegetables', 'Fruits', 'Fresh Meat', 'Spices'];
-  const remainingCategories = baseCategories.filter(c => !predefinedPriority.some(p => p.toLowerCase() === c.toLowerCase()));
-  const categories = [...predefinedPriority, ...remainingCategories, 'All'];
+  const categories = useMemo(() => {
+    const predefinedPriority = ['Vegetables', 'Fruits', 'Fresh Meat'];
+    const baseCategories = storeCategories && storeCategories.length > 0 ? storeCategories : ['Vegetables', 'Fruits', 'Fresh Meat', 'Spices'];
+    const remainingCategories = baseCategories.filter(c => !predefinedPriority.some(p => p.toLowerCase() === c.toLowerCase()));
+    return [...predefinedPriority, ...remainingCategories, 'All'];
+  }, [storeCategories]);
 
   // Sort products strictly by total sales volume descending (highest-selling items on top)
-  const salesSortedProducts = sortProductsBySales(products, orders);
+  const salesSortedProducts = useMemo(() => sortProductsBySales(products, orders), [products, orders]);
 
   // Filter products by category & search query
-  const filteredProducts = salesSortedProducts.filter(product => {
-    if (!product.isActive) return false;
-    const matchesCategory =
-      selectedCategory === 'All'
-        ? true
-        : (selectedCategory.toLowerCase() === 'vegetables' || selectedCategory.toLowerCase() === 'vegetable')
-          ? (product.category.toLowerCase() === 'vegetables' || product.category.toLowerCase() === 'vegetable')
-          : product.category.toLowerCase() === selectedCategory.toLowerCase();
-    if (!matchesCategory) return false;
-
+  const filteredProducts = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    if (!q) return true;
-    return (
-      product.name.toLowerCase().includes(q) ||
-      (product.urduName && product.urduName.toLowerCase().includes(q)) ||
-      product.category.toLowerCase().includes(q)
-    );
-  });
-
-  // Get quantity of a product currently in the cart
-  const getProductCartQuantity = (productId: string): number => {
-    const items = cart.filter(item => item.productId === productId);
-    return items.reduce((sum, i) => sum + i.quantity, 0);
-  };
+    const selLower = selectedCategory.toLowerCase();
+    return salesSortedProducts.filter(product => {
+      if (!product.isActive) return false;
+      const catLower = product.category.toLowerCase();
+      const matchesCategory =
+        selectedCategory === 'All'
+          ? true
+          : (selLower === 'vegetables' || selLower === 'vegetable')
+            ? (catLower === 'vegetables' || catLower === 'vegetable')
+            : catLower === selLower;
+      if (!matchesCategory) return false;
+      if (!q) return true;
+      return (
+        product.name.toLowerCase().includes(q) ||
+        (product.urduName && product.urduName.toLowerCase().includes(q)) ||
+        catLower.includes(q)
+      );
+    });
+  }, [salesSortedProducts, selectedCategory, searchQuery]);
 
   return (
     <div className={`
@@ -150,8 +157,8 @@ export const CatalogueStorefront: React.FC<CatalogueStorefrontProps> = () => {
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 sm:gap-3 min-w-0">
-            {filteredProducts.map((product) => {
-              const inCartQty = getProductCartQuantity(product.id);
+            {filteredProducts.map((product, index) => {
+              const inCartQty = cartQtyByProductId.get(product.id) || 0;
               const defaultUnit = (product.baseUnit === 'KG' ? '1 KG' : product.baseUnit) as UnitType;
 
               return (
@@ -169,6 +176,8 @@ export const CatalogueStorefront: React.FC<CatalogueStorefrontProps> = () => {
                     <img 
                       src={resolveProductImage(product)} 
                       alt={product.name} 
+                      loading={index < 6 ? 'eager' : 'lazy'}
+                      decoding="async"
                       referrerPolicy="no-referrer"
                       onError={(e) => handleImageFallback(e, resolveProductFallbackImage(product))}
                       className="w-full h-full object-cover"

@@ -3,19 +3,35 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState } from 'react';
+import React, { Suspense, lazy, useEffect, useState } from 'react';
 import { StoreProvider, useStore } from './context/StoreContext';
 import { CatalogueStorefront } from './components/storefront/CatalogueStorefront';
-import { DogarAdminPanel } from './components/dashboard/DogarAdminPanel';
-import { DogarProductEditView } from './components/products/DogarProductEditView';
-import { InvoiceModal } from './components/invoice/InvoiceModal';
 import { ToastContainer } from './components/common/ToastContainer';
-import { AuthModal } from './components/auth/AuthModal';
-import { AdminLoginGate } from './components/auth/AdminLoginGate';
 import { PWAInstallButton } from './components/common/PWAInstallButton';
 import { OfflineIndicator } from './components/common/OfflineIndicator';
-import { Store, BarChart3, Edit3, LogIn, LogOut, ShieldCheck, UserCheck, AlertTriangle, X } from 'lucide-react';
+import { Store, BarChart3, Edit3, LogIn, LogOut, ShieldCheck, UserCheck, AlertTriangle, X, Loader2 } from 'lucide-react';
 import { FIRESTORE_QUOTA_UPGRADE_URL } from './lib/firebase';
+
+const loadDogarAdminPanel = () => import('./components/dashboard/DogarAdminPanel');
+const loadDogarProductEditView = () => import('./components/products/DogarProductEditView');
+const loadInvoiceModal = () => import('./components/invoice/InvoiceModal');
+const loadAuthModal = () => import('./components/auth/AuthModal');
+const loadAdminLoginGate = () => import('./components/auth/AdminLoginGate');
+
+const DogarAdminPanel = lazy(() => loadDogarAdminPanel().then((m) => ({ default: m.DogarAdminPanel })));
+const DogarProductEditView = lazy(() => loadDogarProductEditView().then((m) => ({ default: m.DogarProductEditView })));
+const InvoiceModal = lazy(() => loadInvoiceModal().then((m) => ({ default: m.InvoiceModal })));
+const AuthModal = lazy(() => loadAuthModal().then((m) => ({ default: m.AuthModal })));
+const AdminLoginGate = lazy(() => loadAdminLoginGate().then((m) => ({ default: m.AdminLoginGate })));
+
+const PanelLoadingFallback: React.FC = () => (
+  <div className="flex-1 flex items-center justify-center py-16 px-4 bg-[#09100C] text-emerald-400">
+    <div className="flex items-center gap-2.5 px-4 py-2.5 rounded-xl border border-[#1E2F24] bg-[#101913] text-xs font-bold">
+      <Loader2 size={16} className="animate-spin text-[#22C55E]" />
+      <span>Loading view...</span>
+    </div>
+  </div>
+);
 
 const MainLayout: React.FC = () => {
   const { 
@@ -32,7 +48,8 @@ const MainLayout: React.FC = () => {
     getDeviceApprovalState,
     firestoreQuotaError,
     dismissFirestoreQuotaError,
-    retryFirestoreSync
+    retryFirestoreSync,
+    settings
   } = useStore();
 
   const [authDropdownOpen, setAuthDropdownOpen] = useState(false);
@@ -46,6 +63,21 @@ const MainLayout: React.FC = () => {
     (currentUser?.allowedModules?.includes('catalogue_rates') ?? false) ||
     (currentUser?.allowedModules?.includes('buying_costs') ?? false)
   ));
+
+  // Quietly prefetch secondary interactive chunks right after first paint finishes
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      loadInvoiceModal().catch(() => {});
+      loadAuthModal().catch(() => {});
+      if (canAccessPortal) {
+        loadDogarAdminPanel().catch(() => {});
+      }
+      if (canAccessEditRates) {
+        loadDogarProductEditView().catch(() => {});
+      }
+    }, 900);
+    return () => window.clearTimeout(timer);
+  }, [canAccessPortal, canAccessEditRates]);
 
   return (
     <div className={`w-full max-w-full overflow-x-hidden min-h-screen flex flex-col antialiased transition-colors box-border ${darkMode ? 'dark bg-[#09100C] text-[#E9F1EC]' : 'bg-[#F4F7F5] text-[#202923]'}`}>
@@ -66,10 +98,10 @@ const MainLayout: React.FC = () => {
           </div>
           <div className="flex flex-col min-w-0">
             <h1 className="text-sm sm:text-base lg:text-lg font-black tracking-tight text-[#16834A] dark:text-[#22C55E] truncate whitespace-nowrap">
-              Dogar Sabzi
+              {settings.businessName || 'Dogar Sabzi'}
             </h1>
             <span className="hidden sm:block text-[11px] text-slate-500 dark:text-slate-400 font-medium truncate">
-              Multan Chungi Sabzi Mandi
+              {settings.tagline || 'Multan Chungi Sabzi Mandi'}
             </span>
           </div>
         </button>
@@ -258,17 +290,21 @@ const MainLayout: React.FC = () => {
       {/* Main Content Area: Storefront OR Products Edit OR Protected Admin/Staff Portal */}
       <main className="w-full max-w-full overflow-x-hidden min-w-0 flex-1 flex flex-col pb-18 md:pb-4 box-border">
         {activeTab === 'admin' ? (
-          canAccessPortal ? (
-            <DogarAdminPanel />
-          ) : (
-            <AdminLoginGate onCancel={() => setActiveTab('storefront')} />
-          )
+          <Suspense fallback={<PanelLoadingFallback />}>
+            {canAccessPortal ? (
+              <DogarAdminPanel />
+            ) : (
+              <AdminLoginGate onCancel={() => setActiveTab('storefront')} />
+            )}
+          </Suspense>
         ) : activeTab === 'products' ? (
-          canAccessEditRates ? (
-            <DogarProductEditView />
-          ) : (
-            <AdminLoginGate onCancel={() => setActiveTab('storefront')} />
-          )
+          <Suspense fallback={<PanelLoadingFallback />}>
+            {canAccessEditRates ? (
+              <DogarProductEditView />
+            ) : (
+              <AdminLoginGate onCancel={() => setActiveTab('storefront')} />
+            )}
+          </Suspense>
         ) : (
           <CatalogueStorefront onOpenAdminPOS={() => setActiveTab('admin')} />
         )}
@@ -334,17 +370,23 @@ const MainLayout: React.FC = () => {
 
       {/* Global Official Bill / Invoice Modal */}
       {selectedOrderForInvoice && (
-        <InvoiceModal
-          order={selectedOrderForInvoice}
-          onClose={() => setSelectedOrderForInvoice(null)}
-        />
+        <Suspense fallback={null}>
+          <InvoiceModal
+            order={selectedOrderForInvoice}
+            onClose={() => setSelectedOrderForInvoice(null)}
+          />
+        </Suspense>
       )}
 
       {/* Global Auth (Login / Register) Modal */}
-      <AuthModal
-        isOpen={isAuthModalOpen}
-        onClose={() => setIsAuthModalOpen(false)}
-      />
+      {isAuthModalOpen && (
+        <Suspense fallback={null}>
+          <AuthModal
+            isOpen={isAuthModalOpen}
+            onClose={() => setIsAuthModalOpen(false)}
+          />
+        </Suspense>
+      )}
 
       {/* Global Toast Notifications */}
       <ToastContainer />

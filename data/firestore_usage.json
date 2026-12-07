@@ -1,0 +1,92 @@
+{
+  "days": {
+    "2026-12-07": {
+      "devices": {
+        "dev-hulnpjr1-mx63xfxq": {
+          "deviceId": "dev-hulnpjr1-mx63xfxq",
+          "deviceLabel": "Windows Terminal",
+          "reads": 107,
+          "writes": 0,
+          "deletes": 0,
+          "cacheHits": 5,
+          "quotaExceededAt": null,
+          "lastUpdatedAt": "2026-12-07T18:48:47.432Z",
+          "byCollection": {
+            "settings": {
+              "reads": 5,
+              "writes": 0,
+              "deletes": 0
+            },
+            "demand_lists": {
+              "reads": 1,
+              "writes": 0,
+              "deletes": 0
+            },
+            "orders": {
+              "reads": 89,
+              "writes": 0,
+              "deletes": 0
+            },
+            "users": {
+              "reads": 3,
+              "writes": 0,
+              "deletes": 0
+            },
+            "customers": {
+              "reads": 5,
+              "writes": 0,
+              "deletes": 0
+            },
+            "expenses": {
+              "reads": 4,
+              "writes": 0,
+              "deletes": 0
+            }
+          }
+        },
+        "dev-gabx9une-mwmffi8c": {
+          "deviceId": "dev-gabx9une-mwmffi8c",
+          "deviceLabel": "Android Terminal",
+          "reads": 186,
+          "writes": 96,
+          "deletes": 29,
+          "cacheHits": 35,
+          "quotaExceededAt": null,
+          "lastUpdatedAt": "2026-12-07T18:07:49.737Z",
+          "byCollection": {
+            "settings": {
+              "reads": 10,
+              "writes": 67,
+              "deletes": 0
+            },
+            "users": {
+              "reads": 12,
+              "writes": 0,
+              "deletes": 0
+            },
+            "customers": {
+              "reads": 20,
+              "writes": 18,
+              "deletes": 0
+            },
+            "orders": {
+              "reads": 125,
+              "writes": 11,
+              "deletes": 29
+            },
+            "expenses": {
+              "reads": 16,
+              "writes": 0,
+              "deletes": 0
+            },
+            "demand_lists": {
+              "reads": 3,
+              "writes": 0,
+              "deletes": 0
+            }
+          }
+        }
+      }
+    }
+  }
+}

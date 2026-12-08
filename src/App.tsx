@@ -3,14 +3,38 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { Suspense, lazy, useEffect, useState } from 'react';
+import React, { Component, Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { StoreProvider, useStore } from './context/StoreContext';
 import { CatalogueStorefront } from './components/storefront/CatalogueStorefront';
 import { ToastContainer } from './components/common/ToastContainer';
 import { PWAInstallButton } from './components/common/PWAInstallButton';
 import { OfflineIndicator } from './components/common/OfflineIndicator';
-import { Store, BarChart3, Edit3, LogIn, LogOut, ShieldCheck, UserCheck, AlertTriangle, X, Loader2 } from 'lucide-react';
-import { FIRESTORE_QUOTA_UPGRADE_URL } from './lib/firebase';
+import { Store, BarChart3, Edit3, LogIn, LogOut, ShieldCheck, UserCheck, AlertTriangle, X, Loader2, RefreshCw } from 'lucide-react';
+import { FIRESTORE_QUOTA_UPGRADE_URL } from './lib/firebaseMeta';
+import { registerDogarWebMcp } from './lib/webMcp';
+
+function lazyWithRetry<T extends React.ComponentType<any>>(
+  loader: () => Promise<{ default: T }>
+) {
+  return lazy(async () => {
+    try {
+      return await loader();
+    } catch (err) {
+      try {
+        const reloadKey = 'dogar_chunk_reload_once';
+        if (typeof sessionStorage !== 'undefined' && !sessionStorage.getItem(reloadKey)) {
+          sessionStorage.setItem(reloadKey, '1');
+          if ('caches' in window) {
+            const keys = await caches.keys();
+            await Promise.all(keys.map((k) => caches.delete(k)));
+          }
+          window.location.reload();
+        }
+      } catch {}
+      throw err;
+    }
+  });
+}
 
 const loadDogarAdminPanel = () => import('./components/dashboard/DogarAdminPanel');
 const loadDogarProductEditView = () => import('./components/products/DogarProductEditView');
@@ -18,11 +42,86 @@ const loadInvoiceModal = () => import('./components/invoice/InvoiceModal');
 const loadAuthModal = () => import('./components/auth/AuthModal');
 const loadAdminLoginGate = () => import('./components/auth/AdminLoginGate');
 
-const DogarAdminPanel = lazy(() => loadDogarAdminPanel().then((m) => ({ default: m.DogarAdminPanel })));
-const DogarProductEditView = lazy(() => loadDogarProductEditView().then((m) => ({ default: m.DogarProductEditView })));
-const InvoiceModal = lazy(() => loadInvoiceModal().then((m) => ({ default: m.InvoiceModal })));
-const AuthModal = lazy(() => loadAuthModal().then((m) => ({ default: m.AuthModal })));
-const AdminLoginGate = lazy(() => loadAdminLoginGate().then((m) => ({ default: m.AdminLoginGate })));
+const DogarAdminPanel = lazyWithRetry(() => loadDogarAdminPanel().then((m) => ({ default: m.DogarAdminPanel })));
+const DogarProductEditView = lazyWithRetry(() => loadDogarProductEditView().then((m) => ({ default: m.DogarProductEditView })));
+const InvoiceModal = lazyWithRetry(() => loadInvoiceModal().then((m) => ({ default: m.InvoiceModal })));
+const AuthModal = lazyWithRetry(() => loadAuthModal().then((m) => ({ default: m.AuthModal })));
+const AdminLoginGate = lazyWithRetry(() => loadAdminLoginGate().then((m) => ({ default: m.AdminLoginGate })));
+
+class AppErrorBoundary extends Component<
+  { children: React.ReactNode },
+  { hasError: boolean; message: string }
+> {
+  constructor(props: { children: React.ReactNode }) {
+    super(props);
+    this.state = { hasError: false, message: '' };
+  }
+
+  static getDerivedStateFromError(error: Error) {
+    return { hasError: true, message: error?.message || 'Unexpected error' };
+  }
+
+  handleHardReload = async () => {
+    try {
+      if ('serviceWorker' in navigator) {
+        const regs = await navigator.serviceWorker.getRegistrations();
+        await Promise.all(regs.map((r) => r.unregister()));
+      }
+      if ('caches' in window) {
+        const keys = await caches.keys();
+        await Promise.all(keys.map((k) => caches.delete(k)));
+      }
+    } catch {}
+    window.location.reload();
+  };
+
+  handleResetCacheAndReload = async () => {
+    try {
+      localStorage.removeItem('dogar_sabzi_master_state_v2');
+      localStorage.removeItem('freshqoot_master_state_v2');
+      localStorage.removeItem('dogar_catalog_rates_cache_v1');
+      localStorage.removeItem('dogar_catalog_rates_meta_v1');
+    } catch {}
+    await this.handleHardReload();
+  };
+
+  render() {
+    if (!this.state.hasError) return this.props.children;
+    return (
+      <div className="min-h-screen bg-[#09100C] text-[#E9F1EC] flex items-center justify-center p-4">
+        <div className="max-w-md w-full rounded-2xl border border-[#223528] bg-[#121E16] p-6 space-y-4 text-center shadow-2xl">
+          <div className="w-12 h-12 rounded-2xl bg-amber-500/15 text-amber-400 flex items-center justify-center mx-auto">
+            <AlertTriangle size={24} />
+          </div>
+          <h2 className="text-lg font-black text-white">Dogar Sabzi Refresh Needed</h2>
+          <p className="text-xs text-slate-300 leading-relaxed">
+            A cached file or local data update caused a display error. Reload to restore the latest version.
+          </p>
+          <p className="text-xs text-emerald-300 leading-relaxed" dir="rtl">
+            پرانے کیشے یا نیٹ ورک کی وجہ سے صفحہ لوڈ نہیں ہو سکا۔ نیچے بٹن دبا کر ریفریش کریں۔
+          </p>
+          <div className="flex flex-col sm:flex-row gap-2 pt-1">
+            <button
+              type="button"
+              onClick={this.handleHardReload}
+              className="flex-1 min-h-[42px] px-4 rounded-xl bg-[#22C55E] text-[#051209] font-black text-xs flex items-center justify-center gap-1.5 cursor-pointer"
+            >
+              <RefreshCw size={14} />
+              <span>Reload App</span>
+            </button>
+            <button
+              type="button"
+              onClick={this.handleResetCacheAndReload}
+              className="flex-1 min-h-[42px] px-4 rounded-xl border border-[#2A4232] bg-[#17261C] text-slate-200 font-bold text-xs cursor-pointer"
+            >
+              Reset Cache &amp; Reload
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+}
 
 const PanelLoadingFallback: React.FC = () => (
   <div className="flex-1 flex items-center justify-center py-16 px-4 bg-[#09100C] text-emerald-400">
@@ -49,11 +148,22 @@ const MainLayout: React.FC = () => {
     firestoreQuotaError,
     dismissFirestoreQuotaError,
     retryFirestoreSync,
+    products,
     settings
   } = useStore();
 
   const [authDropdownOpen, setAuthDropdownOpen] = useState(false);
   const [isRetryingSync, setIsRetryingSync] = useState(false);
+  const webMcpDataRef = useRef({ products, settings });
+  webMcpDataRef.current = { products, settings };
+
+  useEffect(() => {
+    registerDogarWebMcp({
+      getProducts: () => webMcpDataRef.current.products,
+      getSettings: () => webMcpDataRef.current.settings
+    });
+  }, []);
+
   const totalCartCount = cart.reduce((sum, item) => sum + item.quantity, 0);
 
   const isOwner = currentUser?.role === 'Admin' || currentUser?.role === 'Manager';
@@ -64,8 +174,9 @@ const MainLayout: React.FC = () => {
     (currentUser?.allowedModules?.includes('buying_costs') ?? false)
   ));
 
-  // Quietly prefetch secondary interactive chunks right after first paint finishes
+  // Quietly prefetch secondary interactive chunks right after first paint only for logged-in users/active workflows
   useEffect(() => {
+    if (!currentUser && totalCartCount === 0) return;
     const timer = window.setTimeout(() => {
       loadInvoiceModal().catch(() => {});
       loadAuthModal().catch(() => {});
@@ -75,9 +186,9 @@ const MainLayout: React.FC = () => {
       if (canAccessEditRates) {
         loadDogarProductEditView().catch(() => {});
       }
-    }, 900);
+    }, 1500);
     return () => window.clearTimeout(timer);
-  }, [canAccessPortal, canAccessEditRates]);
+  }, [canAccessPortal, canAccessEditRates, currentUser, totalCartCount]);
 
   return (
     <div className={`w-full max-w-full overflow-x-hidden min-h-screen flex flex-col antialiased transition-colors box-border ${darkMode ? 'dark bg-[#09100C] text-[#E9F1EC]' : 'bg-[#F4F7F5] text-[#202923]'}`}>
@@ -176,7 +287,7 @@ const MainLayout: React.FC = () => {
                 </div>
                 <div className="text-left min-w-0">
                   <div className="text-[11px] sm:text-xs font-bold leading-tight max-w-[80px] sm:max-w-[100px] truncate text-slate-800 dark:text-slate-100">
-                    {currentUser.name.split(' ')[0]}
+                    {(currentUser.name || 'User').split(' ')[0]}
                   </div>
                   <div className="text-[9px] font-bold text-[#16834A] dark:text-[#22C55E] uppercase tracking-wider leading-none">
                     {currentUser.role}
@@ -397,8 +508,10 @@ const MainLayout: React.FC = () => {
 
 export default function App() {
   return (
-    <StoreProvider>
-      <MainLayout />
-    </StoreProvider>
+    <AppErrorBoundary>
+      <StoreProvider>
+        <MainLayout />
+      </StoreProvider>
+    </AppErrorBoundary>
   );
 }

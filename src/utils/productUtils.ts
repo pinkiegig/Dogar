@@ -32,7 +32,7 @@ export function sortProductsBySales(products: Product[], orders?: Order[]): Prod
     if (salesB !== salesA) {
       return salesB - salesA; // Highest sales first
     }
-    return a.name.localeCompare(b.name);
+    return (a.name || '').localeCompare(b.name || '');
   });
 }
 

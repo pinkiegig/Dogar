@@ -3,6 +3,10 @@
   AddType application/javascript .js .mjs
   AddType text/css .css
   AddType application/manifest+json .webmanifest
+  AddType application/json .json
+  AddType application/xml .xml
+  AddType text/markdown .md
+  AddType text/plain .txt
   AddType application/wasm .wasm
   AddType image/svg+xml .svg
 </IfModule>
@@ -14,14 +18,36 @@
   <FilesMatch "^(index\.html|sw\.js)$">
     Header set Cache-Control "no-cache, no-store, must-revalidate"
   </FilesMatch>
+  <FilesMatch "^index\.html$">
+    Header set Link "</llms.txt>; rel=\"alternate\"; type=\"text/plain\", </index.md>; rel=\"alternate\"; type=\"text/markdown\", </sitemap.xml>; rel=\"sitemap\"; type=\"application/xml\", </.well-known/mcp/server-card.json>; rel=\"describedby\"; type=\"application/json\""
+    Header set Content-Signal "ai-train=yes, search=yes, ai-input=yes"
+    Header append Vary "Accept"
+  </FilesMatch>
+  <FilesMatch "^index\.md$">
+    Header set Content-Type "text/markdown; charset=utf-8"
+    Header append Vary "Accept"
+  </FilesMatch>
 </IfModule>
 
-# Single Page Application Fallback (Do not rewrite existing files, assets, or /api)
+# Serve real HTTP 404 for unknown URLs instead of soft-404 index.html
+ErrorDocument 404 /404.html
+
+# Content Negotiation & Explicit SPA Routes Only
 <IfModule mod_rewrite.c>
   RewriteEngine On
-  RewriteRule ^index\.html$ - [L]
-  RewriteCond %{REQUEST_FILENAME} !-f
-  RewriteCond %{REQUEST_FILENAME} !-d
-  RewriteCond %{REQUEST_URI} !^/api/
-  RewriteRule . index.html [L]
+
+  # Serve Markdown when an agent sends Accept: text/markdown on homepage
+  RewriteCond %{HTTP:Accept} text/markdown [NC]
+  RewriteRule ^/?(index\.html)?$ index.md [L,T=text/markdown]
+
+  # Friendly aliases without .html extension
+  RewriteRule ^/?(about|contact|privacy|terms)/?$ $1.html [L]
+
+  # Skip existing files and directories (including /.well-known/mcp/server-card.json, llms.txt, sitemap.xml)
+  RewriteCond %{REQUEST_FILENAME} -f [OR]
+  RewriteCond %{REQUEST_FILENAME} -d
+  RewriteRule ^ - [L]
+
+  # Only rewrite known SPA entry routes to index.html; let all other unknown URLs return real 404
+  RewriteRule ^/?(catalogue|products|admin)/?$ index.html [L]
 </IfModule>

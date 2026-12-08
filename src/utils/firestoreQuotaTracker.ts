@@ -280,8 +280,27 @@ function getQuotaDeviceLabel(): string {
   }
 }
 
+const API_UNAVAILABLE_SESSION_KEY = 'dogar_api_backend_unavailable';
+
+function isApiBackendKnownUnavailable(): boolean {
+  try {
+    return typeof sessionStorage !== 'undefined' && sessionStorage.getItem(API_UNAVAILABLE_SESSION_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function markApiBackendUnavailable() {
+  try {
+    if (typeof sessionStorage !== 'undefined') {
+      sessionStorage.setItem(API_UNAVAILABLE_SESSION_KEY, '1');
+    }
+  } catch {}
+}
+
 export async function reportUsageToServer(keepalive = false): Promise<FirestoreUsageMetrics | null> {
   if (typeof window === 'undefined' || typeof fetch === 'undefined') return null;
+  if (isApiBackendKnownUnavailable()) return null;
   ensureTodayUsage();
   const sentSnapshot = {
     dayKey: usageState.dayKey,
@@ -308,7 +327,13 @@ export async function reportUsageToServer(keepalive = false): Promise<FirestoreU
         byCollection: sentSnapshot.byCollection
       })
     });
-    if (!res.ok) return null;
+    const contentType = res.headers.get('content-type') || '';
+    if (!res.ok || !contentType.includes('application/json')) {
+      if (res.status === 404 || res.status === 405 || !contentType.includes('application/json')) {
+        markApiBackendUnavailable();
+      }
+      return null;
+    }
     const payload = await res.json();
     if (payload?.usage) {
       lastReportedSnapshot = sentSnapshot;
@@ -342,10 +367,15 @@ export async function fetchFirestoreUsageMetrics(): Promise<FirestoreUsageMetric
   const reported = await reportUsageToServer();
   if (reported) return reported;
 
-  if (typeof window !== 'undefined' && typeof fetch !== 'undefined') {
+  if (typeof window !== 'undefined' && typeof fetch !== 'undefined' && !isApiBackendKnownUnavailable()) {
     try {
       const res = await fetch(`/api/firestore/usage?dayKey=${encodeURIComponent(usageState.dayKey)}`);
-      if (res.ok) {
+      const contentType = res.headers.get('content-type') || '';
+      if (!res.ok || !contentType.includes('application/json')) {
+        if (res.status === 404 || !contentType.includes('application/json')) {
+          markApiBackendUnavailable();
+        }
+      } else {
         const data = await res.json();
         const metrics: FirestoreUsageMetrics = {
           dayKey: data.dayKey || usageState.dayKey,

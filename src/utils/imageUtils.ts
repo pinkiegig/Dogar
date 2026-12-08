@@ -33,6 +33,20 @@ export function isPlaceholderImage(src?: string | null): boolean {
   );
 }
 
+const DEFAULT_STOCK_IMAGES = new Set([
+  DEFAULT_PRODUCT_IMAGE,
+  '/images/fresh_vegetables_basket_1793434096925.jpg',
+  '/images/fresh_lahore_tomatoes_1793434098553.jpg',
+  '/images/farm_leafy_spinach_1793434098872.jpg',
+  '/images/fresh_potatoes_onions_1793434099256.jpg'
+]);
+
+export function isCustomUploadedProductImage(img?: string): boolean {
+  if (isPlaceholderImage(img)) return false;
+  const trimmed = img!.trim();
+  return !DEFAULT_STOCK_IMAGES.has(trimmed);
+}
+
 /**
  * Returns true if the string holds an embedded raster Base64 data URI (uploaded gallery photo).
  */

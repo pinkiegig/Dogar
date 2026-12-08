@@ -1,0 +1,34 @@
+# Dogar Sabzi
+
+> Fresh wholesale and retail vegetables, fruits, and daily mandi produce from Multan Chungi Sabzi Mandi, Lahore, Pakistan. Browse daily updated rates in PKR, place online delivery orders via WhatsApp or cart checkout, and receive instant digital invoices.
+
+Dogar Sabzi is owned and operated by Alam Sher in Lahore, Pakistan. We supply farm-fresh vegetables, seasonal fruits, potatoes, onions, tomatoes, leafy greens, and kitchen herbs to households, restaurants, and caterers across Lahore.
+
+## Core Pages
+
+- [Home & Daily Mandi Catalogue](https://dogarsabzi.shop/): Live searchable catalogue of vegetables and fruits with daily PKR mandi rates per KG, 5 KG, half KG, pao, and piece.
+- [About Dogar Sabzi](https://dogarsabzi.shop/about.html): Store story, sourcing directly from Multan Chungi Sabzi Mandi Lahore, quality standards, and delivery coverage.
+- [Contact & Location](https://dogarsabzi.shop/contact.html): Phone, WhatsApp ordering (`+92-321-8823388`), Lahore mandi address, operating hours, and bank/JazzCash payment details.
+- [Privacy Policy](https://dogarsabzi.shop/privacy.html): How Dogar Sabzi handles customer phone numbers, delivery addresses, and order records.
+- [Terms of Service](https://dogarsabzi.shop/terms.html): Pricing updates, weight tolerance, doorstep quality check, and delivery policy.
+
+## Product Categories
+
+- [Vegetables](https://dogarsabzi.shop/?category=Vegetables): Aloo (Potatoes), Pyaz (Onions), Tamatar (Tomatoes), Adrak (Ginger), Lehsan (Garlic), Sabz Mirch, Shimla Mirch, Gobhi, Matar, Palak, and seasonal produce.
+- [Fruits](https://dogarsabzi.shop/?category=Fruits): Daily fresh seasonal fruits sourced directly from Lahore fruit mandi.
+- [Spices & Herbs](https://dogarsabzi.shop/?category=Spices): Fresh dhaniya, podina, lemon, green chilies, and kitchen essentials.
+
+## Machine-Readable & Agent Endpoints
+
+- [XML Sitemap](https://dogarsabzi.shop/sitemap.xml): Canonical URL index for crawlers.
+- [Markdown Store Summary](https://dogarsabzi.shop/index.md): Direct Markdown representation of the storefront (also returned when sending `Accept: text/markdown` to `/`).
+- [MCP Server Card](https://dogarsabzi.shop/.well-known/mcp/server-card.json): Model Context Protocol metadata and in-browser WebMCP tool descriptions.
+
+## Contact Details
+
+- **Business Name**: Dogar Sabzi
+- **Location**: Multan Chungi Sabzi Mandi, Lahore, Punjab, Pakistan
+- **Phone & WhatsApp**: +92-321-8823388 (`0321-8823388`)
+- **Email**: info@dogarsabzi.shop
+- **Currency**: PKR (Pakistani Rupee)
+- **Payment Methods**: Cash on Delivery, JazzCash (`03008540545` - Alam Sher), MCB Bank Transfer (`1166043241000889` - Alam Sher)

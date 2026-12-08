@@ -1,0 +1,91 @@
+{
+  "$schema": "https://modelcontextprotocol.io/schemas/server-card/v1.json",
+  "version": "1.0.0",
+  "protocolVersion": "2025-03-26",
+  "name": "dogar-sabzi",
+  "title": "Dogar Sabzi – Daily Mandi Rates & Online Catalogue",
+  "description": "Wholesale and retail fresh vegetable & fruit store at Multan Chungi Sabzi Mandi, Lahore. Provides live PKR mandi prices, search, and store information via WebMCP.",
+  "url": "https://dogarsabzi.shop",
+  "homepage": "https://dogarsabzi.shop/",
+  "documentation": "https://dogarsabzi.shop/llms.txt",
+  "contact": {
+    "name": "Alam Sher (Owner) - Dogar Sabzi",
+    "email": "info@dogarsabzi.shop",
+    "telephone": "+92-321-8823388",
+    "url": "https://dogarsabzi.shop/contact.html"
+  },
+  "transport": {
+    "type": "webmcp",
+    "browserGlobal": "navigator.modelContext"
+  },
+  "capabilities": {
+    "tools": {
+      "listChanged": false
+    },
+    "resources": {
+      "subscribe": false,
+      "listChanged": false
+    }
+  },
+  "tools": [
+    {
+      "name": "search_vegetables",
+      "description": "Search fresh vegetables, fruits, herbs, and spices with current daily PKR rates from Dogar Sabzi Lahore.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "description": "English or Roman Urdu produce name (e.g. Aloo, Tomato, Pyaz, Palak)"
+          },
+          "category": {
+            "type": "string",
+            "description": "Optional category filter such as Vegetables, Fruits, or Spices"
+          },
+          "limit": {
+            "type": "number",
+            "description": "Maximum results to return (default 20)"
+          }
+        }
+      }
+    },
+    {
+      "name": "get_daily_rates",
+      "description": "Return today's active vegetable and fruit rate list sorted by popularity.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "category": {
+            "type": "string",
+            "description": "Optional category name or All"
+          }
+        }
+      }
+    },
+    {
+      "name": "get_store_info",
+      "description": "Get Dogar Sabzi store location, WhatsApp/phone contact, delivery fee, and payment account details.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      }
+    }
+  ],
+  "resources": [
+    {
+      "uri": "https://dogarsabzi.shop/llms.txt",
+      "name": "Dogar Sabzi LLMs Summary",
+      "mimeType": "text/plain"
+    },
+    {
+      "uri": "https://dogarsabzi.shop/index.md",
+      "name": "Dogar Sabzi Storefront Markdown",
+      "mimeType": "text/markdown"
+    },
+    {
+      "uri": "https://dogarsabzi.shop/sitemap.xml",
+      "name": "Dogar Sabzi Sitemap",
+      "mimeType": "application/xml"
+    }
+  ]
+}

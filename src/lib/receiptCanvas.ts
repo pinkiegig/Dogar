@@ -108,8 +108,8 @@ function drawJazzCashLogo(ctx: CanvasRenderingContext2D, x: number, y: number, s
   ctx.restore();
 }
 
-const MCB_LOGO_PATH = '/assets/aistudio/image_f0d246a1.png';
-const JAZZCASH_LOGO_PATH = '/assets/aistudio/image_bd5446b9.png';
+const MCB_LOGO_PATH = '/images/mcb-logo.png';
+const JAZZCASH_LOGO_PATH = '/images/jazzcash-logo.png';
 
 function drawContainedLogoCard(
   ctx: CanvasRenderingContext2D,

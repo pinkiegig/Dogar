@@ -52,10 +52,26 @@ export default defineConfig(() => {
           ],
         },
         workbox: {
-          maximumFileSizeToCacheInBytes: 10 * 1024 * 1024,
+          maximumFileSizeToCacheInBytes: 3 * 1024 * 1024,
           cleanupOutdatedCaches: true,
-          globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
-          navigateFallbackDenylist: [/^\/api\//, /^\/assets\//],
+          globPatterns: ['**/*.{js,css,html,ico,png,jpg,jpeg,svg,woff,woff2}'],
+          globIgnores: [
+            '**/assets/aistudio/**',
+            '**/assets/firebase-*.js',
+            '**/assets/recharts-*.js',
+            '**/assets/DogarAdminPanel-*.js',
+            '**/assets/DogarProductEditView-*.js',
+            '**/assets/AdminLoginGate-*.js',
+            '**/assets/html2canvas-*.js',
+            '**/about.html',
+            '**/contact.html',
+            '**/privacy.html',
+            '**/terms.html',
+            '**/404.html',
+            '**/index.md'
+          ],
+          navigateFallback: null,
+          navigateFallbackDenylist: [/^\/api\//, /^\/assets\//, /^\/\.well-known\//],
           runtimeCaching: [
             {
               urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
@@ -101,11 +117,21 @@ export default defineConfig(() => {
       rollupOptions: {
         output: {
           manualChunks(id) {
-            if (id.includes('node_modules/recharts') || id.includes('node_modules/d3-')) {
-              return 'recharts';
+            if (
+              id.includes('node_modules/react/') ||
+              id.includes('node_modules/react-dom/') ||
+              id.includes('node_modules/scheduler/')
+            ) {
+              return 'react-vendor';
             }
             if (id.includes('node_modules/firebase') || id.includes('node_modules/@firebase')) {
               return 'firebase';
+            }
+            if (id.includes('node_modules/recharts') || id.includes('node_modules/d3-') || id.includes('node_modules/victory-vendor')) {
+              return 'recharts';
+            }
+            if (id.includes('node_modules/html2canvas')) {
+              return 'html2canvas';
             }
             if (id.includes('node_modules/lucide-react')) {
               return 'icons';

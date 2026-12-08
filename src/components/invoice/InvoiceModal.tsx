@@ -25,8 +25,8 @@ interface InvoiceModalProps {
   onClose: () => void;
 }
 
-const MCB_LOGO_SRC = '/assets/aistudio/image_f0d246a1.png';
-const JAZZCASH_LOGO_SRC = '/assets/aistudio/image_bd5446b9.png';
+const MCB_LOGO_SRC = '/images/mcb-logo.png';
+const JAZZCASH_LOGO_SRC = '/images/jazzcash-logo.png';
 
 export const InvoiceModal: React.FC<InvoiceModalProps> = ({ order, onClose }) => {
   const { settings, showToast, currentUser, setIsAuthModalOpen, deleteOrder } = useStore();

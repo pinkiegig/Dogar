@@ -528,6 +528,12 @@ const publicImagesPath = path.join(__dirname, 'public', 'images');
 const srcImagesPath = path.join(__dirname, 'src', 'assets', 'images');
 const publicPath = path.join(__dirname, 'public');
 
+const AI_DISCOVERY_LINK_HEADER =
+  '</llms.txt>; rel="alternate"; type="text/plain", ' +
+  '</index.md>; rel="alternate"; type="text/markdown", ' +
+  '</sitemap.xml>; rel="sitemap"; type="application/xml", ' +
+  '</.well-known/mcp/server-card.json>; rel="describedby"; type="application/json"';
+
 const staticMimeHeaders = (res: express.Response, filePath: string) => {
   const lower = filePath.toLowerCase();
   if (lower.endsWith('.js') || lower.endsWith('.mjs')) {
@@ -536,6 +542,12 @@ const staticMimeHeaders = (res: express.Response, filePath: string) => {
     res.setHeader('Content-Type', 'text/css; charset=utf-8');
   } else if (lower.endsWith('.webmanifest')) {
     res.setHeader('Content-Type', 'application/manifest+json; charset=utf-8');
+  } else if (lower.endsWith('.json')) {
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+  } else if (lower.endsWith('.xml')) {
+    res.setHeader('Content-Type', 'application/xml; charset=utf-8');
+  } else if (lower.endsWith('.md')) {
+    res.setHeader('Content-Type', 'text/markdown; charset=utf-8');
   } else if (lower.endsWith('.svg')) {
     res.setHeader('Content-Type', 'image/svg+xml');
   } else if (lower.endsWith('.wasm')) {
@@ -547,6 +559,12 @@ const staticMimeHeaders = (res: express.Response, filePath: string) => {
   } else if (filePath.includes(`${path.sep}dist${path.sep}assets${path.sep}`)) {
     res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
   }
+
+  if (lower.endsWith('index.html')) {
+    res.setHeader('Link', AI_DISCOVERY_LINK_HEADER);
+    res.setHeader('Content-Signal', 'ai-train=yes, search=yes, ai-input=yes');
+    res.setHeader('Vary', 'Accept');
+  }
 };
 
 app.use('/uploads', express.static(UPLOAD_DIR));
@@ -557,6 +575,28 @@ app.use('/assets/images', express.static(srcImagesPath));
 app.use('/src/assets/images', express.static(publicImagesPath));
 app.use('/src/assets/images', express.static(srcImagesPath));
 
+// Explicit AI & Agent Discovery + Markdown Content Negotiation Middleware
+app.use((req, res, next) => {
+  if (req.method !== 'GET' && req.method !== 'HEAD') return next();
+  const reqPath = req.path;
+
+  if (reqPath === '/' || reqPath === '/index.html') {
+    res.setHeader('Link', AI_DISCOVERY_LINK_HEADER);
+    res.setHeader('Content-Signal', 'ai-train=yes, search=yes, ai-input=yes');
+    res.setHeader('Vary', 'Accept');
+
+    const accept = String(req.headers.accept || '').toLowerCase();
+    if (accept.includes('text/markdown') && req.accepts(['text/html', 'text/markdown']) === 'text/markdown') {
+      const mdPath = path.join(publicPath, 'index.md');
+      if (fs.existsSync(mdPath)) {
+        res.setHeader('Content-Type', 'text/markdown; charset=utf-8');
+        return res.sendFile(mdPath);
+      }
+    }
+  }
+  return next();
+});
+
 // Start dev or production server
 async function startServer() {
   const distPath = path.join(__dirname, 'dist');
@@ -565,7 +605,7 @@ async function startServer() {
   const isDev = process.env.NODE_ENV === 'development' || !hasDist;
 
   if (isDev) {
-    app.use(express.static(publicPath, { setHeaders: staticMimeHeaders }));
+    app.use(express.static(publicPath, { dotfiles: 'allow', setHeaders: staticMimeHeaders }));
     process.env.DISABLE_HMR = process.env.DISABLE_HMR || 'true';
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
@@ -628,16 +668,35 @@ async function startServer() {
 
     app.use(vite.middlewares);
   } else {
-    app.use(express.static(distPath, { setHeaders: staticMimeHeaders }));
-    app.use(express.static(publicPath, { setHeaders: staticMimeHeaders }));
+    app.use(express.static(distPath, { dotfiles: 'allow', setHeaders: staticMimeHeaders }));
+    app.use(express.static(publicPath, { dotfiles: 'allow', setHeaders: staticMimeHeaders }));
 
-    // Never return index.html for missing JS/CSS/asset module requests
+    // Friendly aliases for static info pages
+    app.get('/about', (_req, res) => res.sendFile(path.join(publicPath, 'about.html')));
+    app.get('/contact', (_req, res) => res.sendFile(path.join(publicPath, 'contact.html')));
+    app.get('/privacy', (_req, res) => res.sendFile(path.join(publicPath, 'privacy.html')));
+    app.get('/terms', (_req, res) => res.sendFile(path.join(publicPath, 'terms.html')));
+
+    const validSpaRoutes = new Set(['/', '/index.html', '/catalogue', '/products', '/admin']);
+
+    // Serve SPA shell only on known app routes; return real HTTP 404 on unknown/missing paths
     app.get('*', (req, res) => {
       if (/\.(js|mjs|cjs|jsx|ts|tsx|css|map|wasm|json|webmanifest|png|jpe?g|webp|gif|svg|ico|woff2?)$/i.test(req.path)) {
         return res.status(404).type('application/javascript').send('// Asset not found');
       }
-      res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
-      return res.sendFile(distIndexPath);
+      const cleanPath = req.path.length > 1 ? req.path.replace(/\/+$/, '') : req.path;
+      if (validSpaRoutes.has(cleanPath)) {
+        res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+        res.setHeader('Link', AI_DISCOVERY_LINK_HEADER);
+        res.setHeader('Content-Signal', 'ai-train=yes, search=yes, ai-input=yes');
+        res.setHeader('Vary', 'Accept');
+        return res.sendFile(distIndexPath);
+      }
+      const notFoundPath = path.join(publicPath, '404.html');
+      if (fs.existsSync(notFoundPath)) {
+        return res.status(404).sendFile(notFoundPath);
+      }
+      return res.status(404).send('404 Not Found');
     });
   }
 

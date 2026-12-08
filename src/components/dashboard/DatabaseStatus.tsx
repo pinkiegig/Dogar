@@ -11,7 +11,7 @@ import {
   Zap
 } from 'lucide-react';
 import { useStore } from '../../context/StoreContext';
-import { FIRESTORE_USAGE_CONSOLE_URL } from '../../lib/firebase';
+import { FIRESTORE_USAGE_CONSOLE_URL } from '../../lib/firebaseMeta';
 import {
   FIRESTORE_FREE_TIER_LIMITS,
   FirestoreUsageMetrics,

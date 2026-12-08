@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { Suspense, lazy, useMemo, useState } from 'react';
 import { 
   Plus, 
   Minus, 
@@ -10,7 +10,10 @@ import { useStore } from '../../context/StoreContext';
 import { UnitType } from '../../types';
 import { resolveProductImage, resolveProductFallbackImage, handleImageFallback } from '../../utils/imageUtils';
 import { sortProductsBySales, getProductSalesCount, formatSalesLabel } from '../../utils/productUtils';
-import { CartCheckoutModal } from './CartCheckoutModal';
+
+const CartCheckoutModal = lazy(() =>
+  import('./CartCheckoutModal').then((m) => ({ default: m.CartCheckoutModal }))
+);
 
 interface CatalogueStorefrontProps {
   onOpenAdminPOS?: () => void;
@@ -59,8 +62,10 @@ export const CatalogueStorefront: React.FC<CatalogueStorefrontProps> = () => {
     const q = searchQuery.trim().toLowerCase();
     const selLower = selectedCategory.toLowerCase();
     return salesSortedProducts.filter(product => {
-      if (!product.isActive) return false;
-      const catLower = product.category.toLowerCase();
+      if (!product || product.isActive === false) return false;
+      const catLower = (product.category || 'Vegetables').toLowerCase();
+      const nameLower = (product.name || '').toLowerCase();
+      const urduLower = (product.urduName || '').toLowerCase();
       const matchesCategory =
         selectedCategory === 'All'
           ? true
@@ -70,8 +75,8 @@ export const CatalogueStorefront: React.FC<CatalogueStorefrontProps> = () => {
       if (!matchesCategory) return false;
       if (!q) return true;
       return (
-        product.name.toLowerCase().includes(q) ||
-        (product.urduName && product.urduName.toLowerCase().includes(q)) ||
+        nameLower.includes(q) ||
+        (Boolean(urduLower) && urduLower.includes(q)) ||
         catLower.includes(q)
       );
     });
@@ -147,7 +152,15 @@ export const CatalogueStorefront: React.FC<CatalogueStorefrontProps> = () => {
       </div>
 
       {/* Product Grid: 1 column on mobile, 2 columns on tablet/desktop */}
-      <main className="px-3 sm:px-6 py-1.5 max-w-5xl mx-auto w-full max-w-full overflow-x-hidden min-w-0 flex-1 box-border">
+      <section aria-label="Fresh Mandi Vegetable Catalogue" className="px-3 sm:px-6 py-1.5 max-w-5xl mx-auto w-full max-w-full overflow-x-hidden min-w-0 flex-1 box-border">
+        <div className="flex items-center justify-between gap-2 mb-2 px-0.5">
+          <h2 className="text-xs sm:text-sm font-extrabold tracking-tight text-slate-700 dark:text-slate-200">
+            {selectedCategory === 'All' ? 'All Fresh Produce' : `${selectedCategory} — Today's Mandi Rates`}
+          </h2>
+          <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400 tabular-nums">
+            {filteredProducts.length} items
+          </span>
+        </div>
         {filteredProducts.length === 0 ? (
           <div className={`w-full max-w-full overflow-x-hidden py-16 px-4 rounded-2xl border text-center space-y-2 ${
             darkMode ? 'bg-[#121E16] border-[#1F3325]' : 'bg-white border-slate-200'
@@ -186,10 +199,10 @@ export const CatalogueStorefront: React.FC<CatalogueStorefrontProps> = () => {
 
                   {/* Product Title & Unboxed Price Metadata */}
                   <div className="flex-1 min-w-0">
-                    <h3 className="text-sm font-bold line-clamp-2 leading-snug text-slate-900 dark:text-white" title={product.name}>
-                      {product.name}
+                    <h3 className="text-sm font-bold line-clamp-2 leading-snug text-slate-900 dark:text-white" title={product.name || ''}>
+                      {product.name || 'Vegetable'}
                     </h3>
-                    {!product.name.includes('(') && Boolean(product.urduName) && (
+                    {!(product.name || '').includes('(') && Boolean(product.urduName) && (
                       <p className="text-xs text-[#22C55E] truncate leading-tight mt-0.5">
                         {product.urduName}
                       </p>
@@ -261,7 +274,38 @@ export const CatalogueStorefront: React.FC<CatalogueStorefrontProps> = () => {
             })}
           </div>
         )}
-      </main>
+      </section>
+
+      {/* Store Info & Commercial Legibility Footer */}
+      <footer className={`mt-6 px-3 sm:px-6 py-5 border-t text-xs max-w-5xl mx-auto w-full box-border ${
+        darkMode ? 'border-[#1E2F24] text-slate-400' : 'border-slate-200 text-slate-600'
+      }`}>
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <address className="not-italic space-y-1">
+            <div className="font-bold text-slate-800 dark:text-slate-200">
+              Dogar Sabzi — Multan Chungi Sabzi Mandi, Lahore
+            </div>
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px]">
+              <a href="tel:+923218823388" className="text-[#16834A] dark:text-[#22C55E] font-semibold hover:underline">
+                Tel: +92-321-8823388
+              </a>
+              <a href="https://wa.me/923218823388" target="_blank" rel="noopener noreferrer" className="hover:underline">
+                WhatsApp Order
+              </a>
+              <a href="mailto:info@dogarsabzi.shop" className="hover:underline">
+                info@dogarsabzi.shop
+              </a>
+            </div>
+          </address>
+          <nav aria-label="Store policies and information" className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] font-semibold">
+            <a href="./about.html" className="hover:text-[#22C55E] transition-colors">About</a>
+            <a href="./contact.html" className="hover:text-[#22C55E] transition-colors">Contact</a>
+            <a href="./privacy.html" className="hover:text-[#22C55E] transition-colors">Privacy</a>
+            <a href="./terms.html" className="hover:text-[#22C55E] transition-colors">Terms</a>
+            <a href="./llms.txt" className="hover:text-[#22C55E] transition-colors">llms.txt</a>
+          </nav>
+        </div>
+      </footer>
 
       {/* Floating Cart Bar positioned cleanly above Mobile Bottom Nav */}
       {totalCartCount > 0 && (
@@ -282,12 +326,16 @@ export const CatalogueStorefront: React.FC<CatalogueStorefrontProps> = () => {
         </div>
       )}
 
-      {/* Cart & Order Checkout Drawer Modal */}
-      <CartCheckoutModal
-        isOpen={isCartModalOpen}
-        onClose={() => setIsCartModalOpen(false)}
-        onAddMore={() => setIsCartModalOpen(false)}
-      />
+      {/* Cart & Order Checkout Drawer Modal (lazy loaded when opened) */}
+      {isCartModalOpen && (
+        <Suspense fallback={null}>
+          <CartCheckoutModal
+            isOpen={isCartModalOpen}
+            onClose={() => setIsCartModalOpen(false)}
+            onAddMore={() => setIsCartModalOpen(false)}
+          />
+        </Suspense>
+      )}
     </div>
   );
 };

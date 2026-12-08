@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { memo, useCallback, useEffect, useMemo, useState } from 'react';
 import {
   X,
   Search,
@@ -14,7 +14,7 @@ import { resolveProductImage, resolveProductFallbackImage, handleImageFallback }
 import { buildMandiDemandCatalog, MandiCatalogEntry } from '../../data/mandiDemandCatalog';
 import {
   getQuickPackOptions,
-  formatQuickPackButtonLabel,
+  formatQuickPackCompactLabel,
   formatDemandInputToken,
   formatDemandPackLabel,
   formatDemandTotalLabel,
@@ -47,6 +47,218 @@ const FILTER_TABS: SelectorFilterTab[] = [
   'Fruit'
 ];
 
+interface DemandCatalogCardProps {
+  item: MandiCatalogEntry;
+  index: number;
+  draft: DraftEntry;
+  darkMode: boolean;
+  onToggleSelect: (key: string) => void;
+  onCycleUnit: (key: string) => void;
+  onRawPacksChange: (key: string, val: string) => void;
+  onAddQuickPack: (key: string, amount: number) => void;
+  onRemovePackAt: (key: string, idx: number) => void;
+  onNoteChange: (key: string, note: string) => void;
+}
+
+const DemandCatalogCard = memo<DemandCatalogCardProps>(({
+  item,
+  index,
+  draft,
+  darkMode,
+  onToggleSelect,
+  onCycleUnit,
+  onRawPacksChange,
+  onAddQuickPack,
+  onRemovePackAt,
+  onNoteChange
+}) => {
+  const total = Number(draft.packs.reduce((s, n) => s + n, 0).toFixed(3));
+  const quickButtons = getQuickPackOptions(draft.unitType);
+
+  return (
+    <div
+      className={`[content-visibility:auto] [contain-intrinsic-size:auto_245px] w-full max-w-full overflow-x-hidden min-w-0 rounded-2xl p-3 sm:p-3.5 border transition-colors space-y-2.5 ${
+        draft.selected
+          ? darkMode
+            ? 'bg-[#132219] border-[#22C55E]/75 shadow-sm shadow-emerald-950/30'
+            : 'bg-emerald-50/40 border-emerald-500 shadow-xs'
+          : darkMode
+            ? 'bg-[#121E16] border-[#1F3325]'
+            : 'bg-white border-slate-200'
+      }`}
+    >
+      {/* Card Header: Photo with Rank Badge, Name & Urdu, Unit Switcher, Select Toggle */}
+      <div className="flex items-center justify-between gap-2.5 min-w-0">
+        <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
+          <div className="relative w-14 h-14 sm:w-16 sm:h-16 shrink-0">
+            <div className={`w-full h-full rounded-xl overflow-hidden border shadow-2xs ${
+              darkMode ? 'border-white/15 bg-white' : 'border-emerald-200 bg-white'
+            }`}>
+              <img
+                src={resolveProductImage(item)}
+                alt={item.name}
+                loading={index < 8 ? 'eager' : 'lazy'}
+                decoding="async"
+                onError={(e) => handleImageFallback(e, resolveProductFallbackImage(item))}
+                referrerPolicy="no-referrer"
+                className="w-full h-full object-cover"
+              />
+            </div>
+            <span
+              className={`absolute -top-1 -left-1 z-10 px-1.5 py-0.5 rounded-md font-black text-[10px] leading-none shadow-sm tabular-nums ${
+                draft.selected
+                  ? 'bg-[#22C55E] text-[#051209]'
+                  : 'bg-amber-400 text-slate-950'
+              }`}
+            >
+              #{index + 1}
+            </span>
+          </div>
+
+          <div className="min-w-0 flex-1">
+            <div className="flex items-baseline gap-1.5 flex-wrap min-w-0">
+              <span className="text-[13px] sm:text-sm font-black truncate">{item.name}</span>
+              {item.urduName && (
+                <span className="text-xs font-bold text-[#22C55E] shrink-0">
+                  ({item.urduName})
+                </span>
+              )}
+            </div>
+            <div className="flex items-center flex-wrap gap-x-2 gap-y-0.5 mt-0.5 text-[11px]">
+              <button
+                type="button"
+                onClick={() => onCycleUnit(item.key)}
+                title="Click to switch unit (KG / PCS / BUNDLE / DOZEN)"
+                className="font-bold uppercase tracking-wider text-slate-400 hover:text-[#22C55E] transition-colors cursor-pointer underline decoration-dotted underline-offset-2"
+              >
+                {item.smartGroup} · {draft.unitType.toUpperCase()}
+              </button>
+              <span className="font-black text-[#22C55E] tabular-nums">
+                Total: {total > 0 ? formatDemandTotalLabel(total, draft.unitType) : `0 ${draft.unitType}`}
+              </span>
+            </div>
+          </div>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => onToggleSelect(item.key)}
+          aria-label={`Select ${item.name}`}
+          className={`w-8 h-8 rounded-xl border flex items-center justify-center cursor-pointer shrink-0 transition-all ${
+            draft.selected
+              ? 'bg-[#22C55E] border-[#22C55E] text-[#051209]'
+              : darkMode
+                ? 'bg-[#0C1410] border-[#294032] text-transparent hover:border-[#22C55E]/60'
+                : 'bg-slate-50 border-slate-300 text-transparent hover:border-emerald-500'
+          }`}
+        >
+          <Check size={16} strokeWidth={3} />
+        </button>
+      </div>
+
+      {/* Quick Weight / Pack Selector Grid (Matching Homepage 250g–10kg Design) */}
+      <div className="space-y-1.5">
+        <div className="flex items-center justify-between gap-2 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+          <span className="flex items-center gap-1">
+            <Plus size={10} className="text-[#22C55E]" />
+            Quick Add Pack ({draft.unitType}):
+          </span>
+          <span className="text-[10px] font-semibold text-slate-400">
+            Tap to add
+          </span>
+        </div>
+
+        <div
+          className={`grid gap-1 sm:gap-1.5 min-w-0 ${
+            draft.unitType === 'kg' ? 'grid-cols-6' : 'grid-cols-5'
+          }`}
+        >
+          {quickButtons.map((amt) => (
+            <button
+              key={amt}
+              type="button"
+              onClick={() => onAddQuickPack(item.key, amt)}
+              className={`min-h-[34px] px-0.5 py-1 rounded-lg border text-[11px] leading-none whitespace-nowrap transition-transform cursor-pointer active:scale-95 text-center tabular-nums font-bold ${
+                darkMode
+                  ? 'bg-[#16271C] border-[#24402E] text-[#22C55E] hover:border-[#22C55E]/70 hover:bg-[#1C3324] active:bg-[#22C55E] active:text-[#051209]'
+                  : 'bg-emerald-50/70 border-emerald-200 text-[#16834A] hover:border-emerald-400 hover:bg-emerald-100/70 active:bg-emerald-600 active:text-white'
+              }`}
+            >
+              {formatQuickPackCompactLabel(amt, draft.unitType)}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Comma-Separated Packs Input */}
+      <div className={`flex items-center rounded-xl border overflow-hidden ${
+        darkMode ? 'bg-[#0A110D] border-[#23392B]' : 'bg-white border-slate-200'
+      }`}>
+        <input
+          type="text"
+          value={draft.rawText}
+          onChange={(e) => onRawPacksChange(item.key, e.target.value)}
+          placeholder={
+            draft.unitType === 'kg'
+              ? 'Custom packs: e.g. 250g, 500g, 1, 5, 10'
+              : `Custom: e.g. ${quickButtons.slice(0, 3).join(', ')}`
+          }
+          className="flex-1 min-w-0 px-3 py-1.5 text-base sm:text-xs font-mono font-bold bg-transparent focus:outline-none tabular-nums"
+        />
+        <button
+          type="button"
+          onClick={() => onCycleUnit(item.key)}
+          title="Click to switch unit"
+          className={`px-2.5 py-1.5 text-[11px] font-bold border-l cursor-pointer transition-colors ${
+            darkMode
+              ? 'border-[#23392B] text-slate-300 hover:text-[#22C55E] bg-[#0F1913]'
+              : 'border-slate-200 text-slate-600 hover:text-emerald-700 bg-slate-50'
+          }`}
+        >
+          {draft.unitType}
+        </button>
+      </div>
+
+      {/* Active Individual Pack Chips (Click x to remove) */}
+      {draft.packs.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1 pt-0.5">
+          {draft.packs.map((packVal, idx) => (
+            <button
+              key={`${item.key}-p-${idx}`}
+              type="button"
+              onClick={() => onRemovePackAt(item.key, idx)}
+              title="Click to remove this pack"
+              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[11px] font-bold tabular-nums cursor-pointer transition-colors ${
+                darkMode
+                  ? 'bg-[#0C1410] border-[#24392C] text-slate-200 hover:border-rose-500/50 hover:text-rose-400'
+                  : 'bg-slate-50 border-slate-200 text-slate-700 hover:border-rose-300 hover:text-rose-600'
+              }`}
+            >
+              <span>{formatDemandPackLabel(packVal, draft.unitType)}</span>
+              <X size={11} className="text-slate-400" />
+            </button>
+          ))}
+        </div>
+      )}
+
+      {/* Quality / Packing Note Input */}
+      <input
+        type="text"
+        value={draft.note}
+        onChange={(e) => onNoteChange(item.key, e.target.value)}
+        placeholder="Note / quality (e.g. Achi quality, Medium size, Fresh stock)..."
+        className={`w-full px-3 py-1.5 rounded-xl border text-[11px] focus:outline-none focus:border-[#22C55E] ${
+          darkMode
+            ? 'bg-[#0A110D] border-[#1F3226] text-slate-200 placeholder:text-slate-500'
+            : 'bg-slate-50 border-slate-200 text-slate-700 placeholder:text-slate-400'
+        }`}
+      />
+    </div>
+  );
+});
+
+DemandCatalogCard.displayName = 'DemandCatalogCard';
+
 export const DemandSelectorModal: React.FC<DemandSelectorModalProps> = ({
   isOpen,
   onClose,
@@ -62,6 +274,25 @@ export const DemandSelectorModal: React.FC<DemandSelectorModalProps> = ({
     () => buildMandiDemandCatalog(products, existingItems),
     [products, existingItems]
   );
+
+  const tabCounts = useMemo(() => {
+    const counts: Record<SelectorFilterTab, number> = {
+      All: selectorCatalog.length,
+      Essentials: 0,
+      Vegetable: 0,
+      Leafy: 0,
+      Root: 0,
+      Fruit: 0
+    };
+    for (const item of selectorCatalog) {
+      if (item.isEssential) counts.Essentials += 1;
+      if (item.smartGroup !== 'Fruit') counts.Vegetable += 1;
+      if (item.smartGroup === 'Leafy') counts.Leafy += 1;
+      if (item.smartGroup === 'Root') counts.Root += 1;
+      if (item.smartGroup === 'Fruit') counts.Fruit += 1;
+    }
+    return counts;
+  }, [selectorCatalog]);
 
   // Initialize drafts whenever modal opens
   useEffect(() => {
@@ -125,81 +356,113 @@ export const DemandSelectorModal: React.FC<DemandSelectorModalProps> = ({
     };
   }, [selectorCatalog, drafts]);
 
+  const defaultUnitByKey = useMemo(() => {
+    const map = new Map<string, DemandUnitType>();
+    for (const entry of selectorCatalog) {
+      map.set(entry.key, entry.unitType);
+    }
+    return map;
+  }, [selectorCatalog]);
+
+  const updateDraft = useCallback(
+    (key: string, updater: (prev: DraftEntry) => DraftEntry) => {
+      setDrafts((prev) => {
+        const fallbackUnit = defaultUnitByKey.get(key) || 'kg';
+        const current: DraftEntry = prev[key] || {
+          selected: false,
+          packs: [],
+          rawText: '',
+          note: '',
+          unitType: fallbackUnit
+        };
+        return { ...prev, [key]: updater(current) };
+      });
+    },
+    [defaultUnitByKey]
+  );
+
+  const handleToggleSelect = useCallback(
+    (key: string) => {
+      updateDraft(key, (curr) => {
+        const nextSelected = !curr.selected;
+        if (nextSelected && curr.packs.length === 0) {
+          return { ...curr, selected: true, packs: [1], rawText: '1' };
+        }
+        return { ...curr, selected: nextSelected };
+      });
+    },
+    [updateDraft]
+  );
+
+  const handleCycleUnit = useCallback(
+    (key: string) => {
+      const order: DemandUnitType[] = ['kg', 'pcs', 'bundle', 'dozen'];
+      updateDraft(key, (curr) => {
+        const idx = order.indexOf(curr.unitType);
+        const nextUnit = order[(idx + 1) % order.length];
+        return {
+          ...curr,
+          unitType: nextUnit,
+          rawText: curr.packs.map((p) => formatDemandInputToken(p, nextUnit)).join(', ')
+        };
+      });
+    },
+    [updateDraft]
+  );
+
+  const handleRawPacksChange = useCallback(
+    (key: string, val: string) => {
+      updateDraft(key, (curr) => {
+        const parsed = parseDemandPacksInput(val, curr.unitType);
+        return {
+          ...curr,
+          rawText: val,
+          packs: parsed,
+          selected: parsed.length > 0 ? true : val.trim() === '' ? false : curr.selected
+        };
+      });
+    },
+    [updateDraft]
+  );
+
+  const handleAddQuickPack = useCallback(
+    (key: string, amount: number) => {
+      updateDraft(key, (curr) => {
+        const nextPacks = [...curr.packs, amount];
+        return {
+          ...curr,
+          selected: true,
+          packs: nextPacks,
+          rawText: nextPacks.map((p) => formatDemandInputToken(p, curr.unitType)).join(', ')
+        };
+      });
+    },
+    [updateDraft]
+  );
+
+  const handleRemovePackAt = useCallback(
+    (key: string, idx: number) => {
+      updateDraft(key, (curr) => {
+        const nextPacks = curr.packs.filter((_, i) => i !== idx);
+        return {
+          ...curr,
+          selected: nextPacks.length > 0,
+          packs: nextPacks,
+          rawText: nextPacks.map((p) => formatDemandInputToken(p, curr.unitType)).join(', ')
+        };
+      });
+    },
+    [updateDraft]
+  );
+
+  const handleNoteChange = useCallback(
+    (key: string, note: string) => {
+      updateDraft(key, (curr) => ({ ...curr, note }));
+    },
+    [updateDraft]
+  );
+
   if (!isOpen) return null;
-
-  const updateDraft = (key: string, updater: (prev: DraftEntry) => DraftEntry) => {
-    setDrafts((prev) => {
-      const fallbackUnit =
-        selectorCatalog.find((c) => c.key === key)?.unitType || 'kg';
-      const current: DraftEntry = prev[key] || {
-        selected: false,
-        packs: [],
-        rawText: '',
-        note: '',
-        unitType: fallbackUnit
-      };
-      return { ...prev, [key]: updater(current) };
-    });
-  };
-
-  const handleToggleSelect = (key: string) => {
-    updateDraft(key, (curr) => {
-      const nextSelected = !curr.selected;
-      if (nextSelected && curr.packs.length === 0) {
-        return { ...curr, selected: true, packs: [1], rawText: '1' };
-      }
-      return { ...curr, selected: nextSelected };
-    });
-  };
-
-  const handleCycleUnit = (key: string) => {
-    const order: DemandUnitType[] = ['kg', 'pcs', 'bundle', 'dozen'];
-    updateDraft(key, (curr) => {
-      const idx = order.indexOf(curr.unitType);
-      const nextUnit = order[(idx + 1) % order.length];
-      return {
-        ...curr,
-        unitType: nextUnit,
-        rawText: curr.packs.map((p) => formatDemandInputToken(p, nextUnit)).join(', ')
-      };
-    });
-  };
-
-  const handleRawPacksChange = (key: string, val: string) => {
-    updateDraft(key, (curr) => {
-      const parsed = parseDemandPacksInput(val, curr.unitType);
-      return {
-        ...curr,
-        rawText: val,
-        packs: parsed,
-        selected: parsed.length > 0 ? true : val.trim() === '' ? false : curr.selected
-      };
-    });
-  };
-
-  const handleAddQuickPack = (key: string, amount: number) => {
-    updateDraft(key, (curr) => {
-      const nextPacks = [...curr.packs, amount];
-      return {
-        ...curr,
-        selected: true,
-        packs: nextPacks,
-        rawText: nextPacks.map((p) => formatDemandInputToken(p, curr.unitType)).join(', ')
-      };
-    });
-  };
-
-  const handleRemovePackAt = (key: string, idx: number) => {
-    updateDraft(key, (curr) => {
-      const nextPacks = curr.packs.filter((_, i) => i !== idx);
-      return {
-        ...curr,
-        selected: nextPacks.length > 0,
-        packs: nextPacks,
-        rawText: nextPacks.map((p) => formatDemandInputToken(p, curr.unitType)).join(', ')
-      };
-    });
-  };
 
   const handleSelectDailyEssentials = () => {
     let addedCount = 0;
@@ -287,12 +550,12 @@ export const DemandSelectorModal: React.FC<DemandSelectorModalProps> = ({
     >
       <div
         className={`w-full max-w-5xl min-w-0 overflow-x-hidden max-h-[95vh] sm:max-h-[92vh] rounded-t-3xl sm:rounded-3xl border shadow-2xl overflow-hidden flex flex-col ${
-          darkMode ? 'bg-[#0E1712] border-[#1F3427] text-white' : 'bg-white border-slate-200 text-slate-900'
+          darkMode ? 'bg-[#0B130E] border-[#1F3427] text-white' : 'bg-white border-slate-200 text-slate-900'
         }`}
         onClick={(e) => e.stopPropagation()}
       >
         {/* Emerald Top Banner */}
-        <div className="bg-linear-to-r from-[#147A44] to-[#16A34A] px-4 sm:px-6 py-4 text-white flex items-start sm:items-center justify-between gap-3 shrink-0">
+        <div className="bg-linear-to-r from-[#147A44] to-[#16A34A] px-4 sm:px-6 py-3.5 sm:py-4 text-white flex items-start sm:items-center justify-between gap-3 shrink-0">
           <div className="flex items-start sm:items-center gap-3 min-w-0">
             <div className="w-10 h-10 rounded-xl bg-white/15 border border-white/25 flex items-center justify-center shrink-0">
               <Zap size={20} className="text-amber-300" />
@@ -307,7 +570,7 @@ export const DemandSelectorModal: React.FC<DemandSelectorModalProps> = ({
                 </span>
               </div>
               <p className="text-[11px] sm:text-xs text-emerald-50/90 mt-0.5 leading-snug">
-                علیحدہ علیحدہ پیکنگ / وزن درج کریں (جیسے 250g, 500g, 1, 5, 10) تاکہ منڈی میں پیک کرنے والے کے لیے ہر پیکٹ واضح ہو
+                250g سے 10kg تک پیکنگ وزن بٹن دبا کر منتخب کریں یا الگ الگ وزن درج کریں
               </p>
             </div>
           </div>
@@ -323,7 +586,7 @@ export const DemandSelectorModal: React.FC<DemandSelectorModalProps> = ({
         </div>
 
         {/* Search + Quick Actions + Category Filter Tabs */}
-        <div className={`px-4 sm:px-6 py-3 border-b space-y-2.5 shrink-0 ${
+        <div className={`px-3.5 sm:px-6 py-3 border-b space-y-2.5 shrink-0 ${
           darkMode ? 'bg-[#121D16] border-[#1F3427]' : 'bg-slate-50 border-slate-200'
         }`}>
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
@@ -333,7 +596,7 @@ export const DemandSelectorModal: React.FC<DemandSelectorModalProps> = ({
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search vegetable by English or Urdu name (Aloo, Potato, Pyaz, Ginger...)"
+                placeholder="Search vegetable by English or Urdu name (Aloo, Pyaz, Tamatar...)"
                 className={`w-full pl-9 pr-9 py-2 min-h-[40px] rounded-xl border text-sm sm:text-xs focus:outline-none focus:border-[#22C55E] ${
                   darkMode
                     ? 'bg-[#0A110D] border-[#213529] text-white placeholder:text-slate-500'
@@ -386,15 +649,15 @@ export const DemandSelectorModal: React.FC<DemandSelectorModalProps> = ({
                 key={tab}
                 type="button"
                 onClick={() => setActiveFilter(tab)}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 border ${
+                className={`px-3 py-1.5 rounded-xl text-xs transition-all cursor-pointer whitespace-nowrap shrink-0 border tabular-nums ${
                   activeFilter === tab
                     ? 'bg-[#22C55E] text-[#051209] border-[#22C55E] font-black'
                     : darkMode
-                      ? 'bg-[#0E1712] border-[#1F3427] text-slate-300 hover:bg-[#17261D]'
-                      : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-100'
+                      ? 'bg-[#131F17] border-[#223528] text-slate-200 hover:bg-[#1B2C21] font-bold'
+                      : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-100 font-bold'
                 }`}
               >
-                {tab}
+                {tab} ({tabCounts[tab]})
               </button>
             ))}
           </div>
@@ -419,8 +682,8 @@ export const DemandSelectorModal: React.FC<DemandSelectorModalProps> = ({
               </button>
             </div>
           ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 sm:gap-4 min-w-0">
-              {filteredCatalog.map((item) => {
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 sm:gap-3.5 min-w-0">
+              {filteredCatalog.map((item, idx) => {
                 const draft: DraftEntry = drafts[item.key] || {
                   selected: false,
                   packs: [],
@@ -428,173 +691,21 @@ export const DemandSelectorModal: React.FC<DemandSelectorModalProps> = ({
                   note: '',
                   unitType: item.unitType
                 };
-                const total = Number(draft.packs.reduce((s, n) => s + n, 0).toFixed(3));
-                const quickButtons = getQuickPackOptions(draft.unitType);
 
                 return (
-                  <div
+                  <DemandCatalogCard
                     key={item.key}
-                    className={`w-full max-w-full overflow-x-hidden min-w-0 rounded-2xl p-3.5 sm:p-4 border transition-all space-y-2.5 ${
-                      draft.selected
-                        ? darkMode
-                          ? 'bg-[#132219] border-[#22C55E]/70 shadow-sm shadow-emerald-950/30'
-                          : 'bg-emerald-50/40 border-emerald-500 shadow-xs'
-                        : darkMode
-                          ? 'bg-[#121B15] border-[#213327]'
-                          : 'bg-white border-slate-200'
-                    }`}
-                  >
-                    {/* Card Header: Photo, Name, Urdu, Category·Unit, Checkbox */}
-                    <div className="flex items-start justify-between gap-2.5">
-                      <div className="flex items-center gap-3 min-w-0">
-                        <div className={`w-16 h-16 sm:w-[72px] sm:h-[72px] rounded-2xl overflow-hidden border-2 shrink-0 shadow-sm ${
-                          darkMode ? 'border-[#2E4D3A] bg-[#0B120E]' : 'border-emerald-200 bg-white'
-                        }`}>
-                          <img
-                            src={resolveProductImage(item)}
-                            alt={item.name}
-                            onError={(e) => handleImageFallback(e, resolveProductFallbackImage(item))}
-                            referrerPolicy="no-referrer"
-                            className="w-full h-full object-cover"
-                          />
-                        </div>
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-1.5 flex-wrap">
-                            <span className="text-sm font-black truncate">{item.name}</span>
-                            {item.urduName && (
-                              <span className="text-xs font-bold text-[#22C55E]">
-                                {item.urduName}
-                              </span>
-                            )}
-                          </div>
-                          <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
-                            <span>{item.smartGroup}</span>
-                            <span aria-hidden="true">·</span>
-                            <button
-                              type="button"
-                              onClick={() => handleCycleUnit(item.key)}
-                              title="Click to switch unit (KG / PCS / BUNDLE / DOZEN)"
-                              className="hover:text-[#22C55E] transition-colors cursor-pointer underline decoration-dotted underline-offset-2"
-                            >
-                              UNIT: {draft.unitType.toUpperCase()}
-                            </button>
-                          </div>
-                        </div>
-                      </div>
-
-                      <button
-                        type="button"
-                        onClick={() => handleToggleSelect(item.key)}
-                        aria-label={`Select ${item.name}`}
-                        className={`w-7 h-7 rounded-lg border flex items-center justify-center cursor-pointer shrink-0 transition-all ${
-                          draft.selected
-                            ? 'bg-[#22C55E] border-[#22C55E] text-[#051209]'
-                            : darkMode
-                              ? 'bg-[#0C130F] border-[#294032] text-transparent hover:border-[#22C55E]/60'
-                              : 'bg-slate-50 border-slate-300 text-transparent hover:border-emerald-500'
-                        }`}
-                      >
-                        <Check size={15} strokeWidth={3} />
-                      </button>
-                    </div>
-
-                    {/* Separate Packs Label & Live Total */}
-                    <div className="flex items-center justify-between gap-2 text-[11px]">
-                      <span className="font-bold text-slate-400">
-                        علیحدہ پیکنگ (Separate Packs):
-                      </span>
-                      <span className="font-black text-[#22C55E] tabular-nums">
-                        ٹوٹل: {total > 0 ? formatDemandTotalLabel(total, draft.unitType) : `0 ${draft.unitType}`}
-                      </span>
-                    </div>
-
-                    {/* Comma-Separated Packs Input */}
-                    <div className={`flex items-center rounded-xl border overflow-hidden ${
-                      darkMode ? 'bg-[#0A110D] border-[#23392B]' : 'bg-white border-slate-200'
-                    }`}>
-                      <input
-                        type="text"
-                        value={draft.rawText}
-                        onChange={(e) => handleRawPacksChange(item.key, e.target.value)}
-                        placeholder={
-                          draft.unitType === 'kg'
-                            ? 'e.g. 250g, 500g, 1, 2, 5'
-                            : `e.g. ${quickButtons.slice(0, 3).join(', ')}`
-                        }
-                        className="flex-1 min-w-0 px-3 py-2 text-base sm:text-xs font-mono font-bold bg-transparent focus:outline-none tabular-nums"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => handleCycleUnit(item.key)}
-                        title="Click to switch unit"
-                        className={`px-2.5 py-2 text-[11px] font-bold border-l cursor-pointer transition-colors ${
-                          darkMode
-                            ? 'border-[#23392B] text-slate-300 hover:text-[#22C55E] bg-[#0F1913]'
-                            : 'border-slate-200 text-slate-600 hover:text-emerald-700 bg-slate-50'
-                        }`}
-                      >
-                        {draft.unitType}
-                      </button>
-                    </div>
-
-                    {/* Quick + ADD PACK Buttons */}
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="text-[10px] font-bold text-slate-400 mr-0.5 flex items-center gap-0.5">
-                        <Plus size={10} /> ADD PACK:
-                      </span>
-                      {quickButtons.map((amt) => (
-                        <button
-                          key={amt}
-                          type="button"
-                          onClick={() => handleAddQuickPack(item.key, amt)}
-                          className={`px-2 py-1 min-h-[30px] rounded-lg border text-[11px] font-bold cursor-pointer transition-all tabular-nums ${
-                            darkMode
-                              ? 'bg-[#17261D] border-[#253C2E] text-slate-200 hover:border-[#22C55E]/60 hover:text-[#22C55E]'
-                              : 'bg-slate-100 border-slate-200 text-slate-700 hover:bg-emerald-50 hover:text-emerald-700'
-                          }`}
-                        >
-                          {formatQuickPackButtonLabel(amt, draft.unitType)}
-                        </button>
-                      ))}
-                    </div>
-
-                    {/* Active Individual Pack Chips (Click x to remove) */}
-                    {draft.packs.length > 0 && (
-                      <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-                        {draft.packs.map((packVal, idx) => (
-                          <button
-                            key={`${item.key}-p-${idx}`}
-                            type="button"
-                            onClick={() => handleRemovePackAt(item.key, idx)}
-                            title="Click to remove this pack"
-                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[11px] font-bold tabular-nums cursor-pointer transition-colors ${
-                              darkMode
-                                ? 'bg-[#0C1410] border-[#24392C] text-slate-200 hover:border-rose-500/50 hover:text-rose-400'
-                                : 'bg-slate-50 border-slate-200 text-slate-700 hover:border-rose-300 hover:text-rose-600'
-                            }`}
-                          >
-                            <span>{formatDemandPackLabel(packVal, draft.unitType)}</span>
-                            <X size={11} className="text-slate-400" />
-                          </button>
-                        ))}
-                      </div>
-                    )}
-
-                    {/* Quality / Packing Note Input */}
-                    <input
-                      type="text"
-                      value={draft.note}
-                      onChange={(e) =>
-                        updateDraft(item.key, (curr) => ({ ...curr, note: e.target.value }))
-                      }
-                      placeholder="Note / quality (e.g. Achi quality, Medium size, Fresh stock)..."
-                      className={`w-full px-3 py-1.5 rounded-xl border text-[11px] focus:outline-none focus:border-[#22C55E] ${
-                        darkMode
-                          ? 'bg-[#0A110D] border-[#1F3226] text-slate-200 placeholder:text-slate-500'
-                          : 'bg-slate-50 border-slate-200 text-slate-700 placeholder:text-slate-400'
-                      }`}
-                    />
-                  </div>
+                    item={item}
+                    index={idx}
+                    draft={draft}
+                    darkMode={darkMode}
+                    onToggleSelect={handleToggleSelect}
+                    onCycleUnit={handleCycleUnit}
+                    onRawPacksChange={handleRawPacksChange}
+                    onAddQuickPack={handleAddQuickPack}
+                    onRemovePackAt={handleRemovePackAt}
+                    onNoteChange={handleNoteChange}
+                  />
                 );
               })}
             </div>

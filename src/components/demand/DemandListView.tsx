@@ -21,7 +21,7 @@ import { buildMandiDemandCatalog, isCustomUploadedProductImage } from '../../dat
 import { DemandSelectorModal } from './DemandSelectorModal';
 import {
   getQuickPackOptions,
-  formatQuickPackButtonLabel,
+  formatQuickPackCompactLabel,
   formatDemandInputToken,
   formatDemandPackLabel,
   formatDemandTotalLabel,
@@ -156,6 +156,19 @@ export const DemandListView: React.FC = () => {
         };
       })
       .filter((item) => item.packs.length > 0);
+    setDemandListItems(next);
+  };
+
+  const handleQuickAddPackToItem = (itemId: string, amount: number) => {
+    const next = activeDemandItems.map((item) => {
+      if (item.id !== itemId) return item;
+      const nextPacks = [...(item.packs || []), amount];
+      return {
+        ...item,
+        packs: nextPacks,
+        totalQty: Number(nextPacks.reduce((s, n) => s + n, 0).toFixed(3))
+      };
+    });
     setDemandListItems(next);
   };
 
@@ -455,118 +468,143 @@ export const DemandListView: React.FC = () => {
           </div>
         ) : (
           <>
-            {/* Mobile Stacked Cards (Zero horizontal scrolling on 320px–639px screens) */}
+            {/* Mobile Stacked Cards matching Storefront quick-weight design */}
             <div className={`sm:hidden divide-y max-w-full overflow-x-hidden ${darkMode ? 'divide-[#1B2B20]' : 'divide-slate-200'}`}>
-              {visibleItems.map((item, idx) => (
-                <div key={item.id} className="w-full max-w-full overflow-x-hidden min-w-0 p-3.5 space-y-3">
-                  <div className="flex items-start gap-3">
-                    {/* Prominent Large Photo */}
-                    <div className={`relative w-20 h-20 rounded-2xl overflow-hidden border-2 shrink-0 shadow-sm ${
-                      darkMode ? 'border-[#2E4D3A] bg-[#0B120E]' : 'border-emerald-200 bg-white'
-                    }`}>
-                      <img
-                        src={resolveProductImage(item)}
-                        alt={item.name}
-                        onError={(e) => handleImageFallback(e, resolveProductFallbackImage(item))}
-                        referrerPolicy="no-referrer"
-                        className="w-full h-full object-cover"
-                      />
-                      <span className="absolute top-1 left-1 px-1.5 py-0.5 rounded-md bg-black/75 text-white text-[10px] font-black tabular-nums leading-none">
-                        #{idx + 1}
-                      </span>
-                    </div>
+              {visibleItems.map((item, idx) => {
+                const quickButtons = getQuickPackOptions(item.unitType || 'kg');
+                const unitType = item.unitType || 'kg';
 
-                    {/* Vegetable Name + Urdu + Note + Total */}
-                    <div className="flex-1 min-w-0 flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <div className="text-sm font-black leading-snug break-words">
-                          {item.name}
+                return (
+                  <div key={item.id} className="w-full max-w-full overflow-x-hidden min-w-0 p-3 space-y-2.5">
+                    <div className="flex items-center gap-2.5">
+                      {/* Prominent Thumbnail with Amber #Rank Badge */}
+                      <div className="relative w-16 h-16 shrink-0">
+                        <div className={`w-full h-full rounded-xl overflow-hidden border shadow-2xs ${
+                          darkMode ? 'border-white/15 bg-white' : 'border-emerald-200 bg-white'
+                        }`}>
+                          <img
+                            src={resolveProductImage(item)}
+                            alt={item.name}
+                            onError={(e) => handleImageFallback(e, resolveProductFallbackImage(item))}
+                            referrerPolicy="no-referrer"
+                            className="w-full h-full object-cover"
+                          />
                         </div>
-                        {item.urduName && (
-                          <div className="text-sm font-bold text-[#22C55E] leading-snug">
-                            {item.urduName}
-                          </div>
-                        )}
-                        <div className="text-[11px] font-semibold text-emerald-500/80 mt-0.5">
-                          {item.category}
-                        </div>
-                        {item.note && (
-                          <div className="text-[11px] italic text-slate-400 mt-0.5 break-words">
-                            {item.note}
-                          </div>
-                        )}
+                        <span className="absolute -top-1 -left-1 z-10 px-1.5 py-0.5 rounded-md bg-amber-400 text-slate-950 text-[10px] font-black tabular-nums leading-none shadow-sm">
+                          #{idx + 1}
+                        </span>
                       </div>
 
-                      <div className="text-right shrink-0">
-                        <div className="text-[10px] font-bold uppercase text-slate-400">
-                          Total
+                      {/* Vegetable Name + Urdu + Note + Total */}
+                      <div className="flex-1 min-w-0 flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="text-[13px] font-black leading-snug truncate">
+                            {item.name}
+                            {item.urduName ? ` (${item.urduName})` : ''}
+                          </div>
+                          <div className="text-[11px] font-semibold text-emerald-500/90 mt-0.5">
+                            {item.category} · {(item.packs || []).length} packs
+                          </div>
+                          {item.note && (
+                            <div className="text-[11px] italic text-slate-400 mt-0.5 truncate">
+                              {item.note}
+                            </div>
+                          )}
                         </div>
-                        <div className="text-lg font-black tabular-nums text-[#22C55E] leading-tight whitespace-nowrap">
-                          {formatDemandTotalLabel(item.totalQty, item.unitType)}
+
+                        <div className="text-right shrink-0">
+                          <div className="text-[10px] font-bold uppercase text-slate-400">
+                            Total
+                          </div>
+                          <div className="text-base font-black tabular-nums text-[#22C55E] leading-tight whitespace-nowrap">
+                            {formatDemandTotalLabel(item.totalQty, unitType)}
+                          </div>
                         </div>
                       </div>
                     </div>
-                  </div>
 
-                  {/* Separate Packing Chips */}
-                  <div className="space-y-1.5">
-                    <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                      Separate Packing (علیحدہ پیکنگ)
+                    {/* Active Separate Packing Chips */}
+                    <div className="space-y-1.5">
+                      <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                        Separate Packing (علیحدہ پیکنگ)
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {(item.packs || []).map((packVal, pIdx) => (
+                          <span
+                            key={`${item.id}-m-pack-${pIdx}`}
+                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[11px] font-bold tabular-nums ${
+                              darkMode
+                                ? 'bg-[#0C1410] border-[#263C2E] text-slate-200'
+                                : 'bg-slate-100 border-slate-200 text-slate-800'
+                            }`}
+                          >
+                            <span>
+                              {formatDemandPackLabel(packVal, unitType)}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveSinglePack(item.id, pIdx)}
+                              className="text-slate-400 hover:text-rose-400 cursor-pointer ml-0.5"
+                              title="Remove pack"
+                              aria-label="Remove pack"
+                            >
+                              <X size={11} />
+                            </button>
+                          </span>
+                        ))}
+                      </div>
                     </div>
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      {(item.packs || []).map((packVal, pIdx) => (
-                        <span
-                          key={`${item.id}-m-pack-${pIdx}`}
-                          className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full border text-xs font-bold tabular-nums ${
+
+                    {/* 1-Tap Quick Weight / Pack Strip (250g to 10kg) */}
+                    <div
+                      className={`grid gap-1 min-w-0 ${
+                        unitType === 'kg' ? 'grid-cols-6' : 'grid-cols-5'
+                      }`}
+                    >
+                      {quickButtons.map((amt) => (
+                        <button
+                          key={amt}
+                          type="button"
+                          onClick={() => handleQuickAddPackToItem(item.id, amt)}
+                          className={`min-h-[34px] px-0.5 py-1 rounded-lg border text-[11px] leading-none whitespace-nowrap transition-transform cursor-pointer active:scale-95 text-center tabular-nums font-bold ${
                             darkMode
-                              ? 'bg-[#0C1410] border-[#263C2E] text-slate-200'
-                              : 'bg-slate-100 border-slate-200 text-slate-800'
+                              ? 'bg-[#16271C] border-[#24402E] text-[#22C55E] hover:border-[#22C55E]/70 active:bg-[#22C55E] active:text-[#051209]'
+                              : 'bg-emerald-50/70 border-emerald-200 text-[#16834A] hover:border-emerald-400 active:bg-emerald-600 active:text-white'
                           }`}
                         >
-                          <span>
-                            {formatDemandPackLabel(packVal, item.unitType)}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => handleRemoveSinglePack(item.id, pIdx)}
-                            className="text-slate-400 hover:text-rose-400 cursor-pointer ml-0.5"
-                            title="Remove pack"
-                            aria-label="Remove pack"
-                          >
-                            <X size={11} />
-                          </button>
-                        </span>
+                          {formatQuickPackCompactLabel(amt, unitType)}
+                        </button>
                       ))}
                     </div>
-                  </div>
 
-                  {/* Action Buttons */}
-                  <div className="flex flex-wrap items-center gap-2 min-w-0">
-                    <button
-                      type="button"
-                      onClick={() => openQuickQtyEditor(item)}
-                      className="flex-1 min-w-0 min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white font-bold text-xs cursor-pointer transition-all"
-                    >
-                      <Plus size={14} className="shrink-0" />
-                      <span className="truncate">Add / Edit Qty</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteDemandItem(item)}
-                      className={`min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl border font-bold text-xs cursor-pointer transition-all shrink-0 ${
-                        darkMode
-                          ? 'border-rose-500/35 bg-rose-500/10 hover:bg-rose-500/20 text-rose-400'
-                          : 'border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-600'
-                      }`}
-                      title={`Delete ${item.name}`}
-                      aria-label={`Delete ${item.name}`}
-                    >
-                      <Trash2 size={14} />
-                      <span>Delete</span>
-                    </button>
+                    {/* Action Buttons */}
+                    <div className="flex flex-wrap items-center gap-2 min-w-0">
+                      <button
+                        type="button"
+                        onClick={() => openQuickQtyEditor(item)}
+                        className="flex-1 min-w-0 min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#1C2C20] hover:bg-[#253D2C] text-[#22C55E] border border-[#2B4031] font-bold text-xs cursor-pointer transition-all"
+                      >
+                        <Plus size={14} className="shrink-0" />
+                        <span className="truncate">Custom / Note</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteDemandItem(item)}
+                        className={`min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3.5 py-1.5 rounded-xl border font-bold text-xs cursor-pointer transition-all shrink-0 ${
+                          darkMode
+                            ? 'border-rose-500/35 bg-rose-500/10 hover:bg-rose-500/20 text-rose-400'
+                            : 'border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-600'
+                        }`}
+                        title={`Delete ${item.name}`}
+                        aria-label={`Delete ${item.name}`}
+                      >
+                        <Trash2 size={14} />
+                        <span>Delete</span>
+                      </button>
+                    </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
 
             {/* Tablet & Desktop Full Table (640px+) */}
@@ -635,7 +673,7 @@ export const DemandListView: React.FC = () => {
                         </div>
                       </td>
 
-                      <td className="py-3.5 px-3 sm:px-4 align-middle">
+                      <td className="py-3.5 px-3 sm:px-4 align-middle space-y-2">
                         <div className="flex flex-wrap items-center gap-1.5">
                           {(item.packs || []).map((packVal, pIdx) => (
                             <span
@@ -659,6 +697,27 @@ export const DemandListView: React.FC = () => {
                                 <X size={11} />
                               </button>
                             </span>
+                          ))}
+                        </div>
+                        <div
+                          className={`grid gap-1 max-w-[330px] ${
+                            (item.unitType || 'kg') === 'kg' ? 'grid-cols-6' : 'grid-cols-5'
+                          }`}
+                        >
+                          {getQuickPackOptions(item.unitType || 'kg').map((amt) => (
+                            <button
+                              key={amt}
+                              type="button"
+                              onClick={() => handleQuickAddPackToItem(item.id, amt)}
+                              className={`min-h-[26px] px-1 py-0.5 rounded-md border text-[10px] leading-none whitespace-nowrap transition-all cursor-pointer active:scale-95 text-center tabular-nums ${
+                                darkMode
+                                  ? 'bg-[#16271C] border-[#24402E] text-[#22C55E] hover:bg-[#22C55E] hover:text-[#051209] font-bold'
+                                  : 'bg-emerald-50/70 border-emerald-200 text-[#16834A] hover:bg-emerald-500 hover:text-white font-bold'
+                              }`}
+                              title={`Add ${formatQuickPackCompactLabel(amt, item.unitType || 'kg')} pack`}
+                            >
+                              {formatQuickPackCompactLabel(amt, item.unitType || 'kg')}
+                            </button>
                           ))}
                         </div>
                       </td>
@@ -773,19 +832,23 @@ export const DemandListView: React.FC = () => {
                   darkMode ? 'bg-[#0A110D] border-[#23392B] text-white' : 'bg-slate-50 border-slate-200 text-slate-900'
                 }`}
               />
-              <div className="flex flex-wrap gap-1.5">
+              <div
+                className={`grid gap-1 sm:gap-1.5 ${
+                  editUnitType === 'kg' ? 'grid-cols-6' : 'grid-cols-5'
+                }`}
+              >
                 {getQuickPackOptions(editUnitType).map((amt) => (
                   <button
                     key={amt}
                     type="button"
                     onClick={() => handleQuickAddChipInEditor(amt)}
-                    className={`px-2.5 py-1.5 min-h-[34px] rounded-lg border text-xs font-bold cursor-pointer tabular-nums ${
+                    className={`min-h-[34px] px-1 py-1 rounded-lg border text-[11px] font-bold cursor-pointer tabular-nums transition-all active:scale-95 text-center ${
                       darkMode
-                        ? 'bg-[#17261D] border-[#253C2E] text-emerald-300 hover:border-[#22C55E]'
-                        : 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                        ? 'bg-[#16271C] border-[#24402E] text-[#22C55E] hover:bg-[#22C55E] hover:text-[#051209]'
+                        : 'bg-emerald-50 border-emerald-200 text-[#16834A] hover:bg-emerald-500 hover:text-white'
                     }`}
                   >
-                    {formatQuickPackButtonLabel(amt, editUnitType)}
+                    {formatQuickPackCompactLabel(amt, editUnitType)}
                   </button>
                 ))}
               </div>

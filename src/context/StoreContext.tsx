@@ -2509,8 +2509,22 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         return 1.0;
       case '2 KG':
         return 2.0;
+      case '3 KG':
+        return 3.0;
+      case '4 KG':
+        return 4.0;
       case '5 KG':
         return 5.0;
+      case '6 KG':
+        return 6.0;
+      case '7 KG':
+        return 7.0;
+      case '8 KG':
+        return 8.0;
+      case '9 KG':
+        return 9.0;
+      case '10 KG':
+        return 10.0;
       case 'Piece':
         return 1.0;
       case 'Dozen':
@@ -2538,7 +2552,17 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }
     if (baseUnit === '250 Gram' || baseUnit === '500 Gram') {
       if (unit === baseUnit) return Math.round(basePrice);
-      if (unit === '1 KG') return Math.round(basePrice * (baseUnit === '250 Gram' ? 4 : 2));
+      const isWeightUnit =
+        unit === 'Gram' ||
+        unit === '250 Gram' ||
+        unit === '500 Gram' ||
+        unit.endsWith('KG') ||
+        unit === 'Custom';
+      if (isWeightUnit) {
+        const kgPerBase = baseUnit === '250 Gram' ? 0.25 : 0.5;
+        const targetKg = calculateUnitMultiplier(unit, customWeight);
+        return Math.round((basePrice / kgPerBase) * targetKg);
+      }
       return Math.round(basePrice);
     }
     if (unit === 'Dozen' && baseUnit === 'Piece') {
@@ -2602,18 +2626,18 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setCart(prev => prev.map(item => {
       if (item.productId === productId) {
         const prod = products.find(p => p.id === productId);
-        const unitPrice = item.customPricePerUnit 
-          ? item.customPricePerUnit 
-          : calculateItemPrice(item.basePrice, 'KG', unit, customWeight);
+        const baseUnit = prod?.baseUnit || 'KG';
+        const unitPrice = calculateItemPrice(item.basePrice, baseUnit, unit, customWeight);
         const originalRate = (prod?.previousSellingPrice && prod.previousSellingPrice > item.basePrice)
           ? prod.previousSellingPrice
           : item.basePrice;
-        const originalUnitPrice = calculateItemPrice(originalRate, 'KG', unit, customWeight);
+        const originalUnitPrice = calculateItemPrice(originalRate, baseUnit, unit, customWeight);
         const discount = item.itemDiscount || 0;
         return {
           ...item,
           selectedUnit: unit,
           customWeight: unit === 'Custom' ? customWeight : undefined,
+          customPricePerUnit: undefined,
           unitPrice,
           originalUnitPrice,
           subtotal: Math.max(0, (unitPrice * item.quantity) - discount),

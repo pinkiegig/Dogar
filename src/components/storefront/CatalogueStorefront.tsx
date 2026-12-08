@@ -1,13 +1,13 @@
-import React, { Suspense, lazy, useMemo, useState } from 'react';
-import { 
-  Plus, 
-  Minus, 
+import React, { Suspense, lazy, memo, useMemo, useState } from 'react';
+import {
+  Plus,
+  Minus,
   ShoppingBag,
   Search,
   X
 } from 'lucide-react';
 import { useStore } from '../../context/StoreContext';
-import { UnitType } from '../../types';
+import { Product } from '../../types';
 import { resolveProductImage, resolveProductFallbackImage, handleImageFallback } from '../../utils/imageUtils';
 import { sortProductsBySales, getProductSalesCount, formatSalesLabel } from '../../utils/productUtils';
 
@@ -19,15 +19,139 @@ interface CatalogueStorefrontProps {
   onOpenAdminPOS?: () => void;
 }
 
+interface StorefrontProductCardProps {
+  product: Product;
+  index: number;
+  darkMode: boolean;
+  inCartQty: number;
+  salesCount: number;
+  onAdd: (product: Product) => void;
+  onUpdateQty: (productId: string, delta: number) => void;
+}
+
+const StorefrontProductCard = memo<StorefrontProductCardProps>(({
+  product,
+  index,
+  darkMode,
+  inCartQty,
+  salesCount,
+  onAdd,
+  onUpdateQty
+}) => {
+  const displayTitle =
+    !(product.name || '').includes('(') && product.urduName
+      ? `${product.name} (${product.urduName})`
+      : product.name || 'Vegetable';
+
+  return (
+    <article
+      className={`
+        [content-visibility:auto] [contain-intrinsic-size:auto_92px]
+        w-full max-w-full overflow-hidden p-3 sm:p-3.5 flex items-center justify-between gap-2.5 sm:gap-3 rounded-2xl border transition-colors min-w-0 box-border
+        ${darkMode
+          ? 'bg-[#121E16] border-[#1F3325] hover:border-[#2C4734]'
+          : 'bg-white border-slate-200 hover:border-slate-300 shadow-2xs'}
+      `}
+    >
+      <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-xl overflow-hidden shrink-0 bg-white border border-slate-200/80 dark:border-white/10 flex items-center justify-center">
+        <img
+          src={resolveProductImage(product)}
+          alt={product.name || 'Vegetable'}
+          loading={index < 8 ? 'eager' : 'lazy'}
+          decoding="async"
+          referrerPolicy="no-referrer"
+          onError={(e) => handleImageFallback(e, resolveProductFallbackImage(product))}
+          className="w-full h-full object-cover"
+        />
+      </div>
+
+      <div className="flex-1 min-w-0">
+        <h3
+          className="text-[13px] sm:text-sm font-bold truncate leading-snug text-slate-900 dark:text-white"
+          title={displayTitle}
+        >
+          {displayTitle}
+        </h3>
+
+        <div className="flex items-baseline flex-wrap gap-x-1.5 gap-y-0.5 mt-1">
+          <span className="text-sm sm:text-[15px] font-black text-[#16834A] dark:text-[#22C55E] tabular-nums whitespace-nowrap">
+            Rs. {product.sellingPrice.toLocaleString('en-PK')}
+          </span>
+          <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-300 whitespace-nowrap">
+            / {product.baseUnit}
+          </span>
+          <span className="text-slate-500 text-[10px]" aria-hidden="true">·</span>
+          <span className="text-[11px] font-medium text-slate-400 whitespace-nowrap tabular-nums">
+            {formatSalesLabel(salesCount, product.baseUnit)}
+          </span>
+        </div>
+      </div>
+
+      <div className="shrink-0 flex items-center">
+        {inCartQty === 0 ? (
+          <button
+            type="button"
+            onClick={() => onAdd(product)}
+            className={`
+              min-h-[40px] px-3 sm:px-3.5 rounded-xl flex items-center justify-center gap-1 text-xs font-bold transition-all cursor-pointer active:scale-95 whitespace-nowrap
+              ${darkMode
+                ? 'bg-[#1C2C20] hover:bg-[#253D2C] text-[#22C55E] border border-[#2B4031]'
+                : 'bg-emerald-50 hover:bg-emerald-100 text-[#16834A] border border-emerald-200'}
+            `}
+            title={`Add ${product.name || 'item'} to cart`}
+          >
+            <Plus size={14} className="stroke-[2.5]" />
+            <span>Add</span>
+          </button>
+        ) : (
+          <div
+            className={`
+              flex items-center gap-1 p-1 rounded-xl border min-h-[40px]
+              ${darkMode ? 'bg-[#152119] border-[#223528]' : 'bg-slate-100 border-slate-200'}
+            `}
+          >
+            <button
+              type="button"
+              onClick={() => onUpdateQty(product.id, -1)}
+              className={`
+                w-8 h-8 rounded-lg flex items-center justify-center transition-all cursor-pointer active:scale-90
+                ${darkMode ? 'bg-[#1E2E23] text-white hover:bg-[#283E2F]' : 'bg-white text-slate-800 hover:bg-slate-50 shadow-2xs'}
+              `}
+              title="Decrease"
+            >
+              <Minus size={14} className="stroke-[2.5]" />
+            </button>
+
+            <span className="min-w-6 text-center text-xs font-black text-[#16834A] dark:text-[#22C55E] tabular-nums">
+              {inCartQty}
+            </span>
+
+            <button
+              type="button"
+              onClick={() => onAdd(product)}
+              className="w-8 h-8 rounded-lg bg-[#22C55E] text-slate-950 font-bold flex items-center justify-center transition-all cursor-pointer active:scale-90 shadow-2xs hover:bg-[#1fa950]"
+              title="Increase"
+            >
+              <Plus size={14} className="stroke-[2.5]" />
+            </button>
+          </div>
+        )}
+      </div>
+    </article>
+  );
+});
+
+StorefrontProductCard.displayName = 'StorefrontProductCard';
+
 export const CatalogueStorefront: React.FC<CatalogueStorefrontProps> = () => {
-  const { 
-    products, 
+  const {
+    products,
     orders,
-    cart, 
-    addToCart, 
-    updateCartItemQuantity, 
-    darkMode, 
-    categories: storeCategories 
+    cart,
+    addToCart,
+    updateCartItemQuantity,
+    darkMode,
+    categories: storeCategories
   } = useStore();
 
   const [selectedCategory, setSelectedCategory] = useState<string>('Vegetables');
@@ -39,11 +163,11 @@ export const CatalogueStorefront: React.FC<CatalogueStorefrontProps> = () => {
   const totalCartAmount = useMemo(() => cart.reduce((sum, item) => sum + item.subtotal, 0), [cart]);
 
   const cartQtyByProductId = useMemo(() => {
-    const map = new Map<string, number>();
+    const qtyMap = new Map<string, number>();
     for (const item of cart) {
-      map.set(item.productId, (map.get(item.productId) || 0) + item.quantity);
+      qtyMap.set(item.productId, (qtyMap.get(item.productId) || 0) + item.quantity);
     }
-    return map;
+    return qtyMap;
   }, [cart]);
 
   // Category ordering: 'Vegetables' first (default), then 'Fruits', 'Fresh Meat', other categories, and 'All'
@@ -169,107 +293,22 @@ export const CatalogueStorefront: React.FC<CatalogueStorefrontProps> = () => {
             <p className="text-xs text-slate-400">Try searching with a different name or switch category.</p>
           </div>
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 sm:gap-3 min-w-0">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 sm:gap-3.5 min-w-0">
             {filteredProducts.map((product, index) => {
               const inCartQty = cartQtyByProductId.get(product.id) || 0;
-              const defaultUnit = (product.baseUnit === 'KG' ? '1 KG' : product.baseUnit) as UnitType;
+              const salesCount = getProductSalesCount(product, orders);
 
               return (
-                <div 
+                <StorefrontProductCard
                   key={product.id}
-                  className={`
-                    w-full max-w-full overflow-x-hidden p-3 sm:p-3.5 flex items-center justify-between gap-2.5 sm:gap-3 rounded-2xl border transition-colors min-w-0 box-border
-                    ${darkMode
-                      ? 'bg-[#121E16] border-[#1F3325] hover:border-[#2C4734]'
-                      : 'bg-white border-slate-200 hover:border-slate-300 shadow-2xs'}
-                  `}
-                >
-                  {/* Product Thumbnail */}
-                  <div className="w-16 h-16 sm:w-18 sm:h-18 rounded-xl overflow-hidden shrink-0 bg-white/5 border border-white/10 flex items-center justify-center">
-                    <img 
-                      src={resolveProductImage(product)} 
-                      alt={product.name} 
-                      loading={index < 6 ? 'eager' : 'lazy'}
-                      decoding="async"
-                      referrerPolicy="no-referrer"
-                      onError={(e) => handleImageFallback(e, resolveProductFallbackImage(product))}
-                      className="w-full h-full object-cover"
-                    />
-                  </div>
-
-                  {/* Product Title & Unboxed Price Metadata */}
-                  <div className="flex-1 min-w-0">
-                    <h3 className="text-sm font-bold line-clamp-2 leading-snug text-slate-900 dark:text-white" title={product.name || ''}>
-                      {product.name || 'Vegetable'}
-                    </h3>
-                    {!(product.name || '').includes('(') && Boolean(product.urduName) && (
-                      <p className="text-xs text-[#22C55E] truncate leading-tight mt-0.5">
-                        {product.urduName}
-                      </p>
-                    )}
-
-                    <div className="flex items-center flex-wrap gap-x-2 gap-y-0.5 mt-1.5">
-                      <span className="text-sm font-black text-[#16834A] dark:text-[#22C55E] tabular-nums whitespace-nowrap">
-                        Rs. {product.sellingPrice}
-                        <span className="text-[11px] font-semibold text-slate-400"> / {product.baseUnit}</span>
-                      </span>
-                      <span className="text-slate-500 text-xs" aria-hidden="true">·</span>
-                      <span className="text-[11px] font-medium text-slate-400 whitespace-nowrap">
-                        {formatSalesLabel(getProductSalesCount(product, orders), product.baseUnit)}
-                      </span>
-                    </div>
-                  </div>
-
-                  {/* Touch-Friendly Quantity Controls / Add CTA */}
-                  <div className="shrink-0 flex items-center">
-                    {inCartQty === 0 ? (
-                      <button
-                        type="button"
-                        onClick={() => addToCart(product, defaultUnit)}
-                        className={`
-                          min-h-[42px] px-3.5 rounded-xl flex items-center justify-center gap-1.5 text-xs font-bold transition-all cursor-pointer active:scale-95
-                          ${darkMode 
-                            ? 'bg-[#1C2C20] hover:bg-[#253D2C] text-[#22C55E] border border-[#2B4031]' 
-                            : 'bg-emerald-50 hover:bg-emerald-100 text-[#16834A] border border-emerald-200'}
-                        `}
-                        title="Add to cart"
-                      >
-                        <Plus size={14} className="stroke-[2.5]" />
-                        <span>Add</span>
-                      </button>
-                    ) : (
-                      <div className={`
-                        flex items-center gap-1 p-1 rounded-xl border min-h-[42px]
-                        ${darkMode ? 'bg-[#152119] border-[#223528]' : 'bg-slate-100 border-slate-200'}
-                      `}>
-                        <button
-                          type="button"
-                          onClick={() => updateCartItemQuantity(product.id, -1)}
-                          className={`
-                            w-8 h-8 rounded-lg flex items-center justify-center transition-all cursor-pointer active:scale-90
-                            ${darkMode ? 'bg-[#1E2E23] text-white hover:bg-[#283E2F]' : 'bg-white text-slate-800 hover:bg-slate-50 shadow-2xs'}
-                          `}
-                          title="Decrease"
-                        >
-                          <Minus size={14} className="stroke-[2.5]" />
-                        </button>
-
-                        <span className="min-w-6 text-center text-xs font-black text-[#16834A] dark:text-[#22C55E] tabular-nums">
-                          {inCartQty}
-                        </span>
-
-                        <button
-                          type="button"
-                          onClick={() => addToCart(product, defaultUnit)}
-                          className="w-8 h-8 rounded-lg bg-[#22C55E] text-slate-950 font-bold flex items-center justify-center transition-all cursor-pointer active:scale-90 shadow-2xs hover:bg-[#1fa950]"
-                          title="Increase"
-                        >
-                          <Plus size={14} className="stroke-[2.5]" />
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                </div>
+                  product={product}
+                  index={index}
+                  darkMode={darkMode}
+                  inCartQty={inCartQty}
+                  salesCount={salesCount}
+                  onAdd={addToCart}
+                  onUpdateQty={updateCartItemQuantity}
+                />
               );
             })}
           </div>

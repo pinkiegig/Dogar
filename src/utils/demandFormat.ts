@@ -8,8 +8,8 @@ export const getQuickPackOptions = (unitType: DemandUnitType): number[] => {
   if (unitType === 'dozen') return [1, 2, 3, 5, 10];
   if (unitType === 'bundle') return [1, 2, 5, 10, 20];
   if (unitType === 'pack') return [1, 2, 5, 10, 20];
-  // kg includes 250g (0.25 kg) and 500g (0.5 kg) alongside kg options
-  return [0.25, 0.5, 1, 2, 3, 5, 10];
+  // kg includes 250g, 500g, and 1kg through 10kg
+  return [0.25, 0.5, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
 };
 
 export const formatQuickPackButtonLabel = (amount: number, unitType: DemandUnitType): string => {
@@ -20,6 +20,16 @@ export const formatQuickPackButtonLabel = (amount: number, unitType: DemandUnitT
     return `+${formatPackNum(amount)}kg`;
   }
   return `+${formatPackNum(amount)}`;
+};
+
+export const formatQuickPackCompactLabel = (amount: number, unitType: DemandUnitType): string => {
+  if (unitType === 'kg') {
+    if (amount > 0 && amount < 1) {
+      return `${Math.round(amount * 1000)}g`;
+    }
+    return `${formatPackNum(amount)}kg`;
+  }
+  return `${formatPackNum(amount)} ${unitType === 'pcs' ? 'pc' : unitType}`;
 };
 
 export const formatDemandInputToken = (amount: number, unitType: DemandUnitType = 'kg'): string => {

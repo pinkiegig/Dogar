@@ -3,8 +3,7 @@ import { getAuth } from 'firebase/auth';
 import {
   getFirestore,
   initializeFirestore,
-  persistentLocalCache,
-  persistentMultipleTabManager,
+  memoryLocalCache,
   disableNetwork,
   enableNetwork,
   Firestore,
@@ -22,23 +21,11 @@ const databaseId =
 let firestoreInstance: Firestore;
 try {
   const transportSettings = {
-    useFetchStreams: false
+    useFetchStreams: false,
+    localCache: memoryLocalCache()
   } as FirestoreSettings;
 
-  if (typeof window !== 'undefined' && typeof indexedDB !== 'undefined') {
-    firestoreInstance = initializeFirestore(
-      app,
-      {
-        ...transportSettings,
-        localCache: persistentLocalCache({
-          tabManager: persistentMultipleTabManager()
-        })
-      },
-      databaseId
-    );
-  } else {
-    firestoreInstance = initializeFirestore(app, transportSettings, databaseId);
-  }
+  firestoreInstance = initializeFirestore(app, transportSettings, databaseId);
 } catch {
   firestoreInstance = databaseId ? getFirestore(app, databaseId) : getFirestore(app);
 }

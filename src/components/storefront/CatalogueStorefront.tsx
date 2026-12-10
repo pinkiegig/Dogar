@@ -4,7 +4,8 @@ import {
   Minus,
   ShoppingBag,
   Search,
-  X
+  X,
+  RefreshCw
 } from 'lucide-react';
 import { useStore } from '../../context/StoreContext';
 import { Product } from '../../types';
@@ -151,7 +152,9 @@ export const CatalogueStorefront: React.FC<CatalogueStorefrontProps> = () => {
     addToCart,
     updateCartItemQuantity,
     darkMode,
-    categories: storeCategories
+    categories: storeCategories,
+    isLoading,
+    refreshCatalogAndRates
   } = useStore();
 
   const [selectedCategory, setSelectedCategory] = useState<string>('Vegetables');
@@ -285,12 +288,46 @@ export const CatalogueStorefront: React.FC<CatalogueStorefrontProps> = () => {
             {filteredProducts.length} items
           </span>
         </div>
-        {filteredProducts.length === 0 ? (
-          <div className={`w-full max-w-full overflow-x-hidden py-16 px-4 rounded-2xl border text-center space-y-2 ${
+        {isLoading && products.length === 0 ? (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 sm:gap-3.5 min-w-0">
+            {Array.from({ length: 6 }).map((_, i) => (
+              <div
+                key={i}
+                className={`w-full p-3 sm:p-3.5 rounded-2xl border flex items-center gap-3 animate-pulse ${
+                  darkMode ? 'bg-[#121E16] border-[#1F3325]' : 'bg-white border-slate-200'
+                }`}
+              >
+                <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-xl bg-emerald-500/10 shrink-0" />
+                <div className="flex-1 space-y-2">
+                  <div className="h-3.5 w-32 rounded bg-slate-500/20" />
+                  <div className="h-3 w-24 rounded bg-emerald-500/15" />
+                </div>
+                <div className="h-10 w-18 rounded-xl bg-emerald-500/10 shrink-0" />
+              </div>
+            ))}
+          </div>
+        ) : filteredProducts.length === 0 ? (
+          <div className={`w-full max-w-full overflow-x-hidden py-16 px-4 rounded-2xl border text-center space-y-3 ${
             darkMode ? 'bg-[#121E16] border-[#1F3325]' : 'bg-white border-slate-200'
           }`}>
-            <p className="text-base font-bold">No items found</p>
-            <p className="text-xs text-slate-400">Try searching with a different name or switch category.</p>
+            <p className="text-base font-bold">
+              {products.length === 0 ? 'Could not load fresh rates from Firestore' : 'No items found'}
+            </p>
+            <p className="text-xs text-slate-400">
+              {products.length === 0
+                ? 'Check your internet connection and tap below to load live rates.'
+                : 'Try searching with a different name or switch category.'}
+            </p>
+            {products.length === 0 && (
+              <button
+                type="button"
+                onClick={() => { refreshCatalogAndRates(true); }}
+                className="inline-flex items-center gap-1.5 min-h-[40px] px-4 rounded-xl bg-[#22C55E] text-[#051209] font-black text-xs cursor-pointer"
+              >
+                <RefreshCw size={14} />
+                <span>Reload Live Rates</span>
+              </button>
+            )}
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 sm:gap-3.5 min-w-0">

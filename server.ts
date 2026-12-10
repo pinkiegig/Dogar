@@ -604,6 +604,25 @@ async function startServer() {
   const hasDist = fs.existsSync(distIndexPath);
   const isDev = process.env.NODE_ENV === 'development' || !hasDist;
 
+  // Always serve a self-unregistering cleanup script for legacy /sw.js and /dev-sw.js requests
+  // so any browser with a previously installed Service Worker unregisters it and purges old caches.
+  app.get(['/dev-sw.js', '/sw.js'], (_req, res) => {
+    res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+    return res.send(
+      `self.addEventListener('install', () => self.skipWaiting());\n` +
+      `self.addEventListener('activate', (event) => {\n` +
+      `  event.waitUntil((\n` +
+      `    async () => {\n` +
+      `      const keys = await caches.keys();\n` +
+      `      await Promise.all(keys.map((k) => caches.delete(k)));\n` +
+      `      await self.registration.unregister();\n` +
+      `    }\n` +
+      `  )());\n` +
+      `});\n`
+    );
+  });
+
   if (isDev) {
     app.use(express.static(publicPath, { dotfiles: 'allow', setHeaders: staticMimeHeaders }));
     process.env.DISABLE_HMR = process.env.DISABLE_HMR || 'true';
@@ -641,30 +660,7 @@ async function startServer() {
         }
         return next();
       });
-
-      app.get('/@vite-plugin-pwa/pwa-entry-point-loaded', (_req, res) => {
-        res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
-        res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
-        return res.send('export default function registerDevSW() {}\n');
-      });
     }
-
-    app.get(['/dev-sw.js', '/sw.js'], (_req, res) => {
-      res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
-      res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
-      return res.send(
-        `self.addEventListener('install', () => self.skipWaiting());\n` +
-        `self.addEventListener('activate', (event) => {\n` +
-        `  event.waitUntil((\n` +
-        `    async () => {\n` +
-        `      const keys = await caches.keys();\n` +
-        `      await Promise.all(keys.map((k) => caches.delete(k)));\n` +
-        `      await self.registration.unregister();\n` +
-        `    }\n` +
-        `  )());\n` +
-        `});\n`
-      );
-    });
 
     app.use(vite.middlewares);
   } else {

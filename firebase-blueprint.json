@@ -191,6 +191,8 @@
         "id": { "type": "string" },
         "title": { "type": "string" },
         "dateKey": { "type": "string" },
+        "triggerType": { "type": "string" },
+        "fileFormat": { "type": "string" },
         "items": { "type": "array", "items": { "type": "object" } },
         "totalItems": { "type": "number" },
         "totalPacks": { "type": "number" },

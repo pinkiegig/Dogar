@@ -255,8 +255,15 @@ interface StoreContextType {
   clearDemandList: () => void;
   loadActiveDemandList: (force?: boolean) => Promise<void>;
   loadSavedDemandLists: (force?: boolean) => Promise<void>;
-  saveDemandListSnapshot: (title: string, items: DemandListItem[]) => Promise<SavedDemandList | null>;
+  saveDemandListSnapshot: (
+    title: string,
+    items: DemandListItem[],
+    options?: { triggerType?: 'download' | 'reset' | 'manual'; fileFormat?: 'png' | 'jpeg'; silentToast?: boolean }
+  ) => Promise<SavedDemandList | null>;
+  renameSavedDemandList: (listId: string, newTitle: string) => Promise<boolean>;
   deleteSavedDemandList: (listId: string) => Promise<boolean>;
+  deleteSavedDemandListsByDate: (dateKey: string) => Promise<boolean>;
+  clearAllSavedDemandLists: () => Promise<boolean>;
   loadSavedDemandList: (list: SavedDemandList) => void;
 
   // Firestore Deep Storage & Quota Optimizer
@@ -2081,13 +2088,13 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     try {
       const { db, fs } = await getFirestoreClient();
       const snap = await fs.getDocs(
-        fs.query(fs.collection(db, 'demand_lists'), fs.orderBy('createdAt', 'desc'), fs.limit(25))
+        fs.query(fs.collection(db, 'demand_lists'), fs.orderBy('createdAt', 'desc'), fs.limit(200))
       );
       trackFirestoreRead('demand_lists', Math.max(1, snap.size));
       demandListsLoadedRef.current = true;
       const list: SavedDemandList[] = [];
       snap.forEach(d => list.push(d.data() as SavedDemandList));
-      list.sort((a, b) => new Date(b.updatedAt || b.createdAt).getTime() - new Date(a.updatedAt || a.createdAt).getTime());
+      list.sort((a, b) => new Date(b.createdAt || b.updatedAt).getTime() - new Date(a.createdAt || a.updatedAt).getTime());
       setSavedDemandLists(list);
       try {
         localStorage.setItem('dogar_saved_demand_lists', JSON.stringify(list));
@@ -4754,14 +4761,38 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const saveDemandListSnapshot = async (
     title: string,
-    items: DemandListItem[]
+    items: DemandListItem[],
+    options?: {
+      triggerType?: 'download' | 'reset' | 'manual';
+      fileFormat?: 'png' | 'jpeg';
+      silentToast?: boolean;
+    }
   ): Promise<SavedDemandList | null> => {
     if (!items || items.length === 0) {
-      showToast('Add at least one vegetable before saving a list.', 'error');
+      if (!options?.silentToast) {
+        showToast('Add at least one vegetable before saving a list.', 'error');
+      }
       return null;
     }
-    const cleanTitle = title.trim() || `Mandi Demand - ${new Date().toLocaleDateString('en-PK')}`;
-    const nowIso = new Date().toISOString();
+    const triggerType = options?.triggerType || 'manual';
+    const fileFormat = options?.fileFormat;
+    const now = new Date();
+    const localDateKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    const sameDayCount = savedDemandLists.filter(l => {
+      const k = l.dateKey || (l.createdAt ? (() => {
+        const d = new Date(l.createdAt);
+        return Number.isNaN(d.getTime()) ? '' : `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+      })() : '');
+      return k === localDateKey;
+    }).length;
+    const defaultLabel =
+      triggerType === 'download'
+        ? `Download (${(fileFormat || 'jpeg').toUpperCase()}) #${sameDayCount + 1}`
+        : triggerType === 'reset'
+          ? `Reset Snapshot #${sameDayCount + 1}`
+          : `${now.toLocaleDateString('en-PK', { day: 'numeric', month: 'short', year: 'numeric' })} — Demand #${sameDayCount + 1}`;
+    const cleanTitle = title.trim() || defaultLabel;
+    const nowIso = now.toISOString();
     const totalPacks = items.reduce((s, it) => s + (it.packs?.length || 0), 0);
     const totalKg = Number(
       items
@@ -4779,7 +4810,9 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     const record: SavedDemandList = {
       id: `dem-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
       title: cleanTitle,
-      dateKey: nowIso.slice(0, 10),
+      dateKey: localDateKey,
+      triggerType,
+      ...(fileFormat ? { fileFormat } : {}),
       items: items.map((it, idx) => ({ ...it, serialOrder: idx + 1 })),
       totalItems: items.length,
       totalPacks,
@@ -4796,8 +4829,33 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       localStorage.setItem('dogar_saved_demand_lists', JSON.stringify(nextSaved));
     } catch {}
     await persistDocToFirestore('demand_lists', record.id, record);
-    showToast(`Saved "${cleanTitle}" (${items.length} items)!`, 'success');
+    if (!options?.silentToast) {
+      showToast(`Saved "${cleanTitle}" (${items.length} items)!`, 'success');
+    }
     return record;
+  };
+
+  const renameSavedDemandList = async (listId: string, newTitle: string): Promise<boolean> => {
+    const cleanTitle = newTitle.trim();
+    if (!cleanTitle) {
+      showToast('Please enter a valid demand list name.', 'error');
+      return false;
+    }
+    const existing = savedDemandLists.find(l => l.id === listId);
+    if (!existing) return false;
+    const updatedRecord: SavedDemandList = {
+      ...existing,
+      title: cleanTitle,
+      updatedAt: new Date().toISOString()
+    };
+    const nextSaved = savedDemandLists.map(l => (l.id === listId ? updatedRecord : l));
+    setSavedDemandLists(nextSaved);
+    try {
+      localStorage.setItem('dogar_saved_demand_lists', JSON.stringify(nextSaved));
+    } catch {}
+    await persistDocToFirestore('demand_lists', listId, updatedRecord);
+    showToast(`Renamed demand record to "${cleanTitle}".`, 'success');
+    return true;
   };
 
   const deleteSavedDemandList = async (listId: string): Promise<boolean> => {
@@ -4808,6 +4866,37 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     } catch {}
     await deleteDocFromFirestore('demand_lists', listId);
     showToast('Saved demand list deleted.', 'info');
+    return true;
+  };
+
+  const deleteSavedDemandListsByDate = async (dateKey: string): Promise<boolean> => {
+    const getRecordDateKey = (rec: SavedDemandList) => {
+      if (rec.dateKey && /^\d{4}-\d{2}-\d{2}$/.test(rec.dateKey)) return rec.dateKey;
+      const d = new Date(rec.createdAt);
+      if (Number.isNaN(d.getTime())) return '';
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    };
+    const targets = savedDemandLists.filter(l => getRecordDateKey(l) === dateKey);
+    if (targets.length === 0) return false;
+    const nextSaved = savedDemandLists.filter(l => getRecordDateKey(l) !== dateKey);
+    setSavedDemandLists(nextSaved);
+    try {
+      localStorage.setItem('dogar_saved_demand_lists', JSON.stringify(nextSaved));
+    } catch {}
+    await Promise.all(targets.map(t => deleteDocFromFirestore('demand_lists', t.id)));
+    showToast(`Deleted ${targets.length} demand record${targets.length > 1 ? 's' : ''} for ${dateKey}.`, 'info');
+    return true;
+  };
+
+  const clearAllSavedDemandLists = async (): Promise<boolean> => {
+    if (savedDemandLists.length === 0) return false;
+    const targets = [...savedDemandLists];
+    setSavedDemandLists([]);
+    try {
+      localStorage.setItem('dogar_saved_demand_lists', JSON.stringify([]));
+    } catch {}
+    await Promise.all(targets.map(t => deleteDocFromFirestore('demand_lists', t.id)));
+    showToast(`Cleared all ${targets.length} saved demand history records.`, 'info');
     return true;
   };
 
@@ -4922,7 +5011,10 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       loadActiveDemandList,
       loadSavedDemandLists,
       saveDemandListSnapshot,
+      renameSavedDemandList,
       deleteSavedDemandList,
+      deleteSavedDemandListsByDate,
+      clearAllSavedDemandLists,
       loadSavedDemandList,
       optimizeFirestoreStorage
     }}>

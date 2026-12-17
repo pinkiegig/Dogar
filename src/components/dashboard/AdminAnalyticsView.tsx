@@ -14,7 +14,9 @@ import {
   Users,
   BarChart3,
   PieChart as PieChartIcon,
-  AlertCircle
+  AlertCircle,
+  CalendarDays,
+  ShoppingBag
 } from 'lucide-react';
 import {
   ResponsiveContainer,
@@ -23,6 +25,8 @@ import {
   Bar,
   Line,
   BarChart,
+  PieChart,
+  Pie,
   XAxis,
   YAxis,
   CartesianGrid,
@@ -40,10 +44,41 @@ interface AdminAnalyticsViewProps {
 
 type DateRangePreset = '7d' | '30d' | '90d' | 'year' | 'all' | 'custom';
 type TrendMode = 'composed' | 'bar';
+type CategoryChartMode = 'revenue' | 'costProfit';
+type VolumeChartMode = 'both' | 'orders' | 'aov';
+type WeekdayMetric = 'revenue' | 'orders';
+type HourlyMetric = 'orders' | 'revenue';
 type ProductSortMode = 'profit' | 'revenue' | 'qty';
 type CustomerSortMode = 'spent' | 'unpaid';
 
 const CATEGORY_COLORS = ['#22C55E', '#F59E0B', '#38BDF8', '#A78BFA', '#FB7185', '#34D399'];
+const CATEGORY_SWATCH_CLASSES = [
+  'bg-[#22C55E]',
+  'bg-[#F59E0B]',
+  'bg-[#38BDF8]',
+  'bg-[#A78BFA]',
+  'bg-[#FB7185]',
+  'bg-[#34D399]'
+];
+
+const EXPENSE_COLORS = ['#F43F5E', '#FB923C', '#F59E0B', '#A78BFA', '#38BDF8', '#22C55E', '#EC4899'];
+const EXPENSE_SWATCH_CLASSES = [
+  'bg-[#F43F5E]',
+  'bg-[#FB923C]',
+  'bg-[#F59E0B]',
+  'bg-[#A78BFA]',
+  'bg-[#38BDF8]',
+  'bg-[#22C55E]',
+  'bg-[#EC4899]'
+];
+
+const STATUS_COLOR_MAP: Record<string, { hex: string; swatchClass: string }> = {
+  Delivered: { hex: '#22C55E', swatchClass: 'bg-[#22C55E]' },
+  Confirmed: { hex: '#38BDF8', swatchClass: 'bg-[#38BDF8]' },
+  'Out for Delivery': { hex: '#A78BFA', swatchClass: 'bg-[#A78BFA]' },
+  Pending: { hex: '#F59E0B', swatchClass: 'bg-[#F59E0B]' },
+  Cancelled: { hex: '#F43F5E', swatchClass: 'bg-[#F43F5E]' }
+};
 
 export const AdminAnalyticsView: React.FC<AdminAnalyticsViewProps> = ({
   onBackToOverview,
@@ -55,6 +90,10 @@ export const AdminAnalyticsView: React.FC<AdminAnalyticsViewProps> = ({
   const [customFrom, setCustomFrom] = useState('');
   const [customTo, setCustomTo] = useState('');
   const [trendMode, setTrendMode] = useState<TrendMode>('composed');
+  const [categoryChartMode, setCategoryChartMode] = useState<CategoryChartMode>('revenue');
+  const [volumeChartMode, setVolumeChartMode] = useState<VolumeChartMode>('both');
+  const [weekdayMetric, setWeekdayMetric] = useState<WeekdayMetric>('revenue');
+  const [hourlyMetric, setHourlyMetric] = useState<HourlyMetric>('orders');
   const [productSort, setProductSort] = useState<ProductSortMode>('profit');
   const [customerSort, setCustomerSort] = useState<CustomerSortMode>('spent');
 
@@ -110,7 +149,7 @@ export const AdminAnalyticsView: React.FC<AdminAnalyticsViewProps> = ({
           if (prod && prod.purchasePrice > 0) {
             cost += Number(prod.purchasePrice) * qty;
           } else {
-            const itemRev = Number(item.total) || (Number(item.unitPrice) * qty);
+            const itemRev = Number(item.total) || Number(item.unitPrice) * qty;
             cost += itemRev * 0.7;
           }
         }
@@ -164,9 +203,8 @@ export const AdminAnalyticsView: React.FC<AdminAnalyticsViewProps> = ({
       startKey = customFrom || '';
       endKey = customTo || todayKey;
       if (startKey && endKey) {
-        const diff = Math.ceil(
-          (new Date(endKey).getTime() - new Date(startKey).getTime()) / 86400000
-        ) + 1;
+        const diff =
+          Math.ceil((new Date(endKey).getTime() - new Date(startKey).getTime()) / 86400000) + 1;
         periodDays = Math.max(1, diff);
       } else {
         periodDays = 30;
@@ -191,7 +229,6 @@ export const AdminAnalyticsView: React.FC<AdminAnalyticsViewProps> = ({
       rangePreset === 'all' ? true : inRange(e.date, startKey, endKey)
     );
 
-    // Exclude cancelled orders from revenue/profit calculations while tracking cancellation rate separately
     const validOrders = activeOrders.filter(o => o.orderStatus !== 'Cancelled');
     const cancelledOrdersCount = activeOrders.length - validOrders.length;
 
@@ -224,20 +261,25 @@ export const AdminAnalyticsView: React.FC<AdminAnalyticsViewProps> = ({
     const totalExpenses = activeExpenses.reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
     const netProfit = Math.round(totalGrossProfit - totalExpenses);
     const netMarginPct = totalRevenue > 0 ? Math.round((netProfit / totalRevenue) * 1000) / 10 : 0;
-    const grossMarginPct = totalRevenue > 0 ? Math.round((totalGrossProfit / totalRevenue) * 1000) / 10 : 0;
-    const expenseRatioPct = totalRevenue > 0 ? Math.round((totalExpenses / totalRevenue) * 1000) / 10 : 0;
+    const grossMarginPct =
+      totalRevenue > 0 ? Math.round((totalGrossProfit / totalRevenue) * 1000) / 10 : 0;
+    const expenseRatioPct =
+      totalRevenue > 0 ? Math.round((totalExpenses / totalRevenue) * 1000) / 10 : 0;
     const avgOrderValue = validOrders.length > 0 ? Math.round(totalRevenue / validOrders.length) : 0;
     const totalCashBilled = paidRevenue + unpaidBalance;
-    const collectionRatePct = totalCashBilled > 0 ? Math.round((paidRevenue / totalCashBilled) * 1000) / 10 : 100;
+    const collectionRatePct =
+      totalCashBilled > 0 ? Math.round((paidRevenue / totalCashBilled) * 1000) / 10 : 100;
 
-    // Period-over-period growth comparison (when prev window exists)
+    // Period-over-period growth comparison
     let revenueGrowthPct: number | null = null;
     let profitGrowthPct: number | null = null;
     let ordersGrowthPct: number | null = null;
 
     if (prevStartKey && prevEndKey) {
       const prevOrders = orders.filter(
-        o => o.orderStatus !== 'Cancelled' && inRange(o.orderDate || o.createdAt, prevStartKey, prevEndKey)
+        o =>
+          o.orderStatus !== 'Cancelled' &&
+          inRange(o.orderDate || o.createdAt, prevStartKey, prevEndKey)
       );
       const prevExp = expenses
         .filter(e => inRange(e.date, prevStartKey, prevEndKey))
@@ -258,11 +300,12 @@ export const AdminAnalyticsView: React.FC<AdminAnalyticsViewProps> = ({
         profitGrowthPct = Math.round(((netProfit - prevNet) / Math.abs(prevNet)) * 1000) / 10;
       }
       if (prevOrders.length > 0) {
-        ordersGrowthPct = Math.round(((validOrders.length - prevOrders.length) / prevOrders.length) * 1000) / 10;
+        ordersGrowthPct =
+          Math.round(((validOrders.length - prevOrders.length) / prevOrders.length) * 1000) / 10;
       }
     }
 
-    // Build Trend Series (Daily for <= 31 days, Weekly/Monthly buckets for longer ranges)
+    // Build Trend Series
     const useMonthlyBuckets =
       rangePreset === 'year' ||
       rangePreset === 'all' ||
@@ -280,6 +323,7 @@ export const AdminAnalyticsView: React.FC<AdminAnalyticsViewProps> = ({
         grossProfit: number;
         netProfit: number;
         orders: number;
+        avgOrderValue: number;
       }
     >();
 
@@ -306,7 +350,8 @@ export const AdminAnalyticsView: React.FC<AdminAnalyticsViewProps> = ({
           expenses: 0,
           grossProfit: 0,
           netProfit: 0,
-          orders: 0
+          orders: 0,
+          avgOrderValue: 0
         });
       }
     }
@@ -326,7 +371,8 @@ export const AdminAnalyticsView: React.FC<AdminAnalyticsViewProps> = ({
             expenses: 0,
             grossProfit: 0,
             netProfit: 0,
-            orders: 0
+            orders: 0,
+            avgOrderValue: 0
           });
         }
         return trendMap.get(k)!;
@@ -347,7 +393,8 @@ export const AdminAnalyticsView: React.FC<AdminAnalyticsViewProps> = ({
             expenses: 0,
             grossProfit: 0,
             netProfit: 0,
-            orders: 0
+            orders: 0,
+            avgOrderValue: 0
           });
         }
         return trendMap.get(k)!;
@@ -378,8 +425,39 @@ export const AdminAnalyticsView: React.FC<AdminAnalyticsViewProps> = ({
         cost: Math.round(b.cost),
         expenses: Math.round(b.expenses),
         grossProfit: Math.round(b.grossProfit),
-        netProfit: Math.round(b.grossProfit - b.expenses)
+        netProfit: Math.round(b.grossProfit - b.expenses),
+        avgOrderValue: b.orders > 0 ? Math.round(b.revenue / b.orders) : 0
       }));
+
+    // Day-of-Week Performance Series (Mon -> Sun)
+    const weekdayBuckets = [
+      { idx: 1, day: 'Mon', fullDay: 'Monday', revenue: 0, profit: 0, orders: 0 },
+      { idx: 2, day: 'Tue', fullDay: 'Tuesday', revenue: 0, profit: 0, orders: 0 },
+      { idx: 3, day: 'Wed', fullDay: 'Wednesday', revenue: 0, profit: 0, orders: 0 },
+      { idx: 4, day: 'Thu', fullDay: 'Thursday', revenue: 0, profit: 0, orders: 0 },
+      { idx: 5, day: 'Fri', fullDay: 'Friday', revenue: 0, profit: 0, orders: 0 },
+      { idx: 6, day: 'Sat', fullDay: 'Saturday', revenue: 0, profit: 0, orders: 0 },
+      { idx: 0, day: 'Sun', fullDay: 'Sunday', revenue: 0, profit: 0, orders: 0 }
+    ];
+
+    validOrders.forEach(o => {
+      const dt = new Date(o.orderDate || o.createdAt);
+      if (Number.isNaN(dt.getTime())) return;
+      const jsDay = dt.getDay(); // 0=Sun..6=Sat
+      const target = weekdayBuckets.find(w => w.idx === jsDay);
+      if (!target) return;
+      const calc = calculateOrderCostAndRevenue(o);
+      target.revenue += calc.revenue;
+      target.profit += calc.grossProfit;
+      target.orders += 1;
+    });
+
+    const weekdaySeries = weekdayBuckets.map(w => ({
+      ...w,
+      revenue: Math.round(w.revenue),
+      profit: Math.round(w.profit)
+    }));
+    const busiestWeekday = [...weekdaySeries].sort((a, b) => b.revenue - a.revenue)[0];
 
     // Category Breakdown (Sales & Profit)
     const categoryMap = new Map<
@@ -408,7 +486,7 @@ export const AdminAnalyticsView: React.FC<AdminAnalyticsViewProps> = ({
         const prod = products.find(p => p.id === item.productId);
         const category = prod?.category || 'Vegetables';
         const qty = Number(item.quantity) || 1;
-        const itemRev = Number(item.total) || (Number(item.unitPrice) * qty);
+        const itemRev = Number(item.total) || Number(item.unitPrice) * qty;
         const itemCost =
           item.purchasePrice && item.purchasePrice > 0
             ? Number(item.purchasePrice) * qty
@@ -461,10 +539,12 @@ export const AdminAnalyticsView: React.FC<AdminAnalyticsViewProps> = ({
       .map((c, idx) => ({
         ...c,
         revenue: Math.round(c.revenue),
+        cost: Math.round(c.cost),
         profit: Math.round(c.profit),
         marginPct: c.revenue > 0 ? Math.round((c.profit / c.revenue) * 1000) / 10 : 0,
         sharePct: totalRevenue > 0 ? Math.round((c.revenue / totalRevenue) * 1000) / 10 : 0,
-        color: CATEGORY_COLORS[idx % CATEGORY_COLORS.length]
+        color: CATEGORY_COLORS[idx % CATEGORY_COLORS.length],
+        swatchClass: CATEGORY_SWATCH_CLASSES[idx % CATEGORY_SWATCH_CLASSES.length]
       }))
       .sort((a, b) => b.revenue - a.revenue);
 
@@ -485,12 +565,14 @@ export const AdminAnalyticsView: React.FC<AdminAnalyticsViewProps> = ({
       expCatMap.set(e.category, curr);
     });
     const expenseBreakdown = Array.from(expCatMap.values())
-      .map(e => ({
+      .sort((a, b) => b.amount - a.amount)
+      .map((e, idx) => ({
         ...e,
         amount: Math.round(e.amount),
-        sharePct: totalExpenses > 0 ? Math.round((e.amount / totalExpenses) * 1000) / 10 : 0
-      }))
-      .sort((a, b) => b.amount - a.amount);
+        sharePct: totalExpenses > 0 ? Math.round((e.amount / totalExpenses) * 1000) / 10 : 0,
+        color: EXPENSE_COLORS[idx % EXPENSE_COLORS.length],
+        swatchClass: EXPENSE_SWATCH_CLASSES[idx % EXPENSE_SWATCH_CLASSES.length]
+      }));
 
     // Peak Ordering Time Blocks
     const hourBuckets = [
@@ -541,6 +623,7 @@ export const AdminAnalyticsView: React.FC<AdminAnalyticsViewProps> = ({
     const paymentMethods = Array.from(paymentMethodMap.values())
       .map(p => ({
         ...p,
+        shortName: p.method === 'Bank Transfer' ? 'Bank' : p.method,
         total: Math.round(p.total),
         paidTotal: Math.round(p.paidTotal),
         unpaidTotal: Math.round(p.unpaidTotal),
@@ -558,13 +641,26 @@ export const AdminAnalyticsView: React.FC<AdminAnalyticsViewProps> = ({
         !rawPartner || rawPartner === 'Dogar Sabzi Own Rider' || rawPartner === 'Own Rider'
           ? 'Standard Delivery'
           : rawPartner === 'Other Riders'
-          ? 'Other Delivery'
-          : rawPartner;
+            ? 'Other Delivery'
+            : rawPartner;
       partnerCountMap.set(partner, (partnerCountMap.get(partner) || 0) + 1);
     });
+
     const statusBreakdown = Array.from(statusCountMap.entries())
-      .map(([status, count]) => ({ status, count }))
+      .map(([status, count], idx) => {
+        const mapped = STATUS_COLOR_MAP[status] || {
+          hex: CATEGORY_COLORS[idx % CATEGORY_COLORS.length],
+          swatchClass: CATEGORY_SWATCH_CLASSES[idx % CATEGORY_SWATCH_CLASSES.length]
+        };
+        return {
+          status,
+          count,
+          color: mapped.hex,
+          swatchClass: mapped.swatchClass
+        };
+      })
       .sort((a, b) => b.count - a.count);
+
     const partnerBreakdown = Array.from(partnerCountMap.entries())
       .map(([partner, count]) => ({ partner, count }))
       .sort((a, b) => b.count - a.count);
@@ -605,6 +701,7 @@ export const AdminAnalyticsView: React.FC<AdminAnalyticsViewProps> = ({
       periodLabel,
       useMonthlyBuckets,
       validOrdersCount: validOrders.length,
+      totalActiveOrdersCount: activeOrders.length,
       cancelledOrdersCount,
       totalRevenue: Math.round(totalRevenue),
       totalCost: Math.round(totalCost),
@@ -626,6 +723,8 @@ export const AdminAnalyticsView: React.FC<AdminAnalyticsViewProps> = ({
       profitGrowthPct,
       ordersGrowthPct,
       trendSeries,
+      weekdaySeries,
+      busiestWeekday,
       categoryBreakdown,
       expenseBreakdown,
       hourBuckets,
@@ -645,6 +744,15 @@ export const AdminAnalyticsView: React.FC<AdminAnalyticsViewProps> = ({
     else list.sort((a, b) => b.qty - a.qty);
     return list.slice(0, 8);
   }, [analytics.productPerformance, productSort]);
+
+  const topProductsChartData = useMemo(
+    () =>
+      sortedProducts.slice(0, 6).map(p => ({
+        ...p,
+        shortName: p.name.length > 13 ? `${p.name.slice(0, 12)}…` : p.name
+      })),
+    [sortedProducts]
+  );
 
   const sortedCustomers = useMemo(() => {
     const list = [...analytics.customerLeaderboard];
@@ -684,6 +792,9 @@ export const AdminAnalyticsView: React.FC<AdminAnalyticsViewProps> = ({
       ['Collection Rate (%)', `${analytics.collectionRatePct}%`],
       ['Outstanding Unpaid Balance (PKR)', analytics.unpaidBalance],
       [],
+      ['DAY OF WEEK PERFORMANCE', 'Orders', 'Revenue (PKR)', 'Gross Profit (PKR)'],
+      ...analytics.weekdaySeries.map(w => [w.fullDay, w.orders, w.revenue, w.profit]),
+      [],
       ['CATEGORY PERFORMANCE', 'Revenue (PKR)', 'Profit (PKR)', 'Margin %', 'Sales Share %'],
       ...analytics.categoryBreakdown.map(c => [
         c.category,
@@ -716,6 +827,12 @@ export const AdminAnalyticsView: React.FC<AdminAnalyticsViewProps> = ({
     showToast('Analytics CSV report downloaded!');
   };
 
+  const tooltipShell = `rounded-xl border px-3 py-2.5 text-xs shadow-lg backdrop-blur-sm tabular-nums max-w-[240px] ${
+    darkMode
+      ? 'bg-[#0C140F]/95 border-[#223328] text-slate-100'
+      : 'bg-white/95 border-slate-200 text-slate-900'
+  }`;
+
   const renderTrendTooltip = ({
     active,
     payload
@@ -726,18 +843,14 @@ export const AdminAnalyticsView: React.FC<AdminAnalyticsViewProps> = ({
     const point = active && payload && payload.length > 0 ? payload[0]?.payload : undefined;
     if (!point) return null;
     return (
-      <div
-        className={`rounded-xl border px-3 py-2.5 text-xs shadow-lg backdrop-blur-sm tabular-nums ${
-          darkMode
-            ? 'bg-[#0C140F]/95 border-[#223328] text-slate-100'
-            : 'bg-white/95 border-slate-200 text-slate-900'
-        }`}
-      >
+      <div className={tooltipShell}>
         <div className="font-bold mb-1.5 text-[11px] text-slate-400">{point.fullLabel}</div>
         <div className="space-y-1">
           <div className="flex items-center justify-between gap-4">
             <span className="text-slate-400">Revenue</span>
-            <span className="font-bold text-[#16A34A] dark:text-[#22C55E]">{formatPKR(point.revenue)}</span>
+            <span className="font-bold text-[#16A34A] dark:text-[#22C55E]">
+              {formatPKR(point.revenue)}
+            </span>
           </div>
           <div className="flex items-center justify-between gap-4">
             <span className="text-slate-400">Mandi Cost</span>
@@ -751,13 +864,266 @@ export const AdminAnalyticsView: React.FC<AdminAnalyticsViewProps> = ({
           </div>
           <div className="flex items-center justify-between gap-4 pt-1 border-t border-slate-200/60 dark:border-white/10">
             <span className="text-slate-400">Net Profit</span>
-            <span className={`font-black ${point.netProfit < 0 ? 'text-rose-500 dark:text-rose-400' : 'text-amber-500 dark:text-amber-400'}`}>
+            <span
+              className={`font-black ${
+                point.netProfit < 0
+                  ? 'text-rose-500 dark:text-rose-400'
+                  : 'text-amber-500 dark:text-amber-400'
+              }`}
+            >
               {formatSignedPKR(point.netProfit)}
             </span>
           </div>
           <div className="flex items-center justify-between gap-4">
             <span className="text-slate-400">Orders</span>
             <span className="font-semibold">{point.orders}</span>
+          </div>
+        </div>
+      </div>
+    );
+  };
+
+  const renderVolumeAovTooltip = ({
+    active,
+    payload
+  }: {
+    active?: boolean;
+    payload?: ReadonlyArray<{ payload?: (typeof analytics.trendSeries)[number] }>;
+  }) => {
+    const point = active && payload && payload.length > 0 ? payload[0]?.payload : undefined;
+    if (!point) return null;
+    return (
+      <div className={tooltipShell}>
+        <div className="font-bold mb-1.5 text-[11px] text-slate-400">{point.fullLabel}</div>
+        <div className="space-y-1">
+          <div className="flex items-center justify-between gap-4">
+            <span className="text-slate-400">Orders</span>
+            <span className="font-bold text-sky-500 dark:text-sky-400">{point.orders}</span>
+          </div>
+          <div className="flex items-center justify-between gap-4">
+            <span className="text-slate-400">Avg Bill</span>
+            <span className="font-bold text-[#16A34A] dark:text-[#22C55E]">
+              {formatPKR(point.avgOrderValue)}
+            </span>
+          </div>
+          <div className="flex items-center justify-between gap-4 pt-1 border-t border-slate-200/60 dark:border-white/10">
+            <span className="text-slate-400">Revenue</span>
+            <span className="font-semibold">{formatPKR(point.revenue)}</span>
+          </div>
+        </div>
+      </div>
+    );
+  };
+
+  const renderWeekdayTooltip = ({
+    active,
+    payload
+  }: {
+    active?: boolean;
+    payload?: ReadonlyArray<{ payload?: (typeof analytics.weekdaySeries)[number] }>;
+  }) => {
+    const point = active && payload && payload.length > 0 ? payload[0]?.payload : undefined;
+    if (!point) return null;
+    return (
+      <div className={tooltipShell}>
+        <div className="font-bold mb-1.5 text-[11px] text-slate-400">{point.fullDay}</div>
+        <div className="space-y-1">
+          <div className="flex items-center justify-between gap-4">
+            <span className="text-slate-400">Revenue</span>
+            <span className="font-bold text-[#16A34A] dark:text-[#22C55E]">
+              {formatPKR(point.revenue)}
+            </span>
+          </div>
+          <div className="flex items-center justify-between gap-4">
+            <span className="text-slate-400">Gross Profit</span>
+            <span className="font-semibold text-amber-500 dark:text-amber-400">
+              {formatPKR(point.profit)}
+            </span>
+          </div>
+          <div className="flex items-center justify-between gap-4">
+            <span className="text-slate-400">Orders</span>
+            <span className="font-semibold">{point.orders}</span>
+          </div>
+        </div>
+      </div>
+    );
+  };
+
+  const renderCategoryTooltip = ({
+    active,
+    payload
+  }: {
+    active?: boolean;
+    payload?: ReadonlyArray<{ payload?: (typeof analytics.categoryBreakdown)[number] }>;
+  }) => {
+    const point = active && payload && payload.length > 0 ? payload[0]?.payload : undefined;
+    if (!point) return null;
+    return (
+      <div className={tooltipShell}>
+        <div className="font-bold mb-1.5 text-[11px] text-slate-400">
+          {point.category} ({point.sharePct}%)
+        </div>
+        <div className="space-y-1">
+          <div className="flex items-center justify-between gap-4">
+            <span className="text-slate-400">Revenue</span>
+            <span className="font-bold">{formatPKR(point.revenue)}</span>
+          </div>
+          <div className="flex items-center justify-between gap-4">
+            <span className="text-slate-400">Mandi Cost</span>
+            <span className="font-semibold">{formatPKR(point.cost)}</span>
+          </div>
+          <div className="flex items-center justify-between gap-4">
+            <span className="text-slate-400">Profit</span>
+            <span className="font-bold text-[#16A34A] dark:text-[#22C55E]">
+              {formatPKR(point.profit)} ({point.marginPct}%)
+            </span>
+          </div>
+        </div>
+      </div>
+    );
+  };
+
+  const renderExpenseTooltip = ({
+    active,
+    payload
+  }: {
+    active?: boolean;
+    payload?: ReadonlyArray<{ payload?: (typeof analytics.expenseBreakdown)[number] }>;
+  }) => {
+    const point = active && payload && payload.length > 0 ? payload[0]?.payload : undefined;
+    if (!point) return null;
+    return (
+      <div className={tooltipShell}>
+        <div className="font-bold mb-1 text-[11px] text-slate-400">{point.category}</div>
+        <div className="space-y-1">
+          <div className="flex items-center justify-between gap-4">
+            <span className="text-slate-400">Spent</span>
+            <span className="font-black text-rose-500 dark:text-rose-400">
+              {formatPKR(point.amount)}
+            </span>
+          </div>
+          <div className="flex items-center justify-between gap-4">
+            <span className="text-slate-400">Share</span>
+            <span className="font-semibold">
+              {point.sharePct}% ({point.count}x)
+            </span>
+          </div>
+        </div>
+      </div>
+    );
+  };
+
+  const renderHourTooltip = ({
+    active,
+    payload
+  }: {
+    active?: boolean;
+    payload?: ReadonlyArray<{ payload?: (typeof analytics.hourBuckets)[number] }>;
+  }) => {
+    const point = active && payload && payload.length > 0 ? payload[0]?.payload : undefined;
+    if (!point) return null;
+    return (
+      <div className={tooltipShell}>
+        <div className="font-bold mb-1 text-[11px] text-slate-400">{point.fullLabel}</div>
+        <div className="space-y-1">
+          <div className="flex items-center justify-between gap-4">
+            <span className="text-slate-400">Orders</span>
+            <span className="font-bold text-[#16A34A] dark:text-[#22C55E]">{point.orders}</span>
+          </div>
+          <div className="flex items-center justify-between gap-4">
+            <span className="text-slate-400">Revenue</span>
+            <span className="font-semibold">{formatPKR(point.revenue)}</span>
+          </div>
+        </div>
+      </div>
+    );
+  };
+
+  const renderPaymentTooltip = ({
+    active,
+    payload
+  }: {
+    active?: boolean;
+    payload?: ReadonlyArray<{ payload?: (typeof analytics.paymentMethods)[number] }>;
+  }) => {
+    const point = active && payload && payload.length > 0 ? payload[0]?.payload : undefined;
+    if (!point) return null;
+    return (
+      <div className={tooltipShell}>
+        <div className="font-bold mb-1 text-[11px] text-slate-400">
+          {point.method} ({point.count} bills)
+        </div>
+        <div className="space-y-1">
+          <div className="flex items-center justify-between gap-4">
+            <span className="text-slate-400">Paid</span>
+            <span className="font-bold text-[#16A34A] dark:text-[#22C55E]">
+              {formatPKR(point.paidTotal)}
+            </span>
+          </div>
+          <div className="flex items-center justify-between gap-4">
+            <span className="text-slate-400">Pending</span>
+            <span className="font-bold text-amber-500 dark:text-amber-400">
+              {formatPKR(point.unpaidTotal)}
+            </span>
+          </div>
+          <div className="flex items-center justify-between gap-4 pt-1 border-t border-slate-200/60 dark:border-white/10">
+            <span className="text-slate-400">Total</span>
+            <span className="font-black">{formatPKR(point.total)}</span>
+          </div>
+        </div>
+      </div>
+    );
+  };
+
+  const renderStatusTooltip = ({
+    active,
+    payload
+  }: {
+    active?: boolean;
+    payload?: ReadonlyArray<{ payload?: (typeof analytics.statusBreakdown)[number] }>;
+  }) => {
+    const point = active && payload && payload.length > 0 ? payload[0]?.payload : undefined;
+    if (!point) return null;
+    return (
+      <div className={tooltipShell}>
+        <div className="flex items-center justify-between gap-4">
+          <span className="font-bold">{point.status}</span>
+          <span className="font-black text-[#16A34A] dark:text-[#22C55E]">
+            {point.count} {point.count === 1 ? 'order' : 'orders'}
+          </span>
+        </div>
+      </div>
+    );
+  };
+
+  const renderProductChartTooltip = ({
+    active,
+    payload
+  }: {
+    active?: boolean;
+    payload?: ReadonlyArray<{ payload?: (typeof topProductsChartData)[number] }>;
+  }) => {
+    const point = active && payload && payload.length > 0 ? payload[0]?.payload : undefined;
+    if (!point) return null;
+    return (
+      <div className={tooltipShell}>
+        <div className="font-bold mb-1 text-[11px] text-slate-400">
+          {point.name} ({point.qty} {point.unit})
+        </div>
+        <div className="space-y-1">
+          <div className="flex items-center justify-between gap-4">
+            <span className="text-slate-400">Revenue</span>
+            <span className="font-bold">{formatPKR(point.revenue)}</span>
+          </div>
+          <div className="flex items-center justify-between gap-4">
+            <span className="text-slate-400">Mandi Cost</span>
+            <span className="font-semibold">{formatPKR(point.cost)}</span>
+          </div>
+          <div className="flex items-center justify-between gap-4">
+            <span className="text-slate-400">Profit</span>
+            <span className="font-black text-[#16A34A] dark:text-[#22C55E]">
+              {formatSignedPKR(point.profit)} ({point.marginPct}%)
+            </span>
           </div>
         </div>
       </div>
@@ -780,7 +1146,9 @@ export const AdminAnalyticsView: React.FC<AdminAnalyticsViewProps> = ({
         }`}
       >
         {positive ? <TrendingUp size={12} /> : <TrendingDown size={12} />}
-        <span>{positive ? `+${pct}%` : `${pct}%`} {label}</span>
+        <span>
+          {positive ? `+${pct}%` : `${pct}%`} {label}
+        </span>
       </span>
     );
   };
@@ -789,10 +1157,20 @@ export const AdminAnalyticsView: React.FC<AdminAnalyticsViewProps> = ({
     ? 'bg-[#121B15] border-[#223328] text-white'
     : 'bg-white border-slate-200 text-slate-900 shadow-xs';
 
+  const toggleGroupSurface = darkMode
+    ? 'bg-[#0B120E] border-[#223328]'
+    : 'bg-slate-100 border-slate-200';
+
+  const gridStroke = darkMode ? 'rgba(255,255,255,0.07)' : 'rgba(15,23,42,0.08)';
+  const axisTickColor = darkMode ? '#94A3B8' : '#64748B';
+  const axisLabelColor = darkMode ? '#CBD5E1' : '#334155';
+
   return (
-    <div className="w-full max-w-full overflow-x-hidden space-y-4 sm:space-y-5 min-w-0">
+    <div className="w-full max-w-full overflow-x-clip space-y-4 sm:space-y-5 min-w-0">
       {/* Header & Date Filter Controls */}
-      <div className={`max-w-full overflow-x-hidden min-w-0 rounded-2xl sm:rounded-3xl p-4 sm:p-5 border space-y-3.5 ${cardSurface}`}>
+      <div
+        className={`max-w-full overflow-x-clip min-w-0 rounded-2xl sm:rounded-3xl p-4 sm:p-5 border space-y-3.5 ${cardSurface}`}
+      >
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           <div className="min-w-0">
             <div className="text-[11px] font-bold text-[#16A34A] dark:text-[#22C55E]">
@@ -802,11 +1180,11 @@ export const AdminAnalyticsView: React.FC<AdminAnalyticsViewProps> = ({
               Business Analytics &amp; Profit Performance
             </h3>
             <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-              Deep breakdown of net margins, category performance, expense ratios, peak hours, and customer collections.
+              Live charts for revenue, net profit, order demand, weekday trends, expenses, and customer collections.
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 shrink-0">
             <button
               type="button"
               onClick={handleExportAnalyticsCSV}
@@ -816,7 +1194,7 @@ export const AdminAnalyticsView: React.FC<AdminAnalyticsViewProps> = ({
                   : 'border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-[#16834A]'
               }`}
             >
-              <Download size={14} />
+              <Download size={14} className="shrink-0" />
               <span>Export CSV</span>
             </button>
 
@@ -829,7 +1207,7 @@ export const AdminAnalyticsView: React.FC<AdminAnalyticsViewProps> = ({
                   : 'border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-800'
               }`}
             >
-              <ArrowLeft size={14} />
+              <ArrowLeft size={14} className="shrink-0" />
               <span>Overview</span>
             </button>
           </div>
@@ -837,7 +1215,7 @@ export const AdminAnalyticsView: React.FC<AdminAnalyticsViewProps> = ({
 
         {/* Timeframe Switcher */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pt-2.5 border-t border-slate-200/70 dark:border-white/10">
-          <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none pb-0.5">
+          <div className="grid grid-cols-3 sm:flex sm:flex-wrap items-center gap-1.5 w-full sm:w-auto">
             {(
               [
                 { id: '7d', label: '7 Days' },
@@ -845,14 +1223,14 @@ export const AdminAnalyticsView: React.FC<AdminAnalyticsViewProps> = ({
                 { id: '90d', label: '90 Days' },
                 { id: 'year', label: 'This Year' },
                 { id: 'all', label: 'All Time' },
-                { id: 'custom', label: 'Custom Range' }
+                { id: 'custom', label: 'Custom' }
               ] as { id: DateRangePreset; label: string }[]
             ).map(item => (
               <button
                 key={item.id}
                 type="button"
                 onClick={() => setRangePreset(item.id)}
-                className={`px-3.5 min-h-[36px] rounded-xl border text-xs font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+                className={`px-2.5 sm:px-3.5 min-h-[38px] rounded-xl border text-[11px] sm:text-xs font-bold transition-all cursor-pointer whitespace-nowrap text-center ${
                   rangePreset === item.id
                     ? 'bg-[#22C55E] border-[#22C55E] text-[#06130A] font-black'
                     : darkMode
@@ -867,21 +1245,24 @@ export const AdminAnalyticsView: React.FC<AdminAnalyticsViewProps> = ({
 
           {analytics.cancelledOrdersCount > 0 && (
             <div className="text-[11px] font-semibold text-amber-500 dark:text-amber-400 tabular-nums shrink-0">
-              {analytics.cancelledOrdersCount} cancelled order{analytics.cancelledOrdersCount > 1 ? 's' : ''} excluded from revenue
+              {analytics.cancelledOrdersCount} cancelled order
+              {analytics.cancelledOrdersCount > 1 ? 's' : ''} excluded from revenue
             </div>
           )}
         </div>
 
         {rangePreset === 'custom' && (
-          <div className="grid grid-cols-1 min-[360px]:grid-cols-2 gap-2.5 pt-1">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
             <div>
               <label className="block text-[11px] font-bold text-slate-400 mb-1">From Date</label>
               <input
                 type="date"
                 value={customFrom}
                 onChange={e => setCustomFrom(e.target.value)}
-                className={`w-full px-3 py-2 min-h-[40px] rounded-xl border text-xs font-semibold ${
-                  darkMode ? 'bg-[#0E1611] border-[#25382B] text-white' : 'bg-white border-slate-200 text-slate-900'
+                className={`w-full px-3 py-2 min-h-[42px] rounded-xl border text-xs font-semibold ${
+                  darkMode
+                    ? 'bg-[#0E1611] border-[#25382B] text-white'
+                    : 'bg-white border-slate-200 text-slate-900'
                 }`}
               />
             </div>
@@ -891,8 +1272,10 @@ export const AdminAnalyticsView: React.FC<AdminAnalyticsViewProps> = ({
                 type="date"
                 value={customTo}
                 onChange={e => setCustomTo(e.target.value)}
-                className={`w-full px-3 py-2 min-h-[40px] rounded-xl border text-xs font-semibold ${
-                  darkMode ? 'bg-[#0E1611] border-[#25382B] text-white' : 'bg-white border-slate-200 text-slate-900'
+                className={`w-full px-3 py-2 min-h-[42px] rounded-xl border text-xs font-semibold ${
+                  darkMode
+                    ? 'bg-[#0E1611] border-[#25382B] text-white'
+                    : 'bg-white border-slate-200 text-slate-900'
                 }`}
               />
             </div>
@@ -901,70 +1284,96 @@ export const AdminAnalyticsView: React.FC<AdminAnalyticsViewProps> = ({
       </div>
 
       {/* Executive KPI Scorecard */}
-      <div className="grid grid-cols-1 min-[360px]:grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-4">
         {/* KPI 1: Revenue & AOV */}
-        <div className={`max-w-full overflow-x-hidden p-4 sm:p-5 rounded-2xl sm:rounded-3xl border flex flex-col justify-between min-w-0 ${cardSurface}`}>
+        <div
+          className={`max-w-full overflow-x-clip p-4 sm:p-5 rounded-2xl sm:rounded-3xl border flex flex-col justify-between min-w-0 ${cardSurface}`}
+        >
           <div className="flex items-center justify-between gap-2 mb-2">
-            <span className="text-[11px] sm:text-xs font-bold text-slate-500 dark:text-slate-400">
+            <span className="text-xs font-bold text-slate-500 dark:text-slate-400">
               Period Revenue
             </span>
-            <div className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${
-              darkMode ? 'bg-[#1A2A20] text-[#22C55E]' : 'bg-emerald-50 text-[#16834A]'
-            }`}>
+            <div
+              className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${
+                darkMode ? 'bg-[#1A2A20] text-[#22C55E]' : 'bg-emerald-50 text-[#16834A]'
+              }`}
+            >
               <DollarSign size={16} />
             </div>
           </div>
           <div className="min-w-0">
-            <div className="text-lg sm:text-2xl font-black tracking-tight tabular-nums truncate">
+            <div className="text-xl sm:text-2xl font-black tracking-tight tabular-nums break-words">
               {formatPKR(analytics.totalRevenue)}
             </div>
             <div className="mt-1.5">{renderGrowthDelta(analytics.revenueGrowthPct)}</div>
-            <div className="mt-2 pt-2 border-t border-slate-200/70 dark:border-white/10 text-[11px] text-slate-500 dark:text-slate-400 tabular-nums flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5">
-              <span>Orders: <strong className="text-slate-900 dark:text-white">{analytics.validOrdersCount}</strong></span>
-              <span>Avg: <strong className="text-slate-900 dark:text-white">{formatPKR(analytics.avgOrderValue)}</strong></span>
+            <div className="mt-2.5 pt-2 border-t border-slate-200/70 dark:border-white/10 text-[11px] text-slate-500 dark:text-slate-400 tabular-nums flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5">
+              <span>
+                Orders: <strong className="text-slate-900 dark:text-white">{analytics.validOrdersCount}</strong>
+              </span>
+              <span>
+                Avg Bill: <strong className="text-slate-900 dark:text-white">{formatPKR(analytics.avgOrderValue)}</strong>
+              </span>
             </div>
           </div>
         </div>
 
         {/* KPI 2: Net Profit & Margin */}
-        <div className={`max-w-full overflow-x-hidden p-4 sm:p-5 rounded-2xl sm:rounded-3xl border flex flex-col justify-between min-w-0 ${cardSurface}`}>
+        <div
+          className={`max-w-full overflow-x-clip p-4 sm:p-5 rounded-2xl sm:rounded-3xl border flex flex-col justify-between min-w-0 ${cardSurface}`}
+        >
           <div className="flex items-center justify-between gap-2 mb-2">
-            <span className="text-[11px] sm:text-xs font-bold text-slate-500 dark:text-slate-400">
+            <span className="text-xs font-bold text-slate-500 dark:text-slate-400">
               Net Profit (After Expenses)
             </span>
-            <div className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${
-              analytics.netProfit < 0
-                ? 'bg-rose-500/15 text-rose-500 dark:text-rose-400'
-                : darkMode ? 'bg-[#1A2A20] text-[#22C55E]' : 'bg-emerald-50 text-[#16834A]'
-            }`}>
+            <div
+              className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${
+                analytics.netProfit < 0
+                  ? 'bg-rose-500/15 text-rose-500 dark:text-rose-400'
+                  : darkMode
+                    ? 'bg-[#1A2A20] text-[#22C55E]'
+                    : 'bg-emerald-50 text-[#16834A]'
+              }`}
+            >
               <TrendingUp size={16} />
             </div>
           </div>
           <div className="min-w-0">
-            <div className={`text-lg sm:text-2xl font-black tracking-tight tabular-nums truncate ${
-              analytics.netProfit < 0 ? 'text-rose-500 dark:text-rose-400' : 'text-[#16A34A] dark:text-[#22C55E]'
-            }`}>
+            <div
+              className={`text-xl sm:text-2xl font-black tracking-tight tabular-nums break-words ${
+                analytics.netProfit < 0
+                  ? 'text-rose-500 dark:text-rose-400'
+                  : 'text-[#16A34A] dark:text-[#22C55E]'
+              }`}
+            >
               {formatSignedPKR(analytics.netProfit)}
             </div>
             <div className="mt-1.5 flex flex-wrap items-center justify-between gap-1.5">
               {renderGrowthDelta(analytics.profitGrowthPct)}
-              <span className={`text-[11px] font-black tabular-nums ${
-                analytics.netMarginPct < 0 ? 'text-rose-500 dark:text-rose-400' : 'text-amber-500 dark:text-amber-400'
-              }`}>
+              <span
+                className={`text-[11px] font-black tabular-nums ${
+                  analytics.netMarginPct < 0
+                    ? 'text-rose-500 dark:text-rose-400'
+                    : 'text-amber-500 dark:text-amber-400'
+                }`}
+              >
                 {analytics.netMarginPct}% Net
               </span>
             </div>
-            <div className="mt-2 pt-2 border-t border-slate-200/70 dark:border-white/10 text-[11px] text-slate-500 dark:text-slate-400 tabular-nums flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5">
-              <span>Gross: <strong>{formatPKR(analytics.totalGrossProfit)}</strong></span>
+            <div className="mt-2.5 pt-2 border-t border-slate-200/70 dark:border-white/10 text-[11px] text-slate-500 dark:text-slate-400 tabular-nums flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5">
+              <span>
+                Gross: <strong className="text-slate-900 dark:text-white">{formatPKR(analytics.totalGrossProfit)}</strong>
+              </span>
               <span>({analytics.grossMarginPct}%)</span>
             </div>
           </div>
         </div>
 
         {/* KPI 3: Operating Expenses */}
-        <div className={`max-w-full overflow-x-hidden p-4 sm:p-5 rounded-2xl sm:rounded-3xl border flex flex-col justify-between min-w-0 ${cardSurface}`}>
+        <div
+          className={`max-w-full overflow-x-clip p-4 sm:p-5 rounded-2xl sm:rounded-3xl border flex flex-col justify-between min-w-0 ${cardSurface}`}
+        >
           <div className="flex items-center justify-between gap-2 mb-2">
-            <span className="text-[11px] sm:text-xs font-bold text-slate-500 dark:text-slate-400">
+            <span className="text-xs font-bold text-slate-500 dark:text-slate-400">
               Operating Expenses
             </span>
             <div className="w-8 h-8 rounded-xl bg-rose-500/15 text-rose-500 dark:text-rose-400 flex items-center justify-center shrink-0">
@@ -972,23 +1381,29 @@ export const AdminAnalyticsView: React.FC<AdminAnalyticsViewProps> = ({
             </div>
           </div>
           <div className="min-w-0">
-            <div className="text-lg sm:text-2xl font-black tracking-tight text-rose-500 dark:text-rose-400 tabular-nums truncate">
+            <div className="text-xl sm:text-2xl font-black tracking-tight text-rose-500 dark:text-rose-400 tabular-nums break-words">
               {formatPKR(analytics.totalExpenses)}
             </div>
             <div className="mt-1.5 text-[11px] font-semibold text-slate-500 dark:text-slate-400 tabular-nums">
               {analytics.expenseRatioPct}% of period revenue
             </div>
-            <div className="mt-2 pt-2 border-t border-slate-200/70 dark:border-white/10 text-[11px] text-slate-500 dark:text-slate-400 tabular-nums flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5">
-              <span>Entries: <strong className="text-slate-900 dark:text-white">{analytics.expensesCount}</strong></span>
-              <span>Mandi Cost: <strong className="text-slate-900 dark:text-white">{formatPKR(analytics.totalCost)}</strong></span>
+            <div className="mt-2.5 pt-2 border-t border-slate-200/70 dark:border-white/10 text-[11px] text-slate-500 dark:text-slate-400 tabular-nums flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5">
+              <span>
+                Entries: <strong className="text-slate-900 dark:text-white">{analytics.expensesCount}</strong>
+              </span>
+              <span>
+                Mandi Cost: <strong className="text-slate-900 dark:text-white">{formatPKR(analytics.totalCost)}</strong>
+              </span>
             </div>
           </div>
         </div>
 
         {/* KPI 4: Collections & Receivables */}
-        <div className={`max-w-full overflow-x-hidden p-4 sm:p-5 rounded-2xl sm:rounded-3xl border flex flex-col justify-between min-w-0 ${cardSurface}`}>
+        <div
+          className={`max-w-full overflow-x-clip p-4 sm:p-5 rounded-2xl sm:rounded-3xl border flex flex-col justify-between min-w-0 ${cardSurface}`}
+        >
           <div className="flex items-center justify-between gap-2 mb-2">
-            <span className="text-[11px] sm:text-xs font-bold text-slate-500 dark:text-slate-400">
+            <span className="text-xs font-bold text-slate-500 dark:text-slate-400">
               Collection Rate
             </span>
             <div className="w-8 h-8 rounded-xl bg-amber-500/15 text-amber-500 dark:text-amber-400 flex items-center justify-center shrink-0">
@@ -996,15 +1411,23 @@ export const AdminAnalyticsView: React.FC<AdminAnalyticsViewProps> = ({
             </div>
           </div>
           <div className="min-w-0">
-            <div className="text-lg sm:text-2xl font-black tracking-tight tabular-nums">
+            <div className="text-xl sm:text-2xl font-black tracking-tight tabular-nums">
               {analytics.collectionRatePct}%
             </div>
-            <div className="mt-1.5 text-[11px] font-semibold text-[#16A34A] dark:text-[#22C55E] tabular-nums truncate">
+            <div className="mt-1.5 text-[11px] font-semibold text-[#16A34A] dark:text-[#22C55E] tabular-nums break-words">
               Collected: {formatPKR(analytics.paidRevenue)} ({analytics.paidCount} bills)
             </div>
-            <div className="mt-2 pt-2 border-t border-slate-200/70 dark:border-white/10 text-[11px] tabular-nums flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5">
-              <span className="text-slate-500 dark:text-slate-400">Unpaid ({analytics.unpaidCount}):</span>
-              <strong className={analytics.unpaidBalance > 0 ? 'text-amber-500 dark:text-amber-400' : 'text-[#22C55E]'}>
+            <div className="mt-2.5 pt-2 border-t border-slate-200/70 dark:border-white/10 text-[11px] tabular-nums flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5">
+              <span className="text-slate-500 dark:text-slate-400">
+                Unpaid ({analytics.unpaidCount}):
+              </span>
+              <strong
+                className={
+                  analytics.unpaidBalance > 0
+                    ? 'text-amber-500 dark:text-amber-400'
+                    : 'text-[#22C55E]'
+                }
+              >
                 {formatPKR(analytics.unpaidBalance)}
               </strong>
             </div>
@@ -1012,8 +1435,10 @@ export const AdminAnalyticsView: React.FC<AdminAnalyticsViewProps> = ({
         </div>
       </div>
 
-      {/* Main Financial Trend Chart */}
-      <div className={`max-w-full rounded-2xl sm:rounded-3xl p-4 sm:p-6 border space-y-4 min-w-0 overflow-hidden ${cardSurface}`}>
+      {/* Chart 1: Main Financial Trend Chart */}
+      <div
+        className={`max-w-full rounded-2xl sm:rounded-3xl p-4 sm:p-6 border space-y-4 min-w-0 overflow-x-clip ${cardSurface}`}
+      >
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="min-w-0">
             <div className="flex items-center gap-2">
@@ -1023,13 +1448,14 @@ export const AdminAnalyticsView: React.FC<AdminAnalyticsViewProps> = ({
               </h4>
             </div>
             <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-              Tracks cash inflow alongside mandi costs, operating expenses, and net profit over {analytics.periodLabel.toLowerCase()}.
+              Cash inflow alongside mandi purchase costs, operating expenses, and net profit over{' '}
+              {analytics.periodLabel.toLowerCase()}.
             </p>
           </div>
 
-          <div className={`inline-flex items-center p-0.5 rounded-xl border text-[11px] font-bold shrink-0 self-start sm:self-auto ${
-            darkMode ? 'bg-[#0B120E] border-[#223328]' : 'bg-slate-100 border-slate-200'
-          }`}>
+          <div
+            className={`inline-flex items-center p-0.5 rounded-xl border text-[11px] font-bold shrink-0 self-start sm:self-auto ${toggleGroupSurface}`}
+          >
             <button
               type="button"
               onClick={() => setTrendMode('composed')}
@@ -1055,7 +1481,7 @@ export const AdminAnalyticsView: React.FC<AdminAnalyticsViewProps> = ({
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-4 text-[11px] font-bold pb-2 border-b border-slate-200/70 dark:border-white/10">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[11px] font-bold pb-2 border-b border-slate-200/70 dark:border-white/10">
           <span className="inline-flex items-center gap-1.5 text-[#16A34A] dark:text-[#22C55E]">
             <span className="w-2.5 h-2.5 rounded-sm bg-[#22C55E]" />
             Revenue
@@ -1079,33 +1505,35 @@ export const AdminAnalyticsView: React.FC<AdminAnalyticsViewProps> = ({
           <div className="w-full min-w-0 h-[230px] sm:h-[290px]">
             <ResponsiveContainer width="100%" height="100%" minWidth={0}>
               {trendMode === 'composed' ? (
-                <ComposedChart data={analytics.trendSeries} margin={{ top: 10, right: 8, left: -4, bottom: 0 }}>
+                <ComposedChart
+                  data={analytics.trendSeries}
+                  margin={{ top: 10, right: 8, left: 0, bottom: 0 }}
+                >
                   <defs>
                     <linearGradient id="analyticsRevGrad" x1="0" y1="0" x2="0" y2="1">
                       <stop offset="5%" stopColor="#22C55E" stopOpacity={0.3} />
                       <stop offset="95%" stopColor="#22C55E" stopOpacity={0.0} />
                     </linearGradient>
                   </defs>
-                  <CartesianGrid
-                    strokeDasharray="3 3"
-                    vertical={false}
-                    stroke={darkMode ? 'rgba(255,255,255,0.07)' : 'rgba(15,23,42,0.08)'}
+                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={gridStroke} />
+                  <ReferenceLine
+                    y={0}
+                    stroke={darkMode ? 'rgba(255,255,255,0.2)' : 'rgba(15,23,42,0.2)'}
                   />
-                  <ReferenceLine y={0} stroke={darkMode ? 'rgba(255,255,255,0.2)' : 'rgba(15,23,42,0.2)'} />
                   <XAxis
                     dataKey="label"
                     tickLine={false}
                     axisLine={false}
-                    minTickGap={16}
-                    tick={{ fill: darkMode ? '#94A3B8' : '#64748B', fontSize: 10 }}
+                    minTickGap={20}
+                    tick={{ fill: axisTickColor, fontSize: 10 }}
                     dy={6}
                   />
                   <YAxis
                     tickLine={false}
                     axisLine={false}
                     tickFormatter={formatYAxisTick}
-                    tick={{ fill: darkMode ? '#94A3B8' : '#64748B', fontSize: 10 }}
-                    width={42}
+                    tick={{ fill: axisTickColor, fontSize: 10 }}
+                    width={46}
                   />
                   <Tooltip content={renderTrendTooltip} />
                   <Area
@@ -1115,7 +1543,13 @@ export const AdminAnalyticsView: React.FC<AdminAnalyticsViewProps> = ({
                     strokeWidth={2.5}
                     fill="url(#analyticsRevGrad)"
                   />
-                  <Bar dataKey="expenses" fill="#F43F5E" opacity={0.75} radius={[4, 4, 0, 0]} maxBarSize={18} />
+                  <Bar
+                    dataKey="expenses"
+                    fill="#F43F5E"
+                    opacity={0.78}
+                    radius={[4, 4, 0, 0]}
+                    maxBarSize={18}
+                  />
                   <Line
                     type="monotone"
                     dataKey="netProfit"
@@ -1125,27 +1559,29 @@ export const AdminAnalyticsView: React.FC<AdminAnalyticsViewProps> = ({
                   />
                 </ComposedChart>
               ) : (
-                <BarChart data={analytics.trendSeries} margin={{ top: 10, right: 8, left: -4, bottom: 0 }}>
-                  <CartesianGrid
-                    strokeDasharray="3 3"
-                    vertical={false}
-                    stroke={darkMode ? 'rgba(255,255,255,0.07)' : 'rgba(15,23,42,0.08)'}
+                <BarChart
+                  data={analytics.trendSeries}
+                  margin={{ top: 10, right: 8, left: 0, bottom: 0 }}
+                >
+                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={gridStroke} />
+                  <ReferenceLine
+                    y={0}
+                    stroke={darkMode ? 'rgba(255,255,255,0.2)' : 'rgba(15,23,42,0.2)'}
                   />
-                  <ReferenceLine y={0} stroke={darkMode ? 'rgba(255,255,255,0.2)' : 'rgba(15,23,42,0.2)'} />
                   <XAxis
                     dataKey="label"
                     tickLine={false}
                     axisLine={false}
-                    minTickGap={16}
-                    tick={{ fill: darkMode ? '#94A3B8' : '#64748B', fontSize: 10 }}
+                    minTickGap={20}
+                    tick={{ fill: axisTickColor, fontSize: 10 }}
                     dy={6}
                   />
                   <YAxis
                     tickLine={false}
                     axisLine={false}
                     tickFormatter={formatYAxisTick}
-                    tick={{ fill: darkMode ? '#94A3B8' : '#64748B', fontSize: 10 }}
-                    width={42}
+                    tick={{ fill: axisTickColor, fontSize: 10 }}
+                    width={46}
                   />
                   <Tooltip content={renderTrendTooltip} />
                   <Bar dataKey="revenue" fill="#22C55E" radius={[4, 4, 0, 0]} maxBarSize={20} />
@@ -1158,19 +1594,271 @@ export const AdminAnalyticsView: React.FC<AdminAnalyticsViewProps> = ({
         )}
       </div>
 
+      {/* NEW Row: Order Demand & Average Bill Value + Day-of-Week Sales */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 min-w-0">
+        {/* Chart 2: Order Volume & Avg Bill Value Trend */}
+        <div
+          className={`lg:col-span-7 max-w-full overflow-x-clip rounded-2xl sm:rounded-3xl p-4 sm:p-5 border space-y-3.5 min-w-0 ${cardSurface}`}
+        >
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+            <div className="min-w-0">
+              <h4 className="text-sm sm:text-base font-black flex items-center gap-2">
+                <ShoppingBag size={16} className="text-sky-400 shrink-0" />
+                <span>Order Volume &amp; Average Bill Value</span>
+              </h4>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
+                {renderGrowthDelta(analytics.ordersGrowthPct, 'orders vs prev period')}
+              </p>
+            </div>
+
+            <div
+              className={`inline-flex items-center p-0.5 rounded-xl border text-[11px] font-bold shrink-0 self-start sm:self-auto ${toggleGroupSurface}`}
+            >
+              {(
+                [
+                  { id: 'both', label: 'Orders + Avg' },
+                  { id: 'orders', label: 'Orders' },
+                  { id: 'aov', label: 'Avg Bill' }
+                ] as { id: VolumeChartMode; label: string }[]
+              ).map(opt => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setVolumeChartMode(opt.id)}
+                  className={`px-2.5 py-1 rounded-lg cursor-pointer transition-all whitespace-nowrap ${
+                    volumeChartMode === opt.id
+                      ? 'bg-[#22C55E] text-[#051209] font-black'
+                      : 'text-slate-500 dark:text-slate-400'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] font-bold pb-1.5 border-b border-slate-200/70 dark:border-white/10">
+            {volumeChartMode !== 'aov' && (
+              <span className="inline-flex items-center gap-1.5 text-sky-500 dark:text-sky-400">
+                <span className="w-2.5 h-2.5 rounded-sm bg-[#38BDF8]" />
+                Order Count
+              </span>
+            )}
+            {volumeChartMode !== 'orders' && (
+              <span className="inline-flex items-center gap-1.5 text-[#16A34A] dark:text-[#22C55E]">
+                <span className="w-2.5 h-2.5 rounded-sm bg-[#22C55E]" />
+                Avg Bill (PKR)
+              </span>
+            )}
+          </div>
+
+          {analytics.trendSeries.length === 0 ? (
+            <div className="h-[210px] flex items-center justify-center text-xs text-slate-400">
+              No order trend data in {analytics.periodLabel}.
+            </div>
+          ) : (
+            <div className="w-full min-w-0 h-[210px] sm:h-[250px]">
+              <ResponsiveContainer width="100%" height="100%" minWidth={0}>
+                <ComposedChart
+                  data={analytics.trendSeries}
+                  margin={{ top: 8, right: 6, left: 0, bottom: 0 }}
+                >
+                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={gridStroke} />
+                  <XAxis
+                    dataKey="label"
+                    tickLine={false}
+                    axisLine={false}
+                    minTickGap={20}
+                    tick={{ fill: axisTickColor, fontSize: 10 }}
+                    dy={6}
+                  />
+                  {volumeChartMode !== 'aov' && (
+                    <YAxis
+                      yAxisId="orders"
+                      allowDecimals={false}
+                      tickLine={false}
+                      axisLine={false}
+                      tick={{ fill: axisTickColor, fontSize: 10 }}
+                      width={34}
+                    />
+                  )}
+                  {volumeChartMode !== 'orders' && (
+                    <YAxis
+                      yAxisId="aov"
+                      orientation={volumeChartMode === 'both' ? 'right' : 'left'}
+                      tickLine={false}
+                      axisLine={false}
+                      tickFormatter={formatYAxisTick}
+                      tick={{ fill: axisTickColor, fontSize: 10 }}
+                      width={44}
+                    />
+                  )}
+                  <Tooltip content={renderVolumeAovTooltip} />
+                  {volumeChartMode !== 'aov' && (
+                    <Bar
+                      yAxisId="orders"
+                      dataKey="orders"
+                      fill="#38BDF8"
+                      opacity={0.85}
+                      radius={[4, 4, 0, 0]}
+                      maxBarSize={20}
+                    />
+                  )}
+                  {volumeChartMode !== 'orders' && (
+                    <Line
+                      yAxisId="aov"
+                      type="monotone"
+                      dataKey="avgOrderValue"
+                      stroke="#22C55E"
+                      strokeWidth={2.5}
+                      dot={analytics.trendSeries.length <= 15 ? { r: 3, fill: '#22C55E' } : false}
+                    />
+                  )}
+                </ComposedChart>
+              </ResponsiveContainer>
+            </div>
+          )}
+        </div>
+
+        {/* Chart 3: Day-of-Week Sales Performance */}
+        <div
+          className={`lg:col-span-5 max-w-full overflow-x-clip rounded-2xl sm:rounded-3xl p-4 sm:p-5 border space-y-3.5 min-w-0 ${cardSurface}`}
+        >
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+            <div className="min-w-0">
+              <h4 className="text-sm sm:text-base font-black flex items-center gap-2">
+                <CalendarDays size={16} className="text-amber-400 shrink-0" />
+                <span>Sales by Day of Week</span>
+              </h4>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
+                {analytics.busiestWeekday && analytics.busiestWeekday.revenue > 0
+                  ? `Strongest day: ${analytics.busiestWeekday.fullDay} (${formatPKR(analytics.busiestWeekday.revenue)})`
+                  : 'Weekly mandi demand rhythm'}
+              </p>
+            </div>
+
+            <div
+              className={`inline-flex items-center p-0.5 rounded-xl border text-[11px] font-bold shrink-0 self-start sm:self-auto ${toggleGroupSurface}`}
+            >
+              <button
+                type="button"
+                onClick={() => setWeekdayMetric('revenue')}
+                className={`px-2.5 py-1 rounded-lg cursor-pointer transition-all whitespace-nowrap ${
+                  weekdayMetric === 'revenue'
+                    ? 'bg-[#22C55E] text-[#051209] font-black'
+                    : 'text-slate-500 dark:text-slate-400'
+                }`}
+              >
+                Revenue
+              </button>
+              <button
+                type="button"
+                onClick={() => setWeekdayMetric('orders')}
+                className={`px-2.5 py-1 rounded-lg cursor-pointer transition-all whitespace-nowrap ${
+                  weekdayMetric === 'orders'
+                    ? 'bg-[#22C55E] text-[#051209] font-black'
+                    : 'text-slate-500 dark:text-slate-400'
+                }`}
+              >
+                Orders
+              </button>
+            </div>
+          </div>
+
+          <div className="w-full min-w-0 h-[225px] sm:h-[268px]">
+            <ResponsiveContainer width="100%" height="100%" minWidth={0}>
+              <BarChart
+                data={analytics.weekdaySeries}
+                margin={{ top: 8, right: 6, left: 0, bottom: 0 }}
+              >
+                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={gridStroke} />
+                <XAxis
+                  dataKey="day"
+                  tickLine={false}
+                  axisLine={false}
+                  tick={{ fill: axisTickColor, fontSize: 11, fontWeight: 600 }}
+                />
+                <YAxis
+                  allowDecimals={weekdayMetric === 'revenue'}
+                  tickLine={false}
+                  axisLine={false}
+                  tickFormatter={weekdayMetric === 'revenue' ? formatYAxisTick : undefined}
+                  tick={{ fill: axisTickColor, fontSize: 10 }}
+                  width={weekdayMetric === 'revenue' ? 44 : 32}
+                />
+                <Tooltip content={renderWeekdayTooltip} />
+                <Bar
+                  dataKey={weekdayMetric}
+                  radius={[6, 6, 0, 0]}
+                  maxBarSize={32}
+                >
+                  {analytics.weekdaySeries.map(entry => {
+                    const isTop =
+                      analytics.busiestWeekday &&
+                      entry.day === analytics.busiestWeekday.day &&
+                      entry[weekdayMetric] > 0;
+                    return (
+                      <Cell
+                        key={entry.day}
+                        fill={
+                          isTop
+                            ? '#22C55E'
+                            : weekdayMetric === 'revenue'
+                              ? '#F59E0B'
+                              : '#38BDF8'
+                        }
+                      />
+                    );
+                  })}
+                </Bar>
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        </div>
+      </div>
+
       {/* Category Revenue & Expense Breakdown */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 min-w-0">
-        {/* Category Performance */}
-        <div className={`lg:col-span-6 max-w-full overflow-x-hidden rounded-2xl sm:rounded-3xl p-4 sm:p-5 border space-y-4 min-w-0 ${cardSurface}`}>
-          <div className="flex items-center justify-between gap-2">
-            <div>
+        {/* Chart 4: Category Performance */}
+        <div
+          className={`lg:col-span-6 max-w-full overflow-x-clip rounded-2xl sm:rounded-3xl p-4 sm:p-5 border space-y-4 min-w-0 ${cardSurface}`}
+        >
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+            <div className="min-w-0">
               <h4 className="text-sm sm:text-base font-black flex items-center gap-2">
                 <PieChartIcon size={16} className="text-[#22C55E] shrink-0" />
                 <span>Sales &amp; Margin by Category</span>
               </h4>
               <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                Revenue share and estimated profit margin across product categories.
+                Revenue share and cost-to-profit split across product categories.
               </p>
+            </div>
+
+            <div
+              className={`inline-flex items-center p-0.5 rounded-xl border text-[11px] font-bold shrink-0 self-start sm:self-auto ${toggleGroupSurface}`}
+            >
+              <button
+                type="button"
+                onClick={() => setCategoryChartMode('revenue')}
+                className={`px-2.5 py-1 rounded-lg cursor-pointer transition-all whitespace-nowrap ${
+                  categoryChartMode === 'revenue'
+                    ? 'bg-[#22C55E] text-[#051209] font-black'
+                    : 'text-slate-500 dark:text-slate-400'
+                }`}
+              >
+                Revenue
+              </button>
+              <button
+                type="button"
+                onClick={() => setCategoryChartMode('costProfit')}
+                className={`px-2.5 py-1 rounded-lg cursor-pointer transition-all whitespace-nowrap ${
+                  categoryChartMode === 'costProfit'
+                    ? 'bg-[#22C55E] text-[#051209] font-black'
+                    : 'text-slate-500 dark:text-slate-400'
+                }`}
+              >
+                Cost vs Profit
+              </button>
             </div>
           </div>
 
@@ -1180,59 +1868,63 @@ export const AdminAnalyticsView: React.FC<AdminAnalyticsViewProps> = ({
             </div>
           ) : (
             <div className="space-y-4">
-              <div className="w-full h-[180px] min-w-0">
+              <div className="w-full h-[190px] sm:h-[210px] min-w-0">
                 <ResponsiveContainer width="100%" height="100%" minWidth={0}>
                   <BarChart
                     data={analytics.categoryBreakdown.slice(0, 6)}
                     layout="vertical"
-                    margin={{ top: 2, right: 16, left: 4, bottom: 2 }}
+                    margin={{ top: 2, right: 12, left: 0, bottom: 2 }}
                   >
-                    <CartesianGrid
-                      strokeDasharray="3 3"
-                      horizontal={false}
-                      stroke={darkMode ? 'rgba(255,255,255,0.06)' : 'rgba(15,23,42,0.08)'}
-                    />
+                    <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke={gridStroke} />
                     <XAxis
                       type="number"
                       tickLine={false}
                       axisLine={false}
                       tickFormatter={formatYAxisTick}
-                      tick={{ fill: darkMode ? '#94A3B8' : '#64748B', fontSize: 10 }}
+                      tick={{ fill: axisTickColor, fontSize: 10 }}
                     />
                     <YAxis
                       type="category"
                       dataKey="category"
                       tickLine={false}
                       axisLine={false}
-                      width={78}
-                      tick={{ fill: darkMode ? '#CBD5E1' : '#334155', fontSize: 10, fontWeight: 600 }}
+                      width={82}
+                      tick={{ fill: axisLabelColor, fontSize: 10, fontWeight: 600 }}
                     />
-                    <Tooltip
-                      formatter={(value: unknown) => [formatPKR(Number(value || 0)), 'Revenue']}
-                      contentStyle={{
-                        backgroundColor: darkMode ? '#0C140F' : '#FFFFFF',
-                        borderColor: darkMode ? '#223328' : '#E2E8F0',
-                        borderRadius: '12px',
-                        fontSize: '12px'
-                      }}
-                    />
-                    <Bar dataKey="revenue" radius={[0, 6, 6, 0]} barSize={16}>
-                      {analytics.categoryBreakdown.slice(0, 6).map((entry, idx) => (
-                        <Cell key={entry.category} fill={entry.color || CATEGORY_COLORS[idx % CATEGORY_COLORS.length]} />
-                      ))}
-                    </Bar>
+                    <Tooltip content={renderCategoryTooltip} />
+                    {categoryChartMode === 'revenue' ? (
+                      <Bar dataKey="revenue" radius={[0, 6, 6, 0]} barSize={16}>
+                        {analytics.categoryBreakdown.slice(0, 6).map((entry, idx) => (
+                          <Cell
+                            key={entry.category}
+                            fill={entry.color || CATEGORY_COLORS[idx % CATEGORY_COLORS.length]}
+                          />
+                        ))}
+                      </Bar>
+                    ) : (
+                      <>
+                        <Bar dataKey="cost" stackId="cat" fill="#64748B" barSize={16} />
+                        <Bar
+                          dataKey="profit"
+                          stackId="cat"
+                          fill="#22C55E"
+                          radius={[0, 6, 6, 0]}
+                          barSize={16}
+                        />
+                      </>
+                    )}
                   </BarChart>
                 </ResponsiveContainer>
               </div>
 
               <div className="divide-y divide-slate-200/70 dark:divide-white/10 text-xs tabular-nums">
                 {analytics.categoryBreakdown.map(cat => (
-                  <div key={cat.category} className="py-2 flex flex-wrap sm:flex-nowrap items-center justify-between gap-x-2 gap-y-1">
+                  <div
+                    key={cat.category}
+                    className="py-2 flex flex-wrap sm:flex-nowrap items-center justify-between gap-x-2 gap-y-1"
+                  >
                     <div className="flex items-center gap-2 min-w-0">
-                      <span
-                        className="w-2.5 h-2.5 rounded-sm shrink-0"
-                        style={{ backgroundColor: cat.color }}
-                      />
+                      <span className={`w-2.5 h-2.5 rounded-sm shrink-0 ${cat.swatchClass}`} />
                       <span className="font-bold truncate">{cat.category}</span>
                       <span className="text-[11px] text-slate-400 shrink-0">({cat.sharePct}%)</span>
                     </div>
@@ -1249,14 +1941,16 @@ export const AdminAnalyticsView: React.FC<AdminAnalyticsViewProps> = ({
           )}
         </div>
 
-        {/* Operating Expenses Breakdown */}
-        <div className={`lg:col-span-6 max-w-full overflow-x-hidden rounded-2xl sm:rounded-3xl p-4 sm:p-5 border space-y-4 min-w-0 flex flex-col justify-between ${cardSurface}`}>
+        {/* Chart 5: Operating Expenses Donut + Category Breakdown */}
+        <div
+          className={`lg:col-span-6 max-w-full overflow-x-clip rounded-2xl sm:rounded-3xl p-4 sm:p-5 border space-y-4 min-w-0 flex flex-col justify-between ${cardSurface}`}
+        >
           <div className="space-y-4">
             <div className="flex items-center justify-between gap-2 flex-wrap">
-              <div>
+              <div className="min-w-0">
                 <h4 className="text-sm sm:text-base font-black flex items-center gap-2">
                   <Wallet size={16} className="text-rose-400 shrink-0" />
-                  <span>Expense Allocation by Category</span>
+                  <span>Expense Allocation Donut</span>
                 </h4>
                 <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
                   Where operating overheads are spent during {analytics.periodLabel.toLowerCase()}.
@@ -1265,7 +1959,7 @@ export const AdminAnalyticsView: React.FC<AdminAnalyticsViewProps> = ({
               <button
                 type="button"
                 onClick={onOpenExpenses}
-                className={`px-3 min-h-[34px] rounded-xl border text-[11px] font-bold cursor-pointer ${
+                className={`px-3 min-h-[36px] rounded-xl border text-[11px] font-bold cursor-pointer whitespace-nowrap ${
                   darkMode
                     ? 'border-[#25382B] bg-[#17231B] hover:border-[#22C55E]/50 text-slate-200'
                     : 'border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-800'
@@ -1276,17 +1970,52 @@ export const AdminAnalyticsView: React.FC<AdminAnalyticsViewProps> = ({
             </div>
 
             {analytics.expenseBreakdown.length === 0 ? (
-              <div className="py-10 text-center text-xs text-slate-400">
+              <div className="py-12 text-center text-xs text-slate-400">
                 No operating expenses logged for {analytics.periodLabel}.
               </div>
             ) : (
-              <div className="space-y-3">
-                {analytics.expenseBreakdown.map(exp => (
-                  <div key={exp.category} className="space-y-1">
-                    <div className="flex items-center justify-between gap-2 text-xs tabular-nums">
-                      <div className="min-w-0 truncate">
-                        <span className="font-bold">{exp.category}</span>
-                        <span className="text-[11px] text-slate-400 ml-1.5">({exp.count}x)</span>
+              <div className="grid grid-cols-1 sm:grid-cols-12 gap-4 items-center">
+                <div className="sm:col-span-5 relative w-full h-[190px] min-w-0">
+                  <ResponsiveContainer width="100%" height="100%" minWidth={0}>
+                    <PieChart>
+                      <Pie
+                        data={analytics.expenseBreakdown}
+                        dataKey="amount"
+                        nameKey="category"
+                        cx="50%"
+                        cy="50%"
+                        innerRadius="56%"
+                        outerRadius="84%"
+                        paddingAngle={2.5}
+                        stroke="none"
+                      >
+                        {analytics.expenseBreakdown.map(exp => (
+                          <Cell key={exp.category} fill={exp.color} />
+                        ))}
+                      </Pie>
+                      <Tooltip content={renderExpenseTooltip} />
+                    </PieChart>
+                  </ResponsiveContainer>
+                  <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center px-2">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                      Total
+                    </span>
+                    <span className="text-sm font-black text-rose-500 dark:text-rose-400 tabular-nums">
+                      {formatYAxisTick(analytics.totalExpenses)}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="sm:col-span-7 divide-y divide-slate-200/70 dark:divide-white/10 text-xs tabular-nums min-w-0">
+                  {analytics.expenseBreakdown.map(exp => (
+                    <div
+                      key={exp.category}
+                      className="py-2 flex items-center justify-between gap-2"
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className={`w-2.5 h-2.5 rounded-sm shrink-0 ${exp.swatchClass}`} />
+                        <span className="font-bold truncate">{exp.category}</span>
+                        <span className="text-[11px] text-slate-400 shrink-0">({exp.count}x)</span>
                       </div>
                       <div className="flex items-center gap-2 shrink-0">
                         <span className="text-[11px] text-slate-400">{exp.sharePct}%</span>
@@ -1295,126 +2024,192 @@ export const AdminAnalyticsView: React.FC<AdminAnalyticsViewProps> = ({
                         </span>
                       </div>
                     </div>
-                    <div className={`h-2 rounded-full overflow-hidden ${darkMode ? 'bg-[#1B2A20]' : 'bg-slate-100'}`}>
-                      <div
-                        className="h-full rounded-full bg-rose-500"
-                        style={{ width: `${Math.max(4, Math.min(100, exp.sharePct))}%` }}
-                      />
-                    </div>
-                  </div>
-                ))}
+                  ))}
+                </div>
               </div>
             )}
           </div>
 
           <div className="pt-3 border-t border-slate-200/70 dark:border-white/10 flex items-center justify-between text-xs tabular-nums">
-            <span className="text-slate-500 dark:text-slate-400 font-semibold">Total Period Overheads</span>
-            <span className="font-black text-rose-500 dark:text-rose-400">{formatPKR(analytics.totalExpenses)}</span>
+            <span className="text-slate-500 dark:text-slate-400 font-semibold">
+              Total Period Overheads
+            </span>
+            <span className="font-black text-rose-500 dark:text-rose-400">
+              {formatPKR(analytics.totalExpenses)}
+            </span>
           </div>
         </div>
       </div>
 
-      {/* Operational Insights Row: Peak Hours + Payment Methods + Delivery Mix */}
+      {/* Operational Insights Row: Chart 6 (Peak Hours) + Chart 7 (Payment Channels Stacked) + Chart 8 (Fulfillment Status Donut) */}
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4 min-w-0">
-        {/* Peak Ordering Hours */}
-        <div className={`max-w-full overflow-x-hidden rounded-2xl sm:rounded-3xl p-4 sm:p-5 border space-y-3 min-w-0 ${cardSurface}`}>
-          <div className="flex items-center justify-between gap-2">
-            <div>
+        {/* Chart 6: Peak Ordering Hours */}
+        <div
+          className={`max-w-full overflow-x-clip rounded-2xl sm:rounded-3xl p-4 sm:p-5 border space-y-3 min-w-0 ${cardSurface}`}
+        >
+          <div className="flex items-start justify-between gap-2">
+            <div className="min-w-0">
               <h4 className="text-sm font-black flex items-center gap-1.5">
                 <Clock size={15} className="text-[#22C55E] shrink-0" />
                 <span>Peak Ordering Hours</span>
               </h4>
               <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
                 {analytics.peakBucket && analytics.peakBucket.orders > 0
-                  ? `Busiest window: ${analytics.peakBucket.fullLabel}`
+                  ? `Busiest: ${analytics.peakBucket.fullLabel}`
                   : 'Order timing distribution'}
               </p>
             </div>
+
+            <div
+              className={`inline-flex items-center p-0.5 rounded-xl border text-[10px] font-bold shrink-0 ${toggleGroupSurface}`}
+            >
+              <button
+                type="button"
+                onClick={() => setHourlyMetric('orders')}
+                className={`px-2 py-1 rounded-lg cursor-pointer transition-all ${
+                  hourlyMetric === 'orders'
+                    ? 'bg-[#22C55E] text-[#051209] font-black'
+                    : 'text-slate-500 dark:text-slate-400'
+                }`}
+              >
+                Orders
+              </button>
+              <button
+                type="button"
+                onClick={() => setHourlyMetric('revenue')}
+                className={`px-2 py-1 rounded-lg cursor-pointer transition-all ${
+                  hourlyMetric === 'revenue'
+                    ? 'bg-[#22C55E] text-[#051209] font-black'
+                    : 'text-slate-500 dark:text-slate-400'
+                }`}
+              >
+                PKR
+              </button>
+            </div>
           </div>
 
-          <div className="w-full h-[170px] min-w-0">
+          <div className="w-full h-[195px] min-w-0">
             <ResponsiveContainer width="100%" height="100%" minWidth={0}>
-              <BarChart data={analytics.hourBuckets} margin={{ top: 6, right: 4, left: -16, bottom: 0 }}>
-                <CartesianGrid
-                  strokeDasharray="3 3"
-                  vertical={false}
-                  stroke={darkMode ? 'rgba(255,255,255,0.06)' : 'rgba(15,23,42,0.08)'}
-                />
+              <BarChart
+                data={analytics.hourBuckets}
+                margin={{ top: 6, right: 6, left: 0, bottom: 0 }}
+              >
+                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={gridStroke} />
                 <XAxis
                   dataKey="label"
                   tickLine={false}
                   axisLine={false}
-                  tick={{ fill: darkMode ? '#94A3B8' : '#64748B', fontSize: 10 }}
+                  tick={{ fill: axisTickColor, fontSize: 10 }}
                 />
                 <YAxis
-                  allowDecimals={false}
+                  allowDecimals={hourlyMetric === 'revenue'}
                   tickLine={false}
                   axisLine={false}
-                  tick={{ fill: darkMode ? '#94A3B8' : '#64748B', fontSize: 10 }}
+                  tickFormatter={hourlyMetric === 'revenue' ? formatYAxisTick : undefined}
+                  tick={{ fill: axisTickColor, fontSize: 10 }}
+                  width={hourlyMetric === 'revenue' ? 42 : 30}
                 />
-                <Tooltip
-                  formatter={(value: unknown) => [`${Number(value || 0)} orders`, 'Volume']}
-                  contentStyle={{
-                    backgroundColor: darkMode ? '#0C140F' : '#FFFFFF',
-                    borderColor: darkMode ? '#223328' : '#E2E8F0',
-                    borderRadius: '12px',
-                    fontSize: '12px'
-                  }}
+                <Tooltip content={renderHourTooltip} />
+                <Bar
+                  dataKey={hourlyMetric}
+                  fill={hourlyMetric === 'orders' ? '#22C55E' : '#38BDF8'}
+                  radius={[6, 6, 0, 0]}
+                  maxBarSize={28}
                 />
-                <Bar dataKey="orders" fill="#22C55E" radius={[6, 6, 0, 0]} maxBarSize={28} />
               </BarChart>
             </ResponsiveContainer>
           </div>
         </div>
 
-        {/* Payment Method Split */}
-        <div className={`max-w-full overflow-x-hidden rounded-2xl sm:rounded-3xl p-4 sm:p-5 border space-y-3 min-w-0 ${cardSurface}`}>
+        {/* Chart 7: Payment Method Split (Stacked Paid vs Pending Chart + Breakdown) */}
+        <div
+          className={`max-w-full overflow-x-clip rounded-2xl sm:rounded-3xl p-4 sm:p-5 border space-y-3 min-w-0 ${cardSurface}`}
+        >
           <div>
             <h4 className="text-sm font-black flex items-center gap-1.5">
               <Receipt size={15} className="text-amber-400 shrink-0" />
-              <span>Payment Channels</span>
+              <span>Payment Channels (Paid vs Pending)</span>
             </h4>
             <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-              Paid vs. pending volume across Cash, JazzCash, EasyPaisa &amp; Bank.
+              Settled cash vs. unpaid receivables across Cash, JazzCash, EasyPaisa &amp; Bank.
             </p>
           </div>
 
           {analytics.paymentMethods.length === 0 ? (
-            <div className="py-10 text-center text-xs text-slate-400">No payments recorded in this period.</div>
+            <div className="py-10 text-center text-xs text-slate-400">
+              No payments recorded in this period.
+            </div>
           ) : (
             <div className="space-y-3">
-              {analytics.paymentMethods.map(pm => (
-                <div key={pm.method} className="space-y-1 text-xs tabular-nums">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-bold truncate">
-                      {pm.method} <span className="text-[11px] text-slate-400 font-normal">({pm.count} bills)</span>
-                    </span>
-                    <span className="font-black shrink-0">{formatPKR(pm.total)}</span>
-                  </div>
-                  <div className={`h-1.5 rounded-full overflow-hidden ${darkMode ? 'bg-[#1B2A20]' : 'bg-slate-100'}`}>
-                    <div
-                      className="h-full rounded-full bg-[#22C55E]"
-                      style={{ width: `${Math.max(5, pm.sharePct)}%` }}
+              <div className="w-full h-[155px] min-w-0">
+                <ResponsiveContainer width="100%" height="100%" minWidth={0}>
+                  <BarChart
+                    data={analytics.paymentMethods}
+                    layout="vertical"
+                    margin={{ top: 2, right: 8, left: 0, bottom: 2 }}
+                  >
+                    <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke={gridStroke} />
+                    <XAxis
+                      type="number"
+                      tickLine={false}
+                      axisLine={false}
+                      tickFormatter={formatYAxisTick}
+                      tick={{ fill: axisTickColor, fontSize: 10 }}
                     />
-                  </div>
-                  <div className="flex items-center justify-between text-[10px] text-slate-500 dark:text-slate-400">
-                    <span>Paid: {formatPKR(pm.paidTotal)}</span>
-                    {pm.unpaidTotal > 0 ? (
-                      <span className="text-amber-500 dark:text-amber-400 font-bold">
-                        Pending: {formatPKR(pm.unpaidTotal)}
+                    <YAxis
+                      type="category"
+                      dataKey="shortName"
+                      tickLine={false}
+                      axisLine={false}
+                      width={68}
+                      tick={{ fill: axisLabelColor, fontSize: 10, fontWeight: 600 }}
+                    />
+                    <Tooltip content={renderPaymentTooltip} />
+                    <Bar dataKey="paidTotal" stackId="pay" fill="#22C55E" barSize={14} />
+                    <Bar
+                      dataKey="unpaidTotal"
+                      stackId="pay"
+                      fill="#F59E0B"
+                      radius={[0, 5, 5, 0]}
+                      barSize={14}
+                    />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+
+              <div className="divide-y divide-slate-200/70 dark:divide-white/10 text-xs tabular-nums">
+                {analytics.paymentMethods.map(pm => (
+                  <div key={pm.method} className="py-1.5 space-y-0.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-bold truncate">
+                        {pm.method}{' '}
+                        <span className="text-[11px] text-slate-400 font-normal">
+                          ({pm.count})
+                        </span>
                       </span>
-                    ) : (
-                      <span className="text-[#16A34A] dark:text-[#22C55E]">100% Settled</span>
-                    )}
+                      <span className="font-black shrink-0">{formatPKR(pm.total)}</span>
+                    </div>
+                    <div className="flex items-center justify-between text-[10px] text-slate-500 dark:text-slate-400">
+                      <span>Paid: {formatPKR(pm.paidTotal)}</span>
+                      {pm.unpaidTotal > 0 ? (
+                        <span className="text-amber-500 dark:text-amber-400 font-bold">
+                          Due: {formatPKR(pm.unpaidTotal)}
+                        </span>
+                      ) : (
+                        <span className="text-[#16A34A] dark:text-[#22C55E]">100% Settled</span>
+                      )}
+                    </div>
                   </div>
-                </div>
-              ))}
+                ))}
+              </div>
             </div>
           )}
         </div>
 
-        {/* Delivery & Fulfillment Mix */}
-        <div className={`max-w-full overflow-x-hidden rounded-2xl sm:rounded-3xl p-4 sm:p-5 border space-y-3 min-w-0 md:col-span-2 xl:col-span-1 ${cardSurface}`}>
+        {/* Chart 8: Fulfillment & Order Status Donut */}
+        <div
+          className={`max-w-full overflow-x-clip rounded-2xl sm:rounded-3xl p-4 sm:p-5 border space-y-3 min-w-0 md:col-span-2 xl:col-span-1 ${cardSurface}`}
+        >
           <div>
             <h4 className="text-sm font-black flex items-center gap-1.5">
               <Truck size={15} className="text-[#22C55E] shrink-0" />
@@ -1426,24 +2221,55 @@ export const AdminAnalyticsView: React.FC<AdminAnalyticsViewProps> = ({
           </div>
 
           {analytics.statusBreakdown.length === 0 ? (
-            <div className="py-10 text-center text-xs text-slate-400">No dispatch records in this period.</div>
+            <div className="py-10 text-center text-xs text-slate-400">
+              No dispatch records in this period.
+            </div>
           ) : (
             <div className="space-y-3 text-xs tabular-nums">
-              <div className="space-y-1.5">
-                <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                  Order Statuses
+              <div className="grid grid-cols-1 min-[380px]:grid-cols-12 gap-3 items-center">
+                <div className="min-[380px]:col-span-5 relative w-full h-[145px] min-w-0">
+                  <ResponsiveContainer width="100%" height="100%" minWidth={0}>
+                    <PieChart>
+                      <Pie
+                        data={analytics.statusBreakdown}
+                        dataKey="count"
+                        nameKey="status"
+                        cx="50%"
+                        cy="50%"
+                        innerRadius="54%"
+                        outerRadius="84%"
+                        paddingAngle={2.5}
+                        stroke="none"
+                      >
+                        {analytics.statusBreakdown.map(s => (
+                          <Cell key={s.status} fill={s.color} />
+                        ))}
+                      </Pie>
+                      <Tooltip content={renderStatusTooltip} />
+                    </PieChart>
+                  </ResponsiveContainer>
+                  <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center">
+                    <span className="text-[10px] font-bold text-slate-400 uppercase">Orders</span>
+                    <span className="text-sm font-black tabular-nums">
+                      {analytics.totalActiveOrdersCount}
+                    </span>
+                  </div>
                 </div>
-                <div className="divide-y divide-slate-200/60 dark:divide-white/10">
+
+                <div className="min-[380px]:col-span-7 divide-y divide-slate-200/60 dark:divide-white/10 min-w-0">
                   {analytics.statusBreakdown.map(s => (
-                    <div key={s.status} className="py-1.5 flex items-center justify-between">
-                      <span className="font-semibold">{s.status}</span>
-                      <span className="font-black">{s.count}</span>
+                    <div key={s.status} className="py-1.5 flex items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1.5 font-semibold truncate">
+                        <span className={`w-2 h-2 rounded-sm shrink-0 ${s.swatchClass}`} />
+                        <span className="truncate">{s.status}</span>
+                      </span>
+                      <span className="font-black shrink-0">{s.count}</span>
                     </div>
                   ))}
                 </div>
               </div>
 
-              <div className="space-y-1.5 pt-1">
+              <div className="space-y-1.5 pt-2 border-t border-slate-200/70 dark:border-white/10">
                 <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
                   Delivery Partners
                 </div>
@@ -1451,7 +2277,9 @@ export const AdminAnalyticsView: React.FC<AdminAnalyticsViewProps> = ({
                   {analytics.partnerBreakdown.map(p => (
                     <div key={p.partner} className="py-1.5 flex items-center justify-between">
                       <span className="font-semibold truncate pr-2">{p.partner}</span>
-                      <span className="font-black text-[#16A34A] dark:text-[#22C55E] shrink-0">{p.count}</span>
+                      <span className="font-black text-[#16A34A] dark:text-[#22C55E] shrink-0">
+                        {p.count}
+                      </span>
                     </div>
                   ))}
                 </div>
@@ -1461,24 +2289,26 @@ export const AdminAnalyticsView: React.FC<AdminAnalyticsViewProps> = ({
         </div>
       </div>
 
-      {/* Product Profitability & Top Customers Row */}
+      {/* Product Profitability Chart & Ranking + Top Customers Row */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 min-w-0">
-        {/* Product Profitability Matrix */}
-        <div className={`max-w-full overflow-x-hidden rounded-2xl sm:rounded-3xl p-4 sm:p-5 border space-y-3.5 min-w-0 ${cardSurface}`}>
+        {/* Chart 9 + List: Product Profitability Matrix */}
+        <div
+          className={`max-w-full overflow-x-clip rounded-2xl sm:rounded-3xl p-4 sm:p-5 border space-y-3.5 min-w-0 ${cardSurface}`}
+        >
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-            <div>
+            <div className="min-w-0">
               <h4 className="text-sm sm:text-base font-black flex items-center gap-2">
                 <Package size={16} className="text-[#22C55E] shrink-0" />
-                <span>Product Profitability Ranking</span>
+                <span>Product Profitability &amp; Margin Chart</span>
               </h4>
               <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                Top performing items ranked by profit, revenue, or volume sold.
+                Mandi cost vs. net item profit across top items.
               </p>
             </div>
 
-            <div className={`inline-flex items-center p-0.5 rounded-xl border text-[11px] font-bold shrink-0 self-start sm:self-auto ${
-              darkMode ? 'bg-[#0B120E] border-[#223328]' : 'bg-slate-100 border-slate-200'
-            }`}>
+            <div
+              className={`inline-flex items-center p-0.5 rounded-xl border text-[11px] font-bold shrink-0 self-start sm:self-auto ${toggleGroupSurface}`}
+            >
               {(
                 [
                   { id: 'profit', label: 'Profit' },
@@ -1507,38 +2337,78 @@ export const AdminAnalyticsView: React.FC<AdminAnalyticsViewProps> = ({
               No product sales recorded in {analytics.periodLabel}.
             </div>
           ) : (
-            <div className="divide-y divide-slate-200/70 dark:divide-white/10 text-xs tabular-nums">
-              {sortedProducts.map((p, idx) => (
-                <div key={p.id} className="py-2.5 flex items-center justify-between gap-3">
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <span className="font-mono text-[11px] font-bold text-slate-400 w-5 shrink-0">
-                      {idx + 1}.
-                    </span>
-                    <div className="min-w-0">
-                      <div className="font-bold truncate">{p.name}</div>
-                      <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                        {p.qty} {p.unit} · Rev: {formatPKR(p.revenue)}
+            <div className="space-y-3">
+              <div className="w-full h-[185px] min-w-0">
+                <ResponsiveContainer width="100%" height="100%" minWidth={0}>
+                  <BarChart
+                    data={topProductsChartData}
+                    layout="vertical"
+                    margin={{ top: 2, right: 10, left: 0, bottom: 2 }}
+                  >
+                    <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke={gridStroke} />
+                    <XAxis
+                      type="number"
+                      tickLine={false}
+                      axisLine={false}
+                      tickFormatter={formatYAxisTick}
+                      tick={{ fill: axisTickColor, fontSize: 10 }}
+                    />
+                    <YAxis
+                      type="category"
+                      dataKey="shortName"
+                      tickLine={false}
+                      axisLine={false}
+                      width={86}
+                      tick={{ fill: axisLabelColor, fontSize: 10, fontWeight: 600 }}
+                    />
+                    <Tooltip content={renderProductChartTooltip} />
+                    <Bar dataKey="cost" stackId="prod" fill="#64748B" barSize={14} />
+                    <Bar
+                      dataKey="profit"
+                      stackId="prod"
+                      fill="#22C55E"
+                      radius={[0, 5, 5, 0]}
+                      barSize={14}
+                    />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+
+              <div className="divide-y divide-slate-200/70 dark:divide-white/10 text-xs tabular-nums">
+                {sortedProducts.map((p, idx) => (
+                  <div key={p.id} className="py-2.5 flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <span className="font-mono text-[11px] font-bold text-slate-400 w-5 shrink-0">
+                        {idx + 1}.
+                      </span>
+                      <div className="min-w-0">
+                        <div className="font-bold truncate">{p.name}</div>
+                        <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                          {p.qty} {p.unit} · Rev: {formatPKR(p.revenue)}
+                        </div>
+                      </div>
+                    </div>
+                    <div className="text-right shrink-0">
+                      <div className="font-black text-[#16A34A] dark:text-[#22C55E]">
+                        {formatSignedPKR(p.profit)}
+                      </div>
+                      <div className="text-[10px] font-bold text-amber-500 dark:text-amber-400">
+                        {p.marginPct}% margin
                       </div>
                     </div>
                   </div>
-                  <div className="text-right shrink-0">
-                    <div className="font-black text-[#16A34A] dark:text-[#22C55E]">
-                      {formatSignedPKR(p.profit)}
-                    </div>
-                    <div className="text-[10px] font-bold text-amber-500 dark:text-amber-400">
-                      {p.marginPct}% margin
-                    </div>
-                  </div>
-                </div>
-              ))}
+                ))}
+              </div>
             </div>
           )}
         </div>
 
         {/* Top Customers & Unpaid Receivables */}
-        <div className={`max-w-full overflow-x-hidden rounded-2xl sm:rounded-3xl p-4 sm:p-5 border space-y-3.5 min-w-0 ${cardSurface}`}>
+        <div
+          className={`max-w-full overflow-x-clip rounded-2xl sm:rounded-3xl p-4 sm:p-5 border space-y-3.5 min-w-0 ${cardSurface}`}
+        >
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-            <div>
+            <div className="min-w-0">
               <h4 className="text-sm sm:text-base font-black flex items-center gap-2">
                 <Users size={16} className="text-amber-400 shrink-0" />
                 <span>Customer &amp; Receivables Leaderboard</span>
@@ -1548,13 +2418,13 @@ export const AdminAnalyticsView: React.FC<AdminAnalyticsViewProps> = ({
               </p>
             </div>
 
-            <div className={`inline-flex items-center p-0.5 rounded-xl border text-[11px] font-bold shrink-0 self-start sm:self-auto ${
-              darkMode ? 'bg-[#0B120E] border-[#223328]' : 'bg-slate-100 border-slate-200'
-            }`}>
+            <div
+              className={`inline-flex items-center p-0.5 rounded-xl border text-[11px] font-bold shrink-0 self-start sm:self-auto ${toggleGroupSurface}`}
+            >
               <button
                 type="button"
                 onClick={() => setCustomerSort('spent')}
-                className={`px-2.5 py-1 rounded-lg cursor-pointer transition-all ${
+                className={`px-2.5 py-1 rounded-lg cursor-pointer transition-all whitespace-nowrap ${
                   customerSort === 'spent'
                     ? 'bg-[#22C55E] text-[#051209] font-black'
                     : 'text-slate-500 dark:text-slate-400'
@@ -1565,7 +2435,7 @@ export const AdminAnalyticsView: React.FC<AdminAnalyticsViewProps> = ({
               <button
                 type="button"
                 onClick={() => setCustomerSort('unpaid')}
-                className={`px-2.5 py-1 rounded-lg cursor-pointer transition-all ${
+                className={`px-2.5 py-1 rounded-lg cursor-pointer transition-all whitespace-nowrap ${
                   customerSort === 'unpaid'
                     ? 'bg-[#22C55E] text-[#051209] font-black'
                     : 'text-slate-500 dark:text-slate-400'
@@ -1593,7 +2463,8 @@ export const AdminAnalyticsView: React.FC<AdminAnalyticsViewProps> = ({
                     <div className="min-w-0">
                       <div className="font-bold truncate">{c.name}</div>
                       <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                        {c.orders} {c.orders === 1 ? 'order' : 'orders'} · Avg. {formatPKR(c.avgOrder)}
+                        {c.orders} {c.orders === 1 ? 'order' : 'orders'} · Avg.{' '}
+                        {formatPKR(c.avgOrder)}
                         {c.phone ? ` · ${c.phone}` : ''}
                       </div>
                     </div>

@@ -375,6 +375,8 @@ export interface SavedDemandList {
   id: string;
   title: string;
   dateKey: string;
+  triggerType?: 'download' | 'reset' | 'manual';
+  fileFormat?: 'png' | 'jpeg';
   items: DemandListItem[];
   totalItems: number;
   totalPacks: number;

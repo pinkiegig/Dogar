@@ -13,6 +13,7 @@
         "purchasePrice": { "type": "number" },
         "sellingPrice": { "type": "number" },
         "baseUnit": { "type": "string" },
+        "gram": { "type": "number" },
         "currentStock": { "type": "number" },
         "minStockAlert": { "type": "number" },
         "image": { "type": "string" },

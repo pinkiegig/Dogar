@@ -40,6 +40,7 @@ import {
   getProductSalesCount, 
   formatSalesLabel 
 } from '../../utils/productUtils';
+import { clampGram, isKgBaseUnit } from '../../utils/weightBilling';
 
 export const DogarProductEditView: React.FC = () => {
   const { 
@@ -77,6 +78,7 @@ export const DogarProductEditView: React.FC = () => {
       sellingPrice: number;
       isActive: boolean;
       baseUnit: BaseUnitType;
+      gram: number;
     };
   }>({});
 
@@ -102,12 +104,13 @@ export const DogarProductEditView: React.FC = () => {
     setDraftRates(prev => {
       const drafts: typeof draftRates = { ...prev };
       products.forEach(p => {
-        // Update product rates from database
+        const unit = p.baseUnit || 'KG';
         drafts[p.id] = {
           purchasePrice: p.purchasePrice !== undefined ? p.purchasePrice : 0,
           sellingPrice: p.sellingPrice,
           isActive: p.isActive !== false,
-          baseUnit: p.baseUnit || 'KG'
+          baseUnit: unit,
+          gram: isKgBaseUnit(unit) ? clampGram(Number(p.gram) || 0) : 0
         };
       });
       return drafts;
@@ -126,16 +129,19 @@ export const DogarProductEditView: React.FC = () => {
       const prod = productsRefLocal.current.find(p => p.id === productId);
       if (!prod) return;
 
+      const nextGram = isKgBaseUnit(draft.baseUnit) ? clampGram(Number(draft.gram) || 0) : 0;
       if (
         draft.sellingPrice !== prod.sellingPrice ||
         draft.purchasePrice !== prod.purchasePrice ||
         draft.baseUnit !== prod.baseUnit ||
-        draft.isActive !== prod.isActive
+        draft.isActive !== prod.isActive ||
+        nextGram !== (Number(prod.gram) || 0)
       ) {
         updateProduct(productId, {
           purchasePrice: Number(draft.purchasePrice) || 0,
           sellingPrice: Number(draft.sellingPrice) || 0,
           baseUnit: draft.baseUnit,
+          gram: nextGram,
           isActive: draft.isActive
         });
         setSavedItems(prev => ({ ...prev, [productId]: true }));
@@ -165,6 +171,7 @@ export const DogarProductEditView: React.FC = () => {
   const [formName, setFormName] = useState('');
   const [formCategory, setFormCategory] = useState<ProductCategory>('Vegetables');
   const [formBaseUnit, setFormBaseUnit] = useState<BaseUnitType>('KG');
+  const [formGram, setFormGram] = useState<number>(0);
   const [formSellingPrice, setFormSellingPrice] = useState<number>(100);
   const [formPurchasePrice, setFormPurchasePrice] = useState<number>(80);
   const [formImage, setFormImage] = useState<string>('');
@@ -178,6 +185,7 @@ export const DogarProductEditView: React.FC = () => {
     setFormName('');
     setFormCategory('Vegetables');
     setFormBaseUnit('KG');
+    setFormGram(0);
     setFormSellingPrice(100);
     setFormPurchasePrice(80);
     setFormImage('');
@@ -192,6 +200,7 @@ export const DogarProductEditView: React.FC = () => {
     setFormName(p.name);
     setFormCategory(p.category);
     setFormBaseUnit(p.baseUnit);
+    setFormGram(isKgBaseUnit(p.baseUnit) ? clampGram(Number(p.gram) || 0) : 0);
     setFormSellingPrice(p.sellingPrice);
     setFormPurchasePrice(p.purchasePrice || Math.round(p.sellingPrice * 0.8));
     setFormImage(getStoredGalleryImage(p));
@@ -242,6 +251,7 @@ export const DogarProductEditView: React.FC = () => {
         urduName: editingProduct.urduName || '',
         category: formCategory,
         baseUnit: formBaseUnit,
+        gram: isKgBaseUnit(formBaseUnit) ? clampGram(Number(formGram) || 0) : 0,
         sellingPrice: Number(formSellingPrice) || 0,
         purchasePrice: Number(formPurchasePrice) || 0,
         imageUrl: trimmedLink,
@@ -258,6 +268,7 @@ export const DogarProductEditView: React.FC = () => {
         category: formCategory,
         sku: newSku,
         baseUnit: formBaseUnit,
+        gram: isKgBaseUnit(formBaseUnit) ? clampGram(Number(formGram) || 0) : 0,
         sellingPrice: Number(formSellingPrice) || 0,
         previousSellingPrice: 0,
         purchasePrice: Number(formPurchasePrice) || 0,
@@ -288,7 +299,8 @@ export const DogarProductEditView: React.FC = () => {
       purchasePrice: Number(draft.purchasePrice),
       sellingPrice: Number(draft.sellingPrice),
       isActive: draft.isActive,
-      baseUnit: draft.baseUnit
+      baseUnit: draft.baseUnit,
+      gram: isKgBaseUnit(draft.baseUnit) ? clampGram(Number(draft.gram) || 0) : 0
     });
 
     setSavedItems(prev => ({ ...prev, [productId]: true }));
@@ -310,7 +322,8 @@ export const DogarProductEditView: React.FC = () => {
         sellingPrice: Number(d.sellingPrice),
         purchasePrice: Number(d.purchasePrice),
         isActive: d.isActive,
-        baseUnit: d.baseUnit
+        baseUnit: d.baseUnit,
+        gram: isKgBaseUnit(d.baseUnit) ? clampGram(Number(d.gram) || 0) : 0
       }));
       quickUpdateDailyPrices(updates);
       setAppliedBulkPercent(null);
@@ -350,7 +363,8 @@ export const DogarProductEditView: React.FC = () => {
           purchasePrice: prod.purchasePrice !== undefined ? prod.purchasePrice : 0,
           sellingPrice: prod.sellingPrice,
           isActive: prod.isActive !== false,
-          baseUnit: prod.baseUnit || 'KG'
+          baseUnit: prod.baseUnit || 'KG',
+          gram: isKgBaseUnit(prod.baseUnit || 'KG') ? clampGram(Number(prod.gram) || 0) : 0
         };
 
         if (!shouldAdjust) {
@@ -392,7 +406,8 @@ export const DogarProductEditView: React.FC = () => {
         purchasePrice: p.purchasePrice !== undefined ? p.purchasePrice : 0,
         sellingPrice: p.sellingPrice,
         isActive: p.isActive !== false,
-        baseUnit: p.baseUnit || 'KG'
+        baseUnit: p.baseUnit || 'KG',
+        gram: isKgBaseUnit(p.baseUnit || 'KG') ? clampGram(Number(p.gram) || 0) : 0
       };
     });
     setDraftRates(resetMap);
@@ -473,7 +488,8 @@ export const DogarProductEditView: React.FC = () => {
           purchasePrice: p.purchasePrice || 0,
           sellingPrice: p.sellingPrice || 0,
           isActive: p.isActive !== false,
-          baseUnit: p.baseUnit || 'KG'
+          baseUnit: p.baseUnit || 'KG',
+          gram: isKgBaseUnit(p.baseUnit || 'KG') ? clampGram(Number(p.gram) || 0) : 0
         };
         if (cur.purchasePrice > 0 && cur.sellingPrice <= cur.purchasePrice) {
           next[p.id] = {
@@ -520,7 +536,12 @@ export const DogarProductEditView: React.FC = () => {
   const stagedChanges = products.filter(p => {
     const d = draftRates[p.id];
     if (!d) return false;
-    return Number(d.sellingPrice) !== Number(p.sellingPrice) || Number(d.purchasePrice) !== Number(p.purchasePrice);
+    const nextGram = isKgBaseUnit(d.baseUnit) ? clampGram(Number(d.gram) || 0) : 0;
+    return (
+      Number(d.sellingPrice) !== Number(p.sellingPrice) ||
+      Number(d.purchasePrice) !== Number(p.purchasePrice) ||
+      nextGram !== (Number(p.gram) || 0)
+    );
   });
   const stagedPreviewSample = stagedChanges[0];
 
@@ -1065,7 +1086,8 @@ export const DogarProductEditView: React.FC = () => {
               purchasePrice: prod.purchasePrice !== undefined ? prod.purchasePrice : 0,
               sellingPrice: prod.sellingPrice,
               isActive: prod.isActive !== false,
-              baseUnit: prod.baseUnit || 'KG'
+              baseUnit: prod.baseUnit || 'KG',
+              gram: isKgBaseUnit(prod.baseUnit || 'KG') ? clampGram(Number(prod.gram) || 0) : 0
             };
 
             const isSaved = savedItems[prod.id];
@@ -1304,36 +1326,75 @@ export const DogarProductEditView: React.FC = () => {
 
                 {/* Card Bottom: Unit Selector & Quick Action Buttons */}
                 <div className="flex items-center justify-between gap-2 pt-1 flex-wrap">
-                  {/* Unit Selector */}
-                  <div className="flex items-center gap-1.5 text-xs">
-                    <span className="opacity-60 text-[11px]">Unit:</span>
-                    <select
-                      value={draft.baseUnit}
-                      onChange={(e) => {
-                        const newUnit = e.target.value as any;
-                        setDraftRates(prev => ({
-                          ...prev,
-                          [prod.id]: { ...prev[prod.id], baseUnit: newUnit }
-                        }));
-                        updateProduct(prod.id, { baseUnit: newUnit });
-                      }}
-                      className={`
-                        px-2.5 min-h-[38px] rounded-xl border text-xs font-semibold focus:outline-none cursor-pointer
-                        ${darkMode ? 'bg-[#101813] border-[#223326] text-slate-200' : 'bg-white border-slate-300 text-slate-800'}
-                      `}
-                    >
-                      <option value="KG">KG</option>
-                      <option value="1 Gram">1 Gram</option>
-                      <option value="250 Gram">250 Gram</option>
-                      <option value="500 Gram">500 Gram</option>
-                      <option value="Piece">Piece</option>
-                      <option value="50 Dana">50 Dana (50 دانہ)</option>
-                      <option value="60 Dana">60 Dana (60 دانہ)</option>
-                      <option value="80 Dana">80 Dana (80 دانہ)</option>
-                      <option value="Dozen">Dozen</option>
-                      <option value="Pack">Pack</option>
-                      <option value="Bundle">Bundle</option>
-                    </select>
+                  {/* Unit Selector & KG Gram Field */}
+                  <div className="flex items-center gap-2 flex-wrap text-xs">
+                    <div className="flex items-center gap-1.5">
+                      <span className="opacity-60 text-[11px]">Unit:</span>
+                      <select
+                        value={draft.baseUnit}
+                        onChange={(e) => {
+                          const newUnit = e.target.value as BaseUnitType;
+                          const nextGram = isKgBaseUnit(newUnit)
+                            ? clampGram(Number(draft.gram) || 0)
+                            : 0;
+                          setDraftRates(prev => ({
+                            ...prev,
+                            [prod.id]: { ...(prev[prod.id] || draft), baseUnit: newUnit, gram: nextGram }
+                          }));
+                          updateProduct(prod.id, { baseUnit: newUnit, gram: nextGram });
+                        }}
+                        className={`
+                          px-2.5 min-h-[38px] rounded-xl border text-xs font-semibold focus:outline-none cursor-pointer
+                          ${darkMode ? 'bg-[#101813] border-[#223326] text-slate-200' : 'bg-white border-slate-300 text-slate-800'}
+                        `}
+                      >
+                        <option value="KG">KG</option>
+                        <option value="250 Gram">250 Gram</option>
+                        <option value="500 Gram">500 Gram</option>
+                        <option value="Piece">Piece</option>
+                        <option value="50 Dana">50 Dana (50 دانہ)</option>
+                        <option value="60 Dana">60 Dana (60 دانہ)</option>
+                        <option value="80 Dana">80 Dana (80 دانہ)</option>
+                        <option value="Dozen">Dozen</option>
+                        <option value="Pack">Pack</option>
+                        <option value="Bundle">Bundle</option>
+                      </select>
+                    </div>
+
+                    {isKgBaseUnit(draft.baseUnit) && (
+                      <div className="flex items-center gap-1">
+                        <label htmlFor={`edit-rate-gram-${prod.id}`} className="opacity-60 text-[11px]">
+                          Gram:
+                        </label>
+                        <input
+                          id={`edit-rate-gram-${prod.id}`}
+                          type="number"
+                          inputMode="numeric"
+                          min={0}
+                          max={999}
+                          step={1}
+                          value={draft.gram}
+                          onChange={(e) => {
+                            const val = e.target.value === '' ? 0 : clampGram(parseInt(e.target.value, 10));
+                            setDraftRates(prev => ({
+                              ...prev,
+                              [prod.id]: { ...(prev[prod.id] || draft), gram: val }
+                            }));
+                          }}
+                          onBlur={() => handleAutoCommit(prod.id)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              e.currentTarget.blur();
+                            }
+                          }}
+                          className={`
+                            w-[68px] px-2 min-h-[38px] rounded-xl border font-mono font-bold text-base sm:text-xs tabular-nums focus:outline-none focus:border-[#22C55E]
+                            ${darkMode ? 'bg-[#101813] border-[#223326] text-slate-200' : 'bg-white border-slate-300 text-slate-800'}
+                          `}
+                          title="Gram (0-999)"
+                        />
+                      </div>
+                    )}
                   </div>
 
                   {/* Buttons: Quick Save, Edit Details, Delete */}
@@ -1456,25 +1517,56 @@ export const DogarProductEditView: React.FC = () => {
                   <label className="block font-bold mb-1 opacity-90 text-[11px]">
                     Base Unit
                   </label>
-                  <select
-                    value={formBaseUnit}
-                    onChange={(e) => setFormBaseUnit(e.target.value as any)}
-                    className={`w-full px-2.5 py-2.5 min-h-[42px] rounded-xl border text-base sm:text-xs focus:outline-none focus:border-[#22C55E] ${
-                      darkMode ? 'bg-[#142018] border-[#223327]' : 'bg-slate-50 border-slate-300'
-                    }`}
-                  >
-                    <option value="KG">KG</option>
-                    <option value="1 Gram">1 Gram</option>
-                    <option value="250 Gram">250 Gram</option>
-                    <option value="500 Gram">500 Gram</option>
-                    <option value="Piece">Piece</option>
-                    <option value="50 Dana">50 Dana (50 دانہ)</option>
-                    <option value="60 Dana">60 Dana (60 دانہ)</option>
-                    <option value="80 Dana">80 Dana (80 دانہ)</option>
-                    <option value="Dozen">Dozen</option>
-                    <option value="Pack">Pack</option>
-                    <option value="Bundle">Bundle</option>
-                  </select>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <select
+                      value={formBaseUnit}
+                      onChange={(e) => {
+                        const nextUnit = e.target.value as BaseUnitType;
+                        setFormBaseUnit(nextUnit);
+                        if (!isKgBaseUnit(nextUnit)) {
+                          setFormGram(0);
+                        }
+                      }}
+                      className={`flex-1 min-w-[110px] px-2.5 py-2.5 min-h-[42px] rounded-xl border text-base sm:text-xs focus:outline-none focus:border-[#22C55E] ${
+                        darkMode ? 'bg-[#142018] border-[#223327]' : 'bg-slate-50 border-slate-300'
+                      }`}
+                    >
+                      <option value="KG">KG</option>
+                      <option value="250 Gram">250 Gram</option>
+                      <option value="500 Gram">500 Gram</option>
+                      <option value="Piece">Piece</option>
+                      <option value="50 Dana">50 Dana (50 دانہ)</option>
+                      <option value="60 Dana">60 Dana (60 دانہ)</option>
+                      <option value="80 Dana">80 Dana (80 دانہ)</option>
+                      <option value="Dozen">Dozen</option>
+                      <option value="Pack">Pack</option>
+                      <option value="Bundle">Bundle</option>
+                    </select>
+
+                    {isKgBaseUnit(formBaseUnit) && (
+                      <div className="flex items-center gap-1 shrink-0">
+                        <label htmlFor="edit-modal-gram" className="opacity-70 text-[11px] font-bold">
+                          Gram
+                        </label>
+                        <input
+                          id="edit-modal-gram"
+                          type="number"
+                          inputMode="numeric"
+                          min={0}
+                          max={999}
+                          step={1}
+                          value={formGram}
+                          onChange={(e) =>
+                            setFormGram(e.target.value === '' ? 0 : clampGram(parseInt(e.target.value, 10)))
+                          }
+                          className={`w-[68px] px-2 py-2.5 min-h-[42px] rounded-xl border font-mono font-bold text-base sm:text-xs tabular-nums focus:outline-none focus:border-[#22C55E] ${
+                            darkMode ? 'bg-[#142018] border-[#223327]' : 'bg-slate-50 border-slate-300'
+                          }`}
+                          title="Gram (0-999)"
+                        />
+                      </div>
+                    )}
+                  </div>
                 </div>
               </div>
 

@@ -171,6 +171,7 @@ interface StoreContextType {
     previousSellingPrice?: number;
     isActive?: boolean;
     baseUnit?: BaseUnitType;
+    gram?: number;
   }[]) => void;
   applyMarkupToCategory: (category: string | 'All', markupPercent: number) => void;
   
@@ -3740,6 +3741,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     previousSellingPrice?: number;
     isActive?: boolean;
     baseUnit?: BaseUnitType;
+    gram?: number;
   }[]) => {
     const nowIso = new Date().toISOString();
     const changedProducts: Product[] = [];
@@ -3752,8 +3754,10 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         const costChanged = match.purchasePrice !== p.purchasePrice;
         const activeChanged = match.isActive !== undefined && match.isActive !== p.isActive;
         const unitChanged = match.baseUnit !== undefined && match.baseUnit !== p.baseUnit;
+        const nextGram = match.gram !== undefined ? Math.max(0, Math.min(999, Math.trunc(Number(match.gram) || 0))) : p.gram;
+        const gramChanged = match.gram !== undefined && nextGram !== (p.gram ?? 0);
 
-        if (!sellChanged && !costChanged && !activeChanged && !unitChanged) {
+        if (!sellChanged && !costChanged && !activeChanged && !unitChanged && !gramChanged) {
           return p;
         }
 
@@ -3775,6 +3779,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           purchasePrice: match.purchasePrice,
           isActive: match.isActive !== undefined ? match.isActive : p.isActive,
           baseUnit: match.baseUnit !== undefined ? match.baseUnit : p.baseUnit,
+          ...(match.gram !== undefined ? { gram: nextGram } : {}),
           priceHistory: [...(p.priceHistory || []), historyEntry].slice(-10),
           updatedAt: nowIso
         };

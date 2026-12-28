@@ -62,6 +62,7 @@ export interface Product {
   previousPurchasePrice?: number;
   priceHistory?: PriceHistoryEntry[];
   baseUnit: BaseUnitType;
+  gram?: number; // Optional gram value (0-999) when baseUnit is KG
   currentStock: number; // in base units (e.g. 50 kg)
   minStockAlert: number;
   image: string; // Primary uploaded image or default asset

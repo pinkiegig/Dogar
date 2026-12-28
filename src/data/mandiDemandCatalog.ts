@@ -620,6 +620,7 @@ export const STANDARD_MANDI_CATALOG: StandardMandiItem[] = [
 const mapBaseUnitToDemandUnit = (baseUnit?: string): DemandUnitType => {
   const u = (baseUnit || 'KG').toLowerCase();
   if (u === 'piece' || u === 'pcs') return 'pcs';
+  if (u.includes('dana') || u.includes('دانہ')) return 'dana';
   if (u === 'dozen') return 'dozen';
   if (u === 'bundle') return 'bundle';
   if (u === 'pack') return 'pack';

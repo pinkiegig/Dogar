@@ -1,5 +1,6 @@
 export type UnitType = 
   | 'Gram'
+  | '1 Gram'
   | '250 Gram'
   | '500 Gram'
   | '1 KG'
@@ -13,12 +14,26 @@ export type UnitType =
   | '9 KG'
   | '10 KG'
   | 'Piece'
+  | '50 Dana'
+  | '60 Dana'
+  | '80 Dana'
   | 'Dozen'
   | 'Pack'
   | 'Bundle'
   | 'Custom';
 
-export type BaseUnitType = 'KG' | '250 Gram' | '500 Gram' | 'Piece' | 'Dozen' | 'Pack' | 'Bundle';
+export type BaseUnitType =
+  | 'KG'
+  | '1 Gram'
+  | '250 Gram'
+  | '500 Gram'
+  | 'Piece'
+  | '50 Dana'
+  | '60 Dana'
+  | '80 Dana'
+  | 'Dozen'
+  | 'Pack'
+  | 'Bundle';
 
 export type ProductCategory = 
   | 'Vegetables'
@@ -68,12 +83,15 @@ export interface CartItem {
   selectedUnit: UnitType;
   quantity: number; // multiplier (e.g. 2 x 500 Gram)
   customWeight?: number; // in KG if custom
+  ratePerKg?: number; // per-KG selling rate for weight-based billing
   customPricePerUnit?: number; // custom override price if authorized
   itemDiscount?: number; // Discount per line item (PKR)
   unitPrice: number; // calculated price for selected unit
   originalUnitPrice?: number; // slashed original price for selected unit
   subtotal: number;
   originalSubtotal?: number; // slashed original subtotal
+  buyingCost?: number; // buying cost rounded to nearest rupee
+  profit?: number; // subtotal - buyingCost rounded to nearest rupee
   image: string;
   fallbackImage?: string;
 }
@@ -157,8 +175,11 @@ export interface OrderItem {
   selectedUnit: UnitType;
   quantity: number;
   customWeight?: number;
+  ratePerKg?: number;
   unitPrice: number;
   purchasePrice: number; // cost at time of sale for profit calculation
+  buyingCost?: number;
+  profit?: number;
   itemDiscount?: number;
   total: number;
 }
@@ -352,7 +373,7 @@ export interface ActivityLogEntry {
   timestamp: string;
 }
 
-export type DemandUnitType = 'kg' | 'pcs' | 'bundle' | 'dozen' | 'pack';
+export type DemandUnitType = 'kg' | 'pcs' | 'dana' | 'bundle' | 'dozen' | 'pack';
 
 export interface DemandListItem {
   id: string;
@@ -365,6 +386,7 @@ export interface DemandListItem {
   fallbackImage?: string;
   unitType: DemandUnitType;
   packs: number[];
+  packUnits?: DemandUnitType[];
   totalQty: number;
   note?: string;
   isCustom?: boolean;

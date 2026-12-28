@@ -24,6 +24,11 @@ import {
 import { useStore } from '../../context/StoreContext';
 import { Order, OrderStatus, PaymentStatus, PaymentMethod } from '../../types';
 import { InvoiceModal } from '../invoice/InvoiceModal';
+import {
+  formatWeightedBillLine,
+  getItemRatePerKg,
+  isWeightedKgItem
+} from '../../utils/weightBilling';
 
 const ORDER_STATUSES: ('All' | OrderStatus)[] = [
   'All',
@@ -250,12 +255,23 @@ export const OrderManagement: React.FC = () => {
                       </td>
 
                       <td className="py-3.5 px-4">
-                        <div className="space-y-0.5 max-w-[200px]">
-                          {order.items.map((item, idx) => (
-                            <div key={idx} className="text-[11px] text-slate-700 truncate">
-                              <span className="font-semibold">{item.quantity}x</span> {item.productName} ({item.selectedUnit})
-                            </div>
-                          ))}
+                        <div className="space-y-0.5 max-w-[260px]">
+                          {order.items.map((item, idx) =>
+                            isWeightedKgItem(item) ? (
+                              <div key={idx} className="text-[11px] text-slate-700 leading-snug">
+                                {formatWeightedBillLine(
+                                  item.productName,
+                                  item.customWeight!,
+                                  getItemRatePerKg(item),
+                                  item.total
+                                )}
+                              </div>
+                            ) : (
+                              <div key={idx} className="text-[11px] text-slate-700 truncate">
+                                <span className="font-semibold">{item.quantity}x</span> {item.productName} ({item.selectedUnit})
+                              </div>
+                            )
+                          )}
                         </div>
                       </td>
 

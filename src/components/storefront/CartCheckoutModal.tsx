@@ -20,6 +20,16 @@ import {
 import { useStore } from '../../context/StoreContext';
 import { Customer, PaymentStatus } from '../../types';
 import { resolveProductImage, resolveProductFallbackImage, handleImageFallback } from '../../utils/imageUtils';
+import {
+  clampGram,
+  clampKg,
+  formatWeightedBillLine,
+  getItemRatePerKg,
+  isKgBaseUnit,
+  isWeightedKgItem,
+  normalizeWeightParts,
+  splitKgToParts
+} from '../../utils/weightBilling';
 
 interface CartCheckoutModalProps {
   isOpen: boolean;
@@ -34,6 +44,8 @@ export const CartCheckoutModal: React.FC<CartCheckoutModalProps> = ({
 }) => {
   const { 
     cart, 
+    products,
+    updateCartItemUnit,
     updateCartItemQuantity, 
     removeFromCart, 
     clearCart,
@@ -319,9 +331,29 @@ export const CartCheckoutModal: React.FC<CartCheckoutModalProps> = ({
               {/* Items List matching Screenshot 2 */}
               <div className="space-y-4 pt-2">
                 {cart.map((item) => {
+                  const prod = products.find((p) => p.id === item.productId);
+                  const isWeighted = isWeightedKgItem(item);
+                  const showKgGram = isWeighted || (isKgBaseUnit(prod?.baseUnit) && item.selectedUnit.endsWith('KG'));
+                  const currentTotalKg = isWeighted
+                    ? (item.customWeight || 0)
+                    : item.selectedUnit.endsWith('KG')
+                      ? (parseFloat(item.selectedUnit) || 1) * item.quantity
+                      : 1;
+                  const weightParts = splitKgToParts(currentTotalKg);
+                  const ratePerKg = getItemRatePerKg(item);
                   const originalItemTotal = item.originalSubtotal !== undefined 
                     ? item.originalSubtotal 
                     : (item.subtotal * 1.08);
+
+                  const handleWeightChange = (field: 'kg' | 'gram', raw: string) => {
+                    const parsed = raw === '' ? 0 : parseInt(raw.replace(/\D/g, ''), 10) || 0;
+                    const nextKg = field === 'kg' ? clampKg(parsed) : weightParts.kg;
+                    const nextGram = field === 'gram' ? clampGram(parsed) : weightParts.gram;
+                    const { totalKg } = normalizeWeightParts(nextKg, nextGram);
+                    if (totalKg > 0) {
+                      updateCartItemUnit(item.productId, 'Custom', totalKg);
+                    }
+                  };
 
                   return (
                     <div 
@@ -342,13 +374,15 @@ export const CartCheckoutModal: React.FC<CartCheckoutModalProps> = ({
                         />
                       </div>
 
-                      {/* Center: Title & Interactive Stepper */}
+                      {/* Center: Title & Kg/Gram or Stepper */}
                       <div className="flex-1 min-w-0 pr-2">
                         <h4 className="text-sm font-semibold truncate leading-snug">
                           {item.productName}
-                          <span className="text-xs font-normal opacity-70 ml-1.5">
-                            ({item.selectedUnit})
-                          </span>
+                          {!showKgGram && (
+                            <span className="text-xs font-normal opacity-70 ml-1.5">
+                              ({item.selectedUnit})
+                            </span>
+                          )}
                         </h4>
                         {!item.productName.includes('(') && item.urduName && (
                           <p className="text-[11px] text-[#22C55E] truncate">
@@ -356,52 +390,98 @@ export const CartCheckoutModal: React.FC<CartCheckoutModalProps> = ({
                           </p>
                         )}
 
-                        {/* Interactive Stepper [-] [qty] [+] */}
-                        <div className="flex items-center gap-1.5 mt-2">
-                          <button
-                            onClick={() => updateCartItemQuantity(item.productId, -1)}
-                            className={`
-                              w-9 h-9 rounded-xl flex items-center justify-center transition-colors cursor-pointer
-                              ${darkMode ? 'bg-[#203226] text-white hover:bg-[#284030]' : 'bg-slate-200 text-slate-800 hover:bg-slate-300'}
-                            `}
-                            title="Decrease quantity"
-                          >
-                            <Minus size={14} />
-                          </button>
+                        {showKgGram ? (
+                          <div className="space-y-1.5 mt-2">
+                            <div className="flex items-center gap-1.5">
+                              <label className={`flex items-center gap-1 rounded-xl border px-2 py-1 ${
+                                darkMode ? 'bg-[#101813] border-[#2B4433]' : 'bg-white border-emerald-200'
+                              }`}>
+                                <input
+                                  type="number"
+                                  inputMode="numeric"
+                                  min={0}
+                                  value={weightParts.kg}
+                                  onChange={(e) => handleWeightChange('kg', e.target.value)}
+                                  className="w-11 bg-transparent text-xs font-bold outline-none tabular-nums"
+                                  aria-label={`${item.productName} Kg`}
+                                />
+                                <span className="text-[10px] font-semibold opacity-70">Kg</span>
+                              </label>
+                              <label className={`flex items-center gap-1 rounded-xl border px-2 py-1 ${
+                                darkMode ? 'bg-[#101813] border-[#2B4433]' : 'bg-white border-emerald-200'
+                              }`}>
+                                <input
+                                  type="number"
+                                  inputMode="numeric"
+                                  min={0}
+                                  max={999}
+                                  value={weightParts.gram}
+                                  onChange={(e) => handleWeightChange('gram', e.target.value)}
+                                  className="w-11 bg-transparent text-xs font-bold outline-none tabular-nums"
+                                  aria-label={`${item.productName} Gram`}
+                                />
+                                <span className="text-[10px] font-semibold opacity-70">g</span>
+                              </label>
+                              <button
+                                onClick={() => removeFromCart(item.productId)}
+                                className="w-8 h-8 rounded-xl flex items-center justify-center text-slate-400 hover:text-red-400 hover:bg-red-500/10 transition-colors cursor-pointer shrink-0"
+                                title="Remove item"
+                              >
+                                <Trash2 size={14} />
+                              </button>
+                            </div>
+                            <p className="text-[10px] sm:text-[11px] font-semibold text-[#16834A] dark:text-[#22C55E] tabular-nums leading-snug">
+                              {formatWeightedBillLine(item.productName, currentTotalKg, ratePerKg, item.subtotal)}
+                            </p>
+                          </div>
+                        ) : (
+                          /* Interactive Stepper [-] [qty] [+] */
+                          <div className="flex items-center gap-1.5 mt-2">
+                            <button
+                              onClick={() => updateCartItemQuantity(item.productId, -1)}
+                              className={`
+                                w-9 h-9 rounded-xl flex items-center justify-center transition-colors cursor-pointer
+                                ${darkMode ? 'bg-[#203226] text-white hover:bg-[#284030]' : 'bg-slate-200 text-slate-800 hover:bg-slate-300'}
+                              `}
+                              title="Decrease quantity"
+                            >
+                              <Minus size={14} />
+                            </button>
 
-                          <span className="min-w-6 text-center text-xs font-bold tabular-nums">
-                            {item.quantity}
-                          </span>
+                            <span className="min-w-6 text-center text-xs font-bold tabular-nums">
+                              {item.quantity}
+                            </span>
 
-                          <button
-                            onClick={() => updateCartItemQuantity(item.productId, 1)}
-                            className={`
-                              w-9 h-9 rounded-xl flex items-center justify-center transition-colors cursor-pointer
-                              ${darkMode ? 'bg-[#203226] text-white hover:bg-[#284030]' : 'bg-slate-200 text-slate-800 hover:bg-slate-300'}
-                            `}
-                            title="Increase quantity"
-                          >
-                            <Plus size={14} />
-                          </button>
+                            <button
+                              onClick={() => updateCartItemQuantity(item.productId, 1)}
+                              className={`
+                                w-9 h-9 rounded-xl flex items-center justify-center transition-colors cursor-pointer
+                                ${darkMode ? 'bg-[#203226] text-white hover:bg-[#284030]' : 'bg-slate-200 text-slate-800 hover:bg-slate-300'}
+                              `}
+                              title="Increase quantity"
+                            >
+                              <Plus size={14} />
+                            </button>
 
-                          <button
-                            onClick={() => removeFromCart(item.productId)}
-                            className="ml-1 w-9 h-9 rounded-xl flex items-center justify-center text-slate-400 hover:text-red-400 hover:bg-red-500/10 transition-colors cursor-pointer"
-                            title="Remove item"
-                          >
-                            <Trash2 size={14} />
-                          </button>
-                        </div>
+                            <button
+                              onClick={() => removeFromCart(item.productId)}
+                              className="ml-1 w-9 h-9 rounded-xl flex items-center justify-center text-slate-400 hover:text-red-400 hover:bg-red-500/10 transition-colors cursor-pointer"
+                              title="Remove item"
+                            >
+                              <Trash2 size={14} />
+                            </button>
+                          </div>
+                        )}
                       </div>
 
                       {/* Right: Current Total & Slashed Original Total */}
                       <div className="text-right shrink-0">
                         <div className="text-xs sm:text-sm font-bold tabular-nums">
-                          {formatPKR(item.subtotal)}
+                          {formatPKR(Math.round(item.subtotal))}
                         </div>
                         {originalItemTotal > item.subtotal && (
                           <div className={`text-[11px] line-through tabular-nums ${darkMode ? 'text-slate-500' : 'text-slate-400'}`}>
-                            {formatPKR(originalItemTotal)}
+                            {formatPKR(Math.round(originalItemTotal))}
                           </div>
                         )}
                       </div>

@@ -19,6 +19,12 @@ import {
   shareImageWithTextOnWhatsApp,
   triggerFileDownload
 } from '../../utils/whatsappShare';
+import {
+  formatWeightKgGram,
+  formatWeightedBillLine,
+  getItemRatePerKg,
+  isWeightedKgItem
+} from '../../utils/weightBilling';
 
 interface InvoiceModalProps {
   order: Order | null;
@@ -414,17 +420,37 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({ order, onClose }) =>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {order.items.map((item, idx) => (
-                    <tr key={idx} className="py-1">
-                      <td className="py-1.5 pr-2 font-bold text-slate-800">
-                        {item.productName}
-                      </td>
-                      <td className="py-1.5 px-1 text-center text-slate-600 whitespace-nowrap">{item.selectedUnit}</td>
-                      <td className="py-1.5 px-1 text-center font-bold tabular-nums">{item.quantity}</td>
-                      <td className="py-1.5 px-1 text-right tabular-nums whitespace-nowrap">Rs. {item.unitPrice}</td>
-                      <td className="py-1.5 pl-1 text-right font-bold tabular-nums whitespace-nowrap">Rs. {item.total}</td>
-                    </tr>
-                  ))}
+                  {order.items.map((item, idx) => {
+                    const weighted = isWeightedKgItem(item);
+                    const ratePerKg = weighted ? getItemRatePerKg(item) : 0;
+                    const roundedTotal = Math.round(item.total);
+                    return (
+                      <tr key={idx} className="py-1">
+                        <td className="py-1.5 pr-2 font-bold text-slate-800">
+                          {item.productName}
+                          {weighted && (
+                            <div className="text-[10px] font-medium text-slate-500 mt-0.5 leading-snug">
+                              {formatWeightedBillLine(item.productName, item.customWeight!, ratePerKg, roundedTotal)}
+                            </div>
+                          )}
+                        </td>
+                        <td className="py-1.5 px-1 text-center text-slate-600 whitespace-nowrap">
+                          {weighted ? 'KG' : item.selectedUnit}
+                        </td>
+                        <td className="py-1.5 px-1 text-center font-bold tabular-nums whitespace-nowrap">
+                          {weighted ? formatWeightKgGram(item.customWeight!) : item.quantity}
+                        </td>
+                        <td className="py-1.5 px-1 text-right tabular-nums whitespace-nowrap">
+                          {weighted
+                            ? `Rs. ${Math.round(ratePerKg).toLocaleString('en-PK')}/KG`
+                            : `Rs. ${item.unitPrice}`}
+                        </td>
+                        <td className="py-1.5 pl-1 text-right font-bold tabular-nums whitespace-nowrap">
+                          Rs. {roundedTotal.toLocaleString('en-PK')}
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>

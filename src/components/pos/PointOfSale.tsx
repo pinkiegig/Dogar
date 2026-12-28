@@ -26,8 +26,19 @@ import { ProductCategory, UnitType, PaymentStatus, PaymentMethod, DeliveryPartne
 import { LAHORE_AREAS } from '../../data/initialData';
 import { resolveProductImage, resolveProductFallbackImage, handleImageFallback } from '../../utils/imageUtils';
 import { sortProductsBySales } from '../../utils/productUtils';
+import {
+  clampGram,
+  clampKg,
+  formatWeightedBillLine,
+  getItemRatePerKg,
+  isKgBaseUnit,
+  isWeightedKgItem,
+  normalizeWeightParts,
+  splitKgToParts
+} from '../../utils/weightBilling';
 
 const UNIT_OPTIONS: UnitType[] = [
+  '1 Gram',
   '250 Gram',
   '500 Gram',
   '1 KG',
@@ -42,6 +53,9 @@ const UNIT_OPTIONS: UnitType[] = [
   '10 KG',
   'Gram',
   'Piece',
+  '50 Dana',
+  '60 Dana',
+  '80 Dana',
   'Dozen',
   'Pack',
   'Bundle',
@@ -113,6 +127,41 @@ export const PointOfSale: React.FC = () => {
     currentDiscount: number;
     discountInput: string;
   } | null>(null);
+
+  // Per-card Kg / Gram draft inputs for KG items
+  const [weightDrafts, setWeightDrafts] = useState<Record<string, { kg: string; gram: string }>>({});
+
+  const getProductWeightDraft = (productId: string) =>
+    weightDrafts[productId] || { kg: '1', gram: '0' };
+
+  const setProductWeightDraft = (productId: string, field: 'kg' | 'gram', raw: string) => {
+    const cleaned = raw.replace(/\D/g, '');
+    const nextVal =
+      field === 'gram'
+        ? cleaned === '' ? '' : String(clampGram(parseInt(cleaned, 10)))
+        : cleaned === '' ? '' : String(clampKg(parseInt(cleaned, 10)));
+    setWeightDrafts((prev) => {
+      const curr = prev[productId] || { kg: '1', gram: '0' };
+      return { ...prev, [productId]: { ...curr, [field]: nextVal } };
+    });
+  };
+
+  const handleAddProductWithWeight = (product: Product) => {
+    if (isKgBaseUnit(product.baseUnit)) {
+      const draft = getProductWeightDraft(product.id);
+      const { totalKg } = normalizeWeightParts(
+        parseInt(draft.kg || '0', 10) || 0,
+        parseInt(draft.gram || '0', 10) || 0
+      );
+      if (totalKg <= 0) {
+        showToast('Enter weight greater than 0 (Kg or Gram)', 'error');
+        return;
+      }
+      addToCart(product, 'Custom', totalKg);
+      return;
+    }
+    addToCart(product, product.baseUnit as UnitType);
+  };
 
   const selectedCustomer = customers.find(c => c.id === selectedCustomerId) || customers[0];
 
@@ -265,9 +314,7 @@ export const PointOfSale: React.FC = () => {
                 return (
                   <div
                     key={product.id}
-                    onClick={() => {
-                      addToCart(product, product.baseUnit === 'KG' ? '1 KG' : (product.baseUnit === 'Pack' ? 'Pack' : 'Piece'));
-                    }}
+                    onClick={() => handleAddProductWithWeight(product)}
                     className={`
                       group bg-white rounded-2xl border border-[#E2E8E5] p-3 flex flex-col justify-between transition-all duration-200 select-none cursor-pointer
                       ${isOutOfStock 
@@ -324,8 +371,45 @@ export const PointOfSale: React.FC = () => {
                       )}
                     </div>
 
+                    {/* Inline Kg & Gram inputs for KG items */}
+                    {isKgBaseUnit(product.baseUnit) && (() => {
+                      const draft = getProductWeightDraft(product.id);
+                      return (
+                        <div
+                          className="mt-2 flex items-center gap-1.5"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <label className="flex-1 min-w-0 flex items-center gap-1 bg-[#F4F7F5] border border-[#E2E8E5] focus-within:border-[#16834A] rounded-lg px-1.5 py-1">
+                            <input
+                              type="number"
+                              inputMode="numeric"
+                              min={0}
+                              value={draft.kg}
+                              onChange={(e) => setProductWeightDraft(product.id, 'kg', e.target.value)}
+                              className="w-full min-w-0 bg-transparent text-xs font-bold text-slate-800 outline-none tabular-nums"
+                              aria-label={`${product.name} Kg`}
+                            />
+                            <span className="text-[10px] font-semibold text-slate-500 shrink-0">Kg</span>
+                          </label>
+                          <label className="flex-1 min-w-0 flex items-center gap-1 bg-[#F4F7F5] border border-[#E2E8E5] focus-within:border-[#16834A] rounded-lg px-1.5 py-1">
+                            <input
+                              type="number"
+                              inputMode="numeric"
+                              min={0}
+                              max={999}
+                              value={draft.gram}
+                              onChange={(e) => setProductWeightDraft(product.id, 'gram', e.target.value)}
+                              className="w-full min-w-0 bg-transparent text-xs font-bold text-slate-800 outline-none tabular-nums"
+                              aria-label={`${product.name} Gram`}
+                            />
+                            <span className="text-[10px] font-semibold text-slate-500 shrink-0">g</span>
+                          </label>
+                        </div>
+                      );
+                    })()}
+
                     {/* Price & Action */}
-                    <div className="mt-3 pt-2.5 border-t border-slate-100 flex items-center justify-between">
+                    <div className="mt-2.5 pt-2 border-t border-slate-100 flex items-center justify-between">
                       <div>
                         <span className="text-xs sm:text-sm font-extrabold text-[#16834A] tabular-nums">
                           Rs. {product.sellingPrice}
@@ -444,7 +528,29 @@ export const PointOfSale: React.FC = () => {
               <p className="text-[11px] text-slate-400 mt-0.5">Click vegetables from the left grid to add</p>
             </div>
           ) : (
-            cart.map((item) => (
+            cart.map((item) => {
+              const prod = products.find((p) => p.id === item.productId);
+              const isWeighted = isWeightedKgItem(item);
+              const showKgGram = isWeighted || isKgBaseUnit(prod?.baseUnit) && item.selectedUnit.endsWith('KG');
+              const currentTotalKg = isWeighted
+                ? (item.customWeight || 0)
+                : item.selectedUnit.endsWith('KG')
+                  ? (parseFloat(item.selectedUnit) || 1) * item.quantity
+                  : 1;
+              const weightParts = splitKgToParts(currentTotalKg);
+              const ratePerKg = getItemRatePerKg(item);
+
+              const handleCartWeightChange = (field: 'kg' | 'gram', raw: string) => {
+                const parsed = raw === '' ? 0 : parseInt(raw.replace(/\D/g, ''), 10) || 0;
+                const nextKg = field === 'kg' ? clampKg(parsed) : weightParts.kg;
+                const nextGram = field === 'gram' ? clampGram(parsed) : weightParts.gram;
+                const { totalKg } = normalizeWeightParts(nextKg, nextGram);
+                if (totalKg > 0) {
+                  updateCartItemUnit(item.productId, 'Custom', totalKg);
+                }
+              };
+
+              return (
               <div 
                 key={`${item.productId}-${item.selectedUnit}`}
                 className="bg-[#F4F7F5]/70 rounded-xl p-3 border border-[#E2E8E5] space-y-2.5"
@@ -456,7 +562,7 @@ export const PointOfSale: React.FC = () => {
                       {item.productName}
                     </h4>
                     <span className="text-[10px] text-slate-500">
-                      Base Rate: Rs. {item.basePrice}/KG
+                      Base Rate: Rs. {item.basePrice}/{prod?.baseUnit || 'KG'}
                     </span>
                   </div>
                   <button
@@ -475,33 +581,18 @@ export const PointOfSale: React.FC = () => {
                     value={item.selectedUnit}
                     onChange={(e) => {
                       const newUnit = e.target.value as UnitType;
-                      updateCartItemUnit(item.productId, newUnit);
+                      if (newUnit === 'Custom') {
+                        updateCartItemUnit(item.productId, 'Custom', currentTotalKg > 0 ? currentTotalKg : 1);
+                      } else {
+                        updateCartItemUnit(item.productId, newUnit);
+                      }
                     }}
                     className="bg-white border border-[#E2E8E5] rounded-lg px-2 py-1 text-xs font-semibold text-[#16834A] outline-none"
                   >
                     {UNIT_OPTIONS.map(u => (
-                      <option key={u} value={u}>{u}</option>
+                      <option key={u} value={u}>{u === 'Custom' ? 'KG (Kg/Gram)' : u}</option>
                     ))}
                   </select>
-
-                  {/* If custom weight chosen, show custom input */}
-                  {item.selectedUnit === 'Custom' && (
-                    <div className="flex items-center gap-1">
-                      <input
-                        type="number"
-                        step="0.05"
-                        min="0.1"
-                        placeholder="KG (e.g. 1.75)"
-                        value={item.customWeight || ''}
-                        onChange={(e) => {
-                          const w = parseFloat(e.target.value) || 1;
-                          updateCartItemUnit(item.productId, 'Custom', w);
-                        }}
-                        className="w-20 bg-white border border-[#16834A] rounded-lg px-2 py-1 text-xs font-bold text-slate-800"
-                      />
-                      <span className="text-[10px] text-slate-500 font-semibold">KG</span>
-                    </div>
-                  )}
 
                   {/* Custom Price Modal Trigger */}
                   <button
@@ -510,16 +601,17 @@ export const PointOfSale: React.FC = () => {
                         showToast('Custom price override requires Manager or Admin authorization', 'error');
                         return;
                       }
+                      const currentRate = isWeighted ? ratePerKg : item.unitPrice;
                       setCustomPriceModal({
                         isOpen: true,
                         productId: item.productId,
-                        productName: item.productName,
-                        currentPrice: item.unitPrice,
-                        priceInput: String(item.unitPrice)
+                        productName: isWeighted ? `${item.productName} (per KG)` : item.productName,
+                        currentPrice: currentRate,
+                        priceInput: String(currentRate)
                       });
                     }}
                     className="text-[10px] font-semibold text-slate-500 hover:text-[#16834A] flex items-center gap-0.5 ml-auto cursor-pointer"
-                    title="Override price per unit"
+                    title={isWeighted ? 'Override rate per KG' : 'Override price per unit'}
                   >
                     <Edit3 size={11} />
                     <span>Price</span>
@@ -544,38 +636,80 @@ export const PointOfSale: React.FC = () => {
                   </button>
                 </div>
 
-                {/* Quantity Controls & Line Subtotal */}
-                <div className="flex items-center justify-between pt-1 border-t border-slate-200/60">
-                  <div className="flex items-center gap-1.5 bg-white border border-[#E2E8E5] rounded-lg p-0.5">
-                    <button
-                      onClick={() => updateCartItemQuantity(item.productId, -1)}
-                      className="w-6 h-6 rounded flex items-center justify-center text-slate-600 hover:bg-slate-100 cursor-pointer"
-                    >
-                      <Minus size={12} />
-                    </button>
-                    <span className="w-8 text-center text-xs font-bold text-[#202923] tabular-nums">
-                      {item.quantity}
-                    </span>
-                    <button
-                      onClick={() => updateCartItemQuantity(item.productId, 1)}
-                      className="w-6 h-6 rounded flex items-center justify-center text-slate-600 hover:bg-slate-100 cursor-pointer"
-                    >
-                      <Plus size={12} />
-                    </button>
-                  </div>
-
-                  <div className="text-right">
-                    <span className="text-[10px] text-slate-400 block">
-                      @ Rs. {item.unitPrice} / {item.selectedUnit}
+                {/* Weight (Kg/Gram) or Integer Quantity Controls & Line Subtotal */}
+                {showKgGram ? (
+                  <div className="space-y-1.5 pt-1 border-t border-slate-200/60">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-1.5">
+                        <label className="flex items-center gap-1 bg-white border border-[#16834A]/50 rounded-lg px-2 py-1">
+                          <input
+                            type="number"
+                            inputMode="numeric"
+                            min={0}
+                            value={weightParts.kg}
+                            onChange={(e) => handleCartWeightChange('kg', e.target.value)}
+                            className="w-12 bg-transparent text-xs font-bold text-slate-800 outline-none tabular-nums"
+                            aria-label={`${item.productName} weight in Kg`}
+                          />
+                          <span className="text-[10px] font-semibold text-slate-500">Kg</span>
+                        </label>
+                        <label className="flex items-center gap-1 bg-white border border-[#16834A]/50 rounded-lg px-2 py-1">
+                          <input
+                            type="number"
+                            inputMode="numeric"
+                            min={0}
+                            max={999}
+                            value={weightParts.gram}
+                            onChange={(e) => handleCartWeightChange('gram', e.target.value)}
+                            className="w-12 bg-transparent text-xs font-bold text-slate-800 outline-none tabular-nums"
+                            aria-label={`${item.productName} weight in Gram`}
+                          />
+                          <span className="text-[10px] font-semibold text-slate-500">g</span>
+                        </label>
+                      </div>
+                      <span className="text-xs sm:text-sm font-extrabold text-[#202923] tabular-nums">
+                        Rs. {Math.round(item.subtotal).toLocaleString('en-PK')}
+                      </span>
+                    </div>
+                    <p className="text-[11px] font-semibold text-[#16834A] tabular-nums leading-snug">
+                      {formatWeightedBillLine(item.productName, currentTotalKg, ratePerKg, item.subtotal)}
                       {item.itemDiscount ? ` (-Rs. ${item.itemDiscount})` : ''}
-                    </span>
-                    <span className="text-xs sm:text-sm font-extrabold text-[#202923] tabular-nums">
-                      Rs. {item.subtotal}
-                    </span>
+                    </p>
                   </div>
-                </div>
+                ) : (
+                  <div className="flex items-center justify-between pt-1 border-t border-slate-200/60">
+                    <div className="flex items-center gap-1.5 bg-white border border-[#E2E8E5] rounded-lg p-0.5">
+                      <button
+                        onClick={() => updateCartItemQuantity(item.productId, -1)}
+                        className="w-6 h-6 rounded flex items-center justify-center text-slate-600 hover:bg-slate-100 cursor-pointer"
+                      >
+                        <Minus size={12} />
+                      </button>
+                      <span className="w-8 text-center text-xs font-bold text-[#202923] tabular-nums">
+                        {item.quantity}
+                      </span>
+                      <button
+                        onClick={() => updateCartItemQuantity(item.productId, 1)}
+                        className="w-6 h-6 rounded flex items-center justify-center text-slate-600 hover:bg-slate-100 cursor-pointer"
+                      >
+                        <Plus size={12} />
+                      </button>
+                    </div>
+
+                    <div className="text-right">
+                      <span className="text-[10px] text-slate-400 block">
+                        @ Rs. {item.unitPrice} / {item.selectedUnit}
+                        {item.itemDiscount ? ` (-Rs. ${item.itemDiscount})` : ''}
+                      </span>
+                      <span className="text-xs sm:text-sm font-extrabold text-[#202923] tabular-nums">
+                        Rs. {item.subtotal}
+                      </span>
+                    </div>
+                  </div>
+                )}
               </div>
-            ))
+              );
+            })
           )}
         </div>
 

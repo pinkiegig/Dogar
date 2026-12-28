@@ -22,6 +22,16 @@ import { useStore } from '../../context/StoreContext';
 import { Product, UnitType, PaymentMethod, PaymentStatus } from '../../types';
 import { resolveProductImage, resolveProductFallbackImage, handleImageFallback } from '../../utils/imageUtils';
 import { sortProductsBySales } from '../../utils/productUtils';
+import {
+  clampGram,
+  clampKg,
+  formatWeightedBillLine,
+  getItemRatePerKg,
+  isKgBaseUnit,
+  isWeightedKgItem,
+  normalizeWeightParts,
+  splitKgToParts
+} from '../../utils/weightBilling';
 
 export const MiniPOS: React.FC = () => {
   const { 
@@ -29,6 +39,7 @@ export const MiniPOS: React.FC = () => {
     orders,
     cart, 
     addToCart, 
+    updateCartItemUnit,
     updateCartItemQuantity, 
     removeFromCart, 
     clearCart,
@@ -48,6 +59,39 @@ export const MiniPOS: React.FC = () => {
   const [paymentStatus, setPaymentStatus] = useState<PaymentStatus>('Paid');
   const [activeTab, setActiveTab] = useState<'pos' | 'stock'>('pos');
   const [stockFilter, setStockFilter] = useState<'all' | 'low'>('all');
+  const [weightDrafts, setWeightDrafts] = useState<Record<string, { kg: string; gram: string }>>({});
+
+  const getProductWeightDraft = (productId: string) =>
+    weightDrafts[productId] || { kg: '1', gram: '0' };
+
+  const setProductWeightDraft = (productId: string, field: 'kg' | 'gram', raw: string) => {
+    const cleaned = raw.replace(/\D/g, '');
+    const nextVal =
+      field === 'gram'
+        ? cleaned === '' ? '' : String(clampGram(parseInt(cleaned, 10)))
+        : cleaned === '' ? '' : String(clampKg(parseInt(cleaned, 10)));
+    setWeightDrafts((prev) => {
+      const curr = prev[productId] || { kg: '1', gram: '0' };
+      return { ...prev, [productId]: { ...curr, [field]: nextVal } };
+    });
+  };
+
+  const handleAddWithWeight = (p: Product) => {
+    if (isKgBaseUnit(p.baseUnit)) {
+      const draft = getProductWeightDraft(p.id);
+      const { totalKg } = normalizeWeightParts(
+        parseInt(draft.kg || '0', 10) || 0,
+        parseInt(draft.gram || '0', 10) || 0
+      );
+      if (totalKg <= 0) {
+        showToast('Enter weight greater than 0 (Kg or Gram)', 'error');
+        return;
+      }
+      addToCart(p, 'Custom', totalKg);
+      return;
+    }
+    addToCart(p, p.baseUnit as UnitType);
+  };
 
   // Filter products for quick selection strictly ordered by total sales descending
   const salesSorted = sortProductsBySales(products, orders);
@@ -167,7 +211,7 @@ export const MiniPOS: React.FC = () => {
                 return (
                   <div
                     key={p.id}
-                    onClick={() => addToCart(p, '1 KG')}
+                    onClick={() => handleAddWithWeight(p)}
                     className={`
                       p-3 rounded-2xl border transition-all cursor-pointer flex flex-col justify-between group active:scale-[0.98]
                       ${darkMode 
@@ -195,6 +239,42 @@ export const MiniPOS: React.FC = () => {
                         )}
                       </div>
                     </div>
+
+                    {isKgBaseUnit(p.baseUnit) && (() => {
+                      const draft = getProductWeightDraft(p.id);
+                      return (
+                        <div
+                          className="mt-2 flex items-center gap-1"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <label className="flex-1 min-w-0 flex items-center gap-1 bg-slate-100 dark:bg-[#18261E] border border-slate-200 dark:border-[#253B2C] rounded-lg px-1.5 py-0.5">
+                            <input
+                              type="number"
+                              inputMode="numeric"
+                              min={0}
+                              value={draft.kg}
+                              onChange={(e) => setProductWeightDraft(p.id, 'kg', e.target.value)}
+                              className="w-full min-w-0 bg-transparent text-[11px] font-bold outline-none tabular-nums"
+                              aria-label={`${p.name} Kg`}
+                            />
+                            <span className="text-[10px] opacity-60 shrink-0">Kg</span>
+                          </label>
+                          <label className="flex-1 min-w-0 flex items-center gap-1 bg-slate-100 dark:bg-[#18261E] border border-slate-200 dark:border-[#253B2C] rounded-lg px-1.5 py-0.5">
+                            <input
+                              type="number"
+                              inputMode="numeric"
+                              min={0}
+                              max={999}
+                              value={draft.gram}
+                              onChange={(e) => setProductWeightDraft(p.id, 'gram', e.target.value)}
+                              className="w-full min-w-0 bg-transparent text-[11px] font-bold outline-none tabular-nums"
+                              aria-label={`${p.name} Gram`}
+                            />
+                            <span className="text-[10px] opacity-60 shrink-0">g</span>
+                          </label>
+                        </div>
+                      );
+                    })()}
 
                     <div className="pt-2 flex items-center justify-between border-t border-white/5 mt-2">
                       <span className="text-xs font-black tabular-nums text-[#16834A] dark:text-[#22C55E]">
@@ -287,7 +367,79 @@ export const MiniPOS: React.FC = () => {
                     No items in POS register yet. Click vegetables to add.
                   </div>
                 ) : (
-                  cart.map((item) => (
+                  cart.map((item) => {
+                    const prod = products.find((p) => p.id === item.productId);
+                    const isWeighted = isWeightedKgItem(item);
+                    const showKgGram = isWeighted || (isKgBaseUnit(prod?.baseUnit) && item.selectedUnit.endsWith('KG'));
+                    const currentTotalKg = isWeighted
+                      ? (item.customWeight || 0)
+                      : item.selectedUnit.endsWith('KG')
+                        ? (parseFloat(item.selectedUnit) || 1) * item.quantity
+                        : 1;
+                    const weightParts = splitKgToParts(currentTotalKg);
+                    const ratePerKg = getItemRatePerKg(item);
+
+                    const handleCartWeight = (field: 'kg' | 'gram', raw: string) => {
+                      const parsed = raw === '' ? 0 : parseInt(raw.replace(/\D/g, ''), 10) || 0;
+                      const nextKg = field === 'kg' ? clampKg(parsed) : weightParts.kg;
+                      const nextGram = field === 'gram' ? clampGram(parsed) : weightParts.gram;
+                      const { totalKg } = normalizeWeightParts(nextKg, nextGram);
+                      if (totalKg > 0) {
+                        updateCartItemUnit(item.productId, 'Custom', totalKg);
+                      }
+                    };
+
+                    if (showKgGram) {
+                      return (
+                        <div key={item.productId} className="py-2 space-y-1.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <p className="font-semibold truncate min-w-0 flex-1">{item.productName}</p>
+                            <button
+                              onClick={() => removeFromCart(item.productId)}
+                              className="text-slate-400 hover:text-red-400 cursor-pointer shrink-0"
+                              title="Remove"
+                            >
+                              <Trash2 size={12} />
+                            </button>
+                          </div>
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-1">
+                              <label className="flex items-center gap-1 bg-slate-100 dark:bg-[#1E2E23] rounded-md px-1.5 py-0.5">
+                                <input
+                                  type="number"
+                                  inputMode="numeric"
+                                  min={0}
+                                  value={weightParts.kg}
+                                  onChange={(e) => handleCartWeight('kg', e.target.value)}
+                                  className="w-10 bg-transparent text-xs font-bold outline-none tabular-nums"
+                                />
+                                <span className="text-[10px] opacity-70">Kg</span>
+                              </label>
+                              <label className="flex items-center gap-1 bg-slate-100 dark:bg-[#1E2E23] rounded-md px-1.5 py-0.5">
+                                <input
+                                  type="number"
+                                  inputMode="numeric"
+                                  min={0}
+                                  max={999}
+                                  value={weightParts.gram}
+                                  onChange={(e) => handleCartWeight('gram', e.target.value)}
+                                  className="w-10 bg-transparent text-xs font-bold outline-none tabular-nums"
+                                />
+                                <span className="text-[10px] opacity-70">g</span>
+                              </label>
+                            </div>
+                            <span className="font-bold tabular-nums text-right min-w-16">
+                              Rs. {Math.round(item.subtotal).toLocaleString('en-PK')}
+                            </span>
+                          </div>
+                          <p className="text-[10px] font-semibold text-[#16834A] dark:text-[#22C55E] tabular-nums">
+                            {formatWeightedBillLine(item.productName, currentTotalKg, ratePerKg, item.subtotal)}
+                          </p>
+                        </div>
+                      );
+                    }
+
+                    return (
                     <div key={item.productId} className="py-2 flex items-center justify-between gap-2">
                       <div className="min-w-0 flex-1">
                         <p className="font-semibold truncate">{item.productName}</p>
@@ -314,7 +466,8 @@ export const MiniPOS: React.FC = () => {
                         Rs. {item.subtotal}
                       </span>
                     </div>
-                  ))
+                    );
+                  })
                 )}
               </div>
 

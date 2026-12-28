@@ -30,12 +30,16 @@ import { generateDemandSheetImage } from '../../lib/receiptCanvas';
 import { buildMandiDemandCatalog, isCustomUploadedProductImage } from '../../data/mandiDemandCatalog';
 import { DemandSelectorModal } from './DemandSelectorModal';
 import {
+  EXTRA_DANA_PRESETS,
   getQuickPackOptions,
   formatQuickPackCompactLabel,
-  formatDemandInputToken,
   formatDemandPackLabel,
-  formatDemandTotalLabel,
-  parseDemandPacksInput
+  formatDemandItemTotalLabel,
+  formatDemandItemPacksInput,
+  getPackUnitAt,
+  resolveNormalizedPackUnits,
+  computeDemandItemBreakdown,
+  parseDemandPackEntriesInput
 } from '../../utils/demandFormat';
 
 type DemandTabMode = 'active' | 'history';
@@ -169,19 +173,21 @@ export const DemandListView: React.FC = () => {
   const metrics = useMemo(() => {
     const totalVegetables = resolvedDemandItems.length;
     const totalPacks = resolvedDemandItems.reduce((sum, it) => sum + (it.packs?.length || 0), 0);
-    const totalKg = Number(
-      resolvedDemandItems
-        .filter((it) => it.unitType === 'kg')
-        .reduce((sum, it) => sum + (it.totalQty || 0), 0)
-        .toFixed(2)
+    const agg = resolvedDemandItems.reduce(
+      (acc, it) => {
+        const br = computeDemandItemBreakdown(it.packs, it.unitType || 'kg', it.packUnits, it.totalQty);
+        acc.kg += br.totalKg;
+        acc.other += br.totalOther;
+        return acc;
+      },
+      { kg: 0, other: 0 }
     );
-    const totalPcs = Number(
-      resolvedDemandItems
-        .filter((it) => it.unitType !== 'kg')
-        .reduce((sum, it) => sum + (it.totalQty || 0), 0)
-        .toFixed(2)
-    );
-    return { totalVegetables, totalPacks, totalKg, totalPcs };
+    return {
+      totalVegetables,
+      totalPacks,
+      totalKg: Number(agg.kg.toFixed(3)),
+      totalPcs: Number(agg.other.toFixed(2))
+    };
   }, [resolvedDemandItems]);
 
   const todayKey = toLocalDateKey(new Date());
@@ -197,7 +203,7 @@ export const DemandListView: React.FC = () => {
     const manual = lists.filter((l) => inferTriggerType(l) === 'manual').length;
     const totalItems = lists.reduce((s, l) => s + (l.totalItems || l.items?.length || 0), 0);
     const totalPacks = lists.reduce((s, l) => s + (l.totalPacks || 0), 0);
-    const totalKg = Number(lists.reduce((s, l) => s + (l.totalKg || 0), 0).toFixed(2));
+    const totalKg = Number(lists.reduce((s, l) => s + (l.totalKg || 0), 0).toFixed(3));
     const totalPcs = Number(lists.reduce((s, l) => s + (l.totalPcs || 0), 0).toFixed(2));
     return {
       total: lists.length,
@@ -403,26 +409,59 @@ export const DemandListView: React.FC = () => {
     const next = activeDemandItems
       .map((item) => {
         if (item.id !== itemId) return item;
-        const nextPacks = item.packs.filter((_, idx) => idx !== packIndex);
-        return {
+        const unit = item.unitType || 'kg';
+        const existingUnits = (item.packs || []).map((_, i) =>
+          getPackUnitAt(item.packs || [], unit, item.packUnits, i)
+        );
+        const nextPacks = (item.packs || []).filter((_, idx) => idx !== packIndex);
+        const nextUnitsRaw = existingUnits.filter((_, idx) => idx !== packIndex);
+        const nextUnits = resolveNormalizedPackUnits(unit, nextUnitsRaw, nextPacks.length);
+        const updated: DemandListItem = {
           ...item,
           packs: nextPacks,
           totalQty: Number(nextPacks.reduce((s, n) => s + n, 0).toFixed(3))
         };
+        if (nextUnits) updated.packUnits = nextUnits;
+        else delete updated.packUnits;
+        return updated;
       })
       .filter((item) => item.packs.length > 0);
     setDemandListItems(next);
   };
 
-  const handleQuickAddPackToItem = (itemId: string, amount: number) => {
+  const handleQuickAddPackToItem = (
+    itemId: string,
+    amount: number,
+    unitOverride?: DemandUnitType
+  ) => {
     const next = activeDemandItems.map((item) => {
       if (item.id !== itemId) return item;
+      const baseUnit = item.unitType || 'kg';
+      const targetUnit = unitOverride || baseUnit;
+      if ((item.packs || []).length === 0 && targetUnit !== baseUnit) {
+        const updated: DemandListItem = {
+          ...item,
+          unitType: targetUnit,
+          packs: [amount],
+          totalQty: Number(amount.toFixed(3))
+        };
+        delete updated.packUnits;
+        return updated;
+      }
+      const existingUnits = (item.packs || []).map((_, i) =>
+        getPackUnitAt(item.packs || [], baseUnit, item.packUnits, i)
+      );
       const nextPacks = [...(item.packs || []), amount];
-      return {
+      const nextUnitsRaw = [...existingUnits, targetUnit];
+      const nextUnits = resolveNormalizedPackUnits(baseUnit, nextUnitsRaw, nextPacks.length);
+      const updated: DemandListItem = {
         ...item,
         packs: nextPacks,
         totalQty: Number(nextPacks.reduce((s, n) => s + n, 0).toFixed(3))
       };
+      if (nextUnits) updated.packUnits = nextUnits;
+      else delete updated.packUnits;
+      return updated;
     });
     setDemandListItems(next);
   };
@@ -430,39 +469,48 @@ export const DemandListView: React.FC = () => {
   const openQuickQtyEditor = (item: DemandListItem) => {
     const unit = item.unitType || 'kg';
     setEditingQtyItem(item);
-    setEditPacksText((item.packs || []).map((p) => formatDemandInputToken(p, unit)).join(', '));
+    setEditPacksText(formatDemandItemPacksInput(item.packs || [], unit, item.packUnits));
     setEditNoteText(item.note || '');
     setEditUnitType(unit);
   };
 
-  const handleQuickAddChipInEditor = (amount: number) => {
-    const current = parseDemandPacksInput(editPacksText, editUnitType);
-    const next = [...current, amount];
-    setEditPacksText(next.map((p) => formatDemandInputToken(p, editUnitType)).join(', '));
+  const handleQuickAddChipInEditor = (amount: number, unitOverride?: DemandUnitType) => {
+    const targetUnit = unitOverride || editUnitType;
+    const current = parseDemandPackEntriesInput(editPacksText, editUnitType);
+    const nextPacks = [...current.packs, amount];
+    const nextUnits = [...current.packUnits, targetUnit];
+    setEditPacksText(formatDemandItemPacksInput(nextPacks, editUnitType, nextUnits));
   };
 
   const handleSaveQuickQtyEditor = (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingQtyItem) return;
-    const parsed = parseDemandPacksInput(editPacksText, editUnitType);
-    if (parsed.length === 0) {
+    const parsed = parseDemandPackEntriesInput(editPacksText, editUnitType);
+    if (parsed.packs.length === 0) {
       showToast('Enter at least one valid positive pack weight/qty.', 'error');
       return;
     }
-    const next = activeDemandItems.map((it) =>
-      it.id === editingQtyItem.id
-        ? {
-            ...it,
-            unitType: editUnitType,
-            packs: parsed,
-            totalQty: Number(parsed.reduce((s, n) => s + n, 0).toFixed(3)),
-            note: editNoteText.trim()
-          }
-        : it
+    const normalizedUnits = resolveNormalizedPackUnits(
+      editUnitType,
+      parsed.packUnits,
+      parsed.packs.length
     );
+    const next = activeDemandItems.map((it) => {
+      if (it.id !== editingQtyItem.id) return it;
+      const updated: DemandListItem = {
+        ...it,
+        unitType: editUnitType,
+        packs: parsed.packs,
+        totalQty: Number(parsed.packs.reduce((s, n) => s + n, 0).toFixed(3)),
+        note: editNoteText.trim()
+      };
+      if (normalizedUnits) updated.packUnits = normalizedUnits;
+      else delete updated.packUnits;
+      return updated;
+    });
     setDemandListItems(next);
     setEditingQtyItem(null);
-    showToast(`Updated ${editingQtyItem.name} (${parsed.length} packs).`, 'success');
+    showToast(`Updated ${editingQtyItem.name} (${parsed.packs.length} packs).`, 'success');
   };
 
   const handleRemoveInsideEditor = () => {
@@ -567,9 +615,12 @@ export const DemandListView: React.FC = () => {
       `Total: ${rec.totalItems} items · ${rec.totalPacks} packs · ${rec.totalKg} kg${rec.totalPcs > 0 ? ` + ${rec.totalPcs} pcs` : ''}`,
       `--------------------------------`,
       ...(rec.items || []).map((it, idx) => {
-        const packsTxt = (it.packs || []).map((p) => formatDemandPackLabel(p, it.unitType)).join(', ');
+        const packs = it.packs || [];
+        const packsTxt = packs
+          .map((p, pi) => formatDemandPackLabel(p, getPackUnitAt(packs, it.unitType, it.packUnits, pi)))
+          .join(', ');
         const noteTxt = it.note ? ` [${it.note}]` : '';
-        return `${idx + 1}. ${it.name}${it.urduName ? ` (${it.urduName})` : ''}: ${formatDemandTotalLabel(it.totalQty, it.unitType)} (${packsTxt})${noteTxt}`;
+        return `${idx + 1}. ${it.name}${it.urduName ? ` (${it.urduName})` : ''}: ${formatDemandItemTotalLabel(it)} (${packsTxt})${noteTxt}`;
       })
     ].join('\n');
 
@@ -1151,7 +1202,7 @@ export const DemandListView: React.FC = () => {
                                   <span className="font-bold text-slate-700 dark:text-slate-300">Items: </span>
                                   {recItems
                                     .slice(0, 6)
-                                    .map((it) => `${it.name} (${formatDemandTotalLabel(it.totalQty, it.unitType)})`)
+                                    .map((it) => `${it.name} (${formatDemandItemTotalLabel(it)})`)
                                     .join(', ')}
                                   {recItems.length > 6 ? ` +${recItems.length - 6} more` : ''}
                                 </p>
@@ -1320,12 +1371,12 @@ export const DemandListView: React.FC = () => {
                                                   : 'bg-white border-slate-200 text-slate-700'
                                               }`}
                                             >
-                                              {formatDemandPackLabel(pv, it.unitType)}
+                                              {formatDemandPackLabel(pv, getPackUnitAt(it.packs || [], it.unitType, it.packUnits, pi))}
                                             </span>
                                           ))}
                                         </div>
                                         <span className="text-xs sm:text-sm font-black text-[#22C55E] tabular-nums whitespace-nowrap ml-1">
-                                          = {formatDemandTotalLabel(it.totalQty, it.unitType)}
+                                          = {formatDemandItemTotalLabel(it)}
                                         </span>
                                       </div>
                                     </div>
@@ -1544,8 +1595,9 @@ export const DemandListView: React.FC = () => {
                 {/* Mobile Stacked Cards */}
                 <div className={`sm:hidden divide-y max-w-full overflow-x-hidden ${darkMode ? 'divide-[#1B2B20]' : 'divide-slate-200'}`}>
                   {visibleItems.map((item, idx) => {
-                    const quickButtons = getQuickPackOptions(item.unitType || 'kg');
                     const unitType = item.unitType || 'kg';
+                    const quickButtons = getQuickPackOptions(unitType);
+                    const primaryQuickButtons = unitType === 'kg' ? quickButtons.filter((a) => a >= 0.25) : quickButtons;
 
                     return (
                       <div key={item.id} className="w-full max-w-full overflow-x-hidden min-w-0 p-3 space-y-2.5">
@@ -1588,7 +1640,7 @@ export const DemandListView: React.FC = () => {
                                 Total
                               </div>
                               <div className="text-base font-black tabular-nums text-[#22C55E] leading-tight whitespace-nowrap">
-                                {formatDemandTotalLabel(item.totalQty, unitType)}
+                                {formatDemandItemTotalLabel(item)}
                               </div>
                             </div>
                           </div>
@@ -1609,7 +1661,7 @@ export const DemandListView: React.FC = () => {
                                 }`}
                               >
                                 <span>
-                                  {formatDemandPackLabel(packVal, unitType)}
+                                  {formatDemandPackLabel(packVal, getPackUnitAt(item.packs || [], unitType, item.packUnits, pIdx))}
                                 </span>
                                 <button
                                   type="button"
@@ -1625,25 +1677,60 @@ export const DemandListView: React.FC = () => {
                           </div>
                         </div>
 
-                        <div
-                          className={`grid gap-1 min-w-0 ${
-                            unitType === 'kg' ? 'grid-cols-6' : 'grid-cols-5'
-                          }`}
-                        >
-                          {quickButtons.map((amt) => (
-                            <button
-                              key={amt}
-                              type="button"
-                              onClick={() => handleQuickAddPackToItem(item.id, amt)}
-                              className={`min-h-[34px] px-0.5 py-1 rounded-lg border text-[11px] leading-none whitespace-nowrap transition-transform cursor-pointer active:scale-95 text-center tabular-nums font-bold ${
-                                darkMode
-                                  ? 'bg-[#16271C] border-[#24402E] text-[#22C55E] hover:border-[#22C55E]/70 active:bg-[#22C55E] active:text-[#051209]'
-                                  : 'bg-emerald-50/70 border-emerald-200 text-[#16834A] hover:border-emerald-400 active:bg-emerald-600 active:text-white'
-                              }`}
-                            >
-                              {formatQuickPackCompactLabel(amt, unitType)}
-                            </button>
-                          ))}
+                        <div className="space-y-1">
+                          <div
+                            className={`grid gap-1 min-w-0 ${
+                              unitType === 'kg'
+                                ? 'grid-cols-6'
+                                : unitType === 'dana'
+                                  ? 'grid-cols-4'
+                                  : 'grid-cols-5'
+                            }`}
+                          >
+                            {primaryQuickButtons.map((amt) => (
+                              <button
+                                key={amt}
+                                type="button"
+                                onClick={() => handleQuickAddPackToItem(item.id, amt)}
+                                className={`min-h-[34px] px-0.5 py-1 rounded-lg border text-[11px] leading-none whitespace-nowrap transition-transform cursor-pointer active:scale-95 text-center tabular-nums font-bold ${
+                                  darkMode
+                                    ? 'bg-[#16271C] border-[#24402E] text-[#22C55E] hover:border-[#22C55E]/70 active:bg-[#22C55E] active:text-[#051209]'
+                                    : 'bg-emerald-50/70 border-emerald-200 text-[#16834A] hover:border-emerald-400 active:bg-emerald-600 active:text-white'
+                                }`}
+                              >
+                                {formatQuickPackCompactLabel(amt, unitType)}
+                              </button>
+                            ))}
+                          </div>
+                          {unitType === 'kg' && (
+                            <div className="grid grid-cols-4 gap-1 min-w-0">
+                              <button
+                                type="button"
+                                onClick={() => handleQuickAddPackToItem(item.id, 0.001, 'kg')}
+                                className={`min-h-[34px] px-1 py-1 rounded-lg border text-[11px] leading-none whitespace-nowrap transition-transform cursor-pointer active:scale-95 text-center tabular-nums font-bold ${
+                                  darkMode
+                                    ? 'bg-[#16271C] border-[#24402E] text-[#22C55E] hover:border-[#22C55E]/70 active:bg-[#22C55E] active:text-[#051209]'
+                                    : 'bg-emerald-50/70 border-emerald-200 text-[#16834A] hover:border-emerald-400 active:bg-emerald-600 active:text-white'
+                                }`}
+                              >
+                                1g
+                              </button>
+                              {EXTRA_DANA_PRESETS.map((danaAmt) => (
+                                <button
+                                  key={`m-dana-${danaAmt}`}
+                                  type="button"
+                                  onClick={() => handleQuickAddPackToItem(item.id, danaAmt, 'dana')}
+                                  className={`min-h-[34px] px-1 py-1 rounded-lg border text-[11px] leading-none whitespace-nowrap transition-transform cursor-pointer active:scale-95 text-center tabular-nums font-bold ${
+                                    darkMode
+                                      ? 'bg-amber-500/10 border-amber-500/35 text-amber-300 hover:border-amber-400 active:bg-amber-400 active:text-slate-950'
+                                      : 'bg-amber-50 border-amber-200 text-amber-700 hover:border-amber-400 active:bg-amber-500 active:text-white'
+                                  }`}
+                                >
+                                  {danaAmt} دانہ
+                                </button>
+                              ))}
+                            </div>
+                          )}
                         </div>
 
                         <div className="flex flex-wrap items-center gap-2 min-w-0">
@@ -1753,7 +1840,7 @@ export const DemandListView: React.FC = () => {
                                   }`}
                                 >
                                   <span>
-                                    {formatDemandPackLabel(packVal, item.unitType)}
+                                    {formatDemandPackLabel(packVal, getPackUnitAt(item.packs || [], item.unitType, item.packUnits, pIdx))}
                                   </span>
                                   <button
                                     type="button"
@@ -1767,32 +1854,72 @@ export const DemandListView: React.FC = () => {
                                 </span>
                               ))}
                             </div>
-                            <div
-                              className={`grid gap-1 max-w-[330px] ${
-                                (item.unitType || 'kg') === 'kg' ? 'grid-cols-6' : 'grid-cols-5'
-                              }`}
-                            >
-                              {getQuickPackOptions(item.unitType || 'kg').map((amt) => (
-                                <button
-                                  key={amt}
-                                  type="button"
-                                  onClick={() => handleQuickAddPackToItem(item.id, amt)}
-                                  className={`min-h-[26px] px-1 py-0.5 rounded-md border text-[10px] leading-none whitespace-nowrap transition-all cursor-pointer active:scale-95 text-center tabular-nums ${
-                                    darkMode
-                                      ? 'bg-[#16271C] border-[#24402E] text-[#22C55E] hover:bg-[#22C55E] hover:text-[#051209] font-bold'
-                                      : 'bg-emerald-50/70 border-emerald-200 text-[#16834A] hover:bg-emerald-500 hover:text-white font-bold'
-                                  }`}
-                                  title={`Add ${formatQuickPackCompactLabel(amt, item.unitType || 'kg')} pack`}
-                                >
-                                  {formatQuickPackCompactLabel(amt, item.unitType || 'kg')}
-                                </button>
-                              ))}
+                            <div className="space-y-1 max-w-[330px]">
+                              <div
+                                className={`grid gap-1 ${
+                                  (item.unitType || 'kg') === 'kg'
+                                    ? 'grid-cols-6'
+                                    : (item.unitType || 'kg') === 'dana'
+                                      ? 'grid-cols-4'
+                                      : 'grid-cols-5'
+                                }`}
+                              >
+                                {((item.unitType || 'kg') === 'kg'
+                                  ? getQuickPackOptions('kg').filter((a) => a >= 0.25)
+                                  : getQuickPackOptions(item.unitType || 'kg')
+                                ).map((amt) => (
+                                  <button
+                                    key={amt}
+                                    type="button"
+                                    onClick={() => handleQuickAddPackToItem(item.id, amt)}
+                                    className={`min-h-[26px] px-1 py-0.5 rounded-md border text-[10px] leading-none whitespace-nowrap transition-all cursor-pointer active:scale-95 text-center tabular-nums ${
+                                      darkMode
+                                        ? 'bg-[#16271C] border-[#24402E] text-[#22C55E] hover:bg-[#22C55E] hover:text-[#051209] font-bold'
+                                        : 'bg-emerald-50/70 border-emerald-200 text-[#16834A] hover:bg-emerald-500 hover:text-white font-bold'
+                                    }`}
+                                    title={`Add ${formatQuickPackCompactLabel(amt, item.unitType || 'kg')} pack`}
+                                  >
+                                    {formatQuickPackCompactLabel(amt, item.unitType || 'kg')}
+                                  </button>
+                                ))}
+                              </div>
+                              {(item.unitType || 'kg') === 'kg' && (
+                                <div className="grid grid-cols-4 gap-1">
+                                  <button
+                                    type="button"
+                                    onClick={() => handleQuickAddPackToItem(item.id, 0.001, 'kg')}
+                                    className={`min-h-[26px] px-1 py-0.5 rounded-md border text-[10px] leading-none whitespace-nowrap transition-all cursor-pointer active:scale-95 text-center tabular-nums font-bold ${
+                                      darkMode
+                                        ? 'bg-[#16271C] border-[#24402E] text-[#22C55E] hover:bg-[#22C55E] hover:text-[#051209]'
+                                        : 'bg-emerald-50/70 border-emerald-200 text-[#16834A] hover:bg-emerald-500 hover:text-white'
+                                    }`}
+                                    title="Add 1g pack"
+                                  >
+                                    1g
+                                  </button>
+                                  {EXTRA_DANA_PRESETS.map((danaAmt) => (
+                                    <button
+                                      key={`d-dana-${danaAmt}`}
+                                      type="button"
+                                      onClick={() => handleQuickAddPackToItem(item.id, danaAmt, 'dana')}
+                                      className={`min-h-[26px] px-1 py-0.5 rounded-md border text-[10px] leading-none whitespace-nowrap transition-all cursor-pointer active:scale-95 text-center tabular-nums font-bold ${
+                                        darkMode
+                                          ? 'bg-amber-500/10 border-amber-500/35 text-amber-300 hover:bg-amber-400 hover:text-slate-950'
+                                          : 'bg-amber-50 border-amber-200 text-amber-700 hover:bg-amber-500 hover:text-white'
+                                      }`}
+                                      title={`Add ${danaAmt} دانہ`}
+                                    >
+                                      {danaAmt} دانہ
+                                    </button>
+                                  ))}
+                                </div>
+                              )}
                             </div>
                           </td>
 
                           <td className="py-3.5 px-3 sm:px-4 text-right align-middle whitespace-nowrap">
                             <span className="text-base sm:text-lg font-black tabular-nums text-[#22C55E]">
-                              {formatDemandTotalLabel(item.totalQty, item.unitType)}
+                              {formatDemandItemTotalLabel(item)}
                             </span>
                           </td>
 
@@ -1990,6 +2117,7 @@ export const DemandListView: React.FC = () => {
                 >
                   <option value="kg">kg</option>
                   <option value="pcs">pcs</option>
+                  <option value="dana">دانہ (dana)</option>
                   <option value="bundle">bundle</option>
                   <option value="dozen">dozen</option>
                 </select>
@@ -1998,30 +2126,74 @@ export const DemandListView: React.FC = () => {
                 type="text"
                 value={editPacksText}
                 onChange={(e) => setEditPacksText(e.target.value)}
-                placeholder={editUnitType === 'kg' ? '250g, 500g, 1, 2' : '5, 2, 10'}
+                placeholder={
+                  editUnitType === 'kg'
+                    ? '1g, 250g, 500g, 1, 50دانہ'
+                    : editUnitType === 'dana'
+                      ? '50, 60, 80'
+                      : '5, 2, 10'
+                }
                 className={`w-full px-3 py-2.5 rounded-xl border text-base sm:text-sm font-mono font-bold focus:outline-none focus:border-[#22C55E] ${
                   darkMode ? 'bg-[#0A110D] border-[#23392B] text-white' : 'bg-slate-50 border-slate-200 text-slate-900'
                 }`}
               />
-              <div
-                className={`grid gap-1 sm:gap-1.5 ${
-                  editUnitType === 'kg' ? 'grid-cols-6' : 'grid-cols-5'
-                }`}
-              >
-                {getQuickPackOptions(editUnitType).map((amt) => (
-                  <button
-                    key={amt}
-                    type="button"
-                    onClick={() => handleQuickAddChipInEditor(amt)}
-                    className={`min-h-[34px] px-1 py-1 rounded-lg border text-[11px] font-bold cursor-pointer tabular-nums transition-all active:scale-95 text-center ${
-                      darkMode
-                        ? 'bg-[#16271C] border-[#24402E] text-[#22C55E] hover:bg-[#22C55E] hover:text-[#051209]'
-                        : 'bg-emerald-50 border-emerald-200 text-[#16834A] hover:bg-emerald-500 hover:text-white'
-                    }`}
-                  >
-                    {formatQuickPackCompactLabel(amt, editUnitType)}
-                  </button>
-                ))}
+              <div className="space-y-1.5">
+                <div
+                  className={`grid gap-1 sm:gap-1.5 ${
+                    editUnitType === 'kg'
+                      ? 'grid-cols-6'
+                      : editUnitType === 'dana'
+                        ? 'grid-cols-4'
+                        : 'grid-cols-5'
+                  }`}
+                >
+                  {(editUnitType === 'kg'
+                    ? getQuickPackOptions('kg').filter((a) => a >= 0.25)
+                    : getQuickPackOptions(editUnitType)
+                  ).map((amt) => (
+                    <button
+                      key={amt}
+                      type="button"
+                      onClick={() => handleQuickAddChipInEditor(amt)}
+                      className={`min-h-[34px] px-1 py-1 rounded-lg border text-[11px] font-bold cursor-pointer tabular-nums transition-all active:scale-95 text-center ${
+                        darkMode
+                          ? 'bg-[#16271C] border-[#24402E] text-[#22C55E] hover:bg-[#22C55E] hover:text-[#051209]'
+                          : 'bg-emerald-50 border-emerald-200 text-[#16834A] hover:bg-emerald-500 hover:text-white'
+                      }`}
+                    >
+                      {formatQuickPackCompactLabel(amt, editUnitType)}
+                    </button>
+                  ))}
+                </div>
+                {editUnitType === 'kg' && (
+                  <div className="grid grid-cols-4 gap-1 sm:gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => handleQuickAddChipInEditor(0.001, 'kg')}
+                      className={`min-h-[34px] px-1 py-1 rounded-lg border text-[11px] font-bold cursor-pointer tabular-nums transition-all active:scale-95 text-center ${
+                        darkMode
+                          ? 'bg-[#16271C] border-[#24402E] text-[#22C55E] hover:bg-[#22C55E] hover:text-[#051209]'
+                          : 'bg-emerald-50 border-emerald-200 text-[#16834A] hover:bg-emerald-500 hover:text-white'
+                      }`}
+                    >
+                      1g
+                    </button>
+                    {EXTRA_DANA_PRESETS.map((danaAmt) => (
+                      <button
+                        key={`e-dana-${danaAmt}`}
+                        type="button"
+                        onClick={() => handleQuickAddChipInEditor(danaAmt, 'dana')}
+                        className={`min-h-[34px] px-1 py-1 rounded-lg border text-[11px] font-bold cursor-pointer tabular-nums transition-all active:scale-95 text-center ${
+                          darkMode
+                            ? 'bg-amber-500/10 border-amber-500/35 text-amber-300 hover:bg-amber-400 hover:text-slate-950'
+                            : 'bg-amber-50 border-amber-200 text-amber-700 hover:bg-amber-500 hover:text-white'
+                        }`}
+                      >
+                        {danaAmt} دانہ
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
             </div>
 

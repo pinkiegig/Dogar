@@ -13,12 +13,16 @@ import { useStore } from '../../context/StoreContext';
 import { resolveProductImage, resolveProductFallbackImage, handleImageFallback } from '../../utils/imageUtils';
 import { buildMandiDemandCatalog, MandiCatalogEntry } from '../../data/mandiDemandCatalog';
 import {
+  EXTRA_DANA_PRESETS,
   getQuickPackOptions,
   formatQuickPackCompactLabel,
-  formatDemandInputToken,
   formatDemandPackLabel,
-  formatDemandTotalLabel,
-  parseDemandPacksInput
+  formatDemandItemTotalLabel,
+  formatDemandItemPacksInput,
+  getPackUnitAt,
+  resolveNormalizedPackUnits,
+  computeDemandItemBreakdown,
+  parseDemandPackEntriesInput
 } from '../../utils/demandFormat';
 
 interface DemandSelectorModalProps {
@@ -33,6 +37,7 @@ type SelectorFilterTab = 'All' | 'Essentials' | 'Vegetable' | 'Leafy' | 'Root' |
 interface DraftEntry {
   selected: boolean;
   packs: number[];
+  packUnits?: DemandUnitType[];
   rawText: string;
   note: string;
   unitType: DemandUnitType;
@@ -55,7 +60,7 @@ interface DemandCatalogCardProps {
   onToggleSelect: (key: string) => void;
   onCycleUnit: (key: string) => void;
   onRawPacksChange: (key: string, val: string) => void;
-  onAddQuickPack: (key: string, amount: number) => void;
+  onAddQuickPack: (key: string, amount: number, unitOverride?: DemandUnitType) => void;
   onRemovePackAt: (key: string, idx: number) => void;
   onNoteChange: (key: string, note: string) => void;
 }
@@ -72,8 +77,14 @@ const DemandCatalogCard = memo<DemandCatalogCardProps>(({
   onRemovePackAt,
   onNoteChange
 }) => {
-  const total = Number(draft.packs.reduce((s, n) => s + n, 0).toFixed(3));
   const quickButtons = getQuickPackOptions(draft.unitType);
+  const kgPrimaryButtons = draft.unitType === 'kg' ? quickButtons.filter((a) => a >= 0.25) : quickButtons;
+  const totalDisplay = formatDemandItemTotalLabel({
+    packs: draft.packs,
+    unitType: draft.unitType,
+    packUnits: draft.packUnits,
+    totalQty: 0
+  });
 
   return (
     <div
@@ -128,13 +139,13 @@ const DemandCatalogCard = memo<DemandCatalogCardProps>(({
               <button
                 type="button"
                 onClick={() => onCycleUnit(item.key)}
-                title="Click to switch unit (KG / PCS / BUNDLE / DOZEN)"
+                title="Click to switch unit (KG / PCS / دانہ / BUNDLE / DOZEN)"
                 className="font-bold uppercase tracking-wider text-slate-400 hover:text-[#22C55E] transition-colors cursor-pointer underline decoration-dotted underline-offset-2"
               >
-                {item.smartGroup} · {draft.unitType.toUpperCase()}
+                {item.smartGroup} · {draft.unitType === 'dana' ? 'دانہ' : draft.unitType.toUpperCase()}
               </button>
               <span className="font-black text-[#22C55E] tabular-nums">
-                Total: {total > 0 ? formatDemandTotalLabel(total, draft.unitType) : `0 ${draft.unitType}`}
+                Total: {totalDisplay}
               </span>
             </div>
           </div>
@@ -170,10 +181,14 @@ const DemandCatalogCard = memo<DemandCatalogCardProps>(({
 
         <div
           className={`grid gap-1 sm:gap-1.5 min-w-0 ${
-            draft.unitType === 'kg' ? 'grid-cols-6' : 'grid-cols-5'
+            draft.unitType === 'kg'
+              ? 'grid-cols-6'
+              : draft.unitType === 'dana'
+                ? 'grid-cols-4'
+                : 'grid-cols-5'
           }`}
         >
-          {quickButtons.map((amt) => (
+          {kgPrimaryButtons.map((amt) => (
             <button
               key={amt}
               type="button"
@@ -188,6 +203,37 @@ const DemandCatalogCard = memo<DemandCatalogCardProps>(({
             </button>
           ))}
         </div>
+
+        {/* Extra KG tab options: 1g, 50 دانہ, 60 دانہ, 80 دانہ */}
+        {draft.unitType === 'kg' && (
+          <div className="grid grid-cols-4 gap-1 sm:gap-1.5 min-w-0">
+            <button
+              type="button"
+              onClick={() => onAddQuickPack(item.key, 0.001, 'kg')}
+              className={`min-h-[34px] px-1 py-1 rounded-lg border text-[11px] leading-none whitespace-nowrap transition-transform cursor-pointer active:scale-95 text-center tabular-nums font-bold ${
+                darkMode
+                  ? 'bg-[#16271C] border-[#24402E] text-[#22C55E] hover:border-[#22C55E]/70 hover:bg-[#1C3324] active:bg-[#22C55E] active:text-[#051209]'
+                  : 'bg-emerald-50/70 border-emerald-200 text-[#16834A] hover:border-emerald-400 hover:bg-emerald-100/70 active:bg-emerald-600 active:text-white'
+              }`}
+            >
+              1g
+            </button>
+            {EXTRA_DANA_PRESETS.map((danaAmt) => (
+              <button
+                key={`dana-${danaAmt}`}
+                type="button"
+                onClick={() => onAddQuickPack(item.key, danaAmt, 'dana')}
+                className={`min-h-[34px] px-1 py-1 rounded-lg border text-[11px] leading-none whitespace-nowrap transition-transform cursor-pointer active:scale-95 text-center tabular-nums font-bold ${
+                  darkMode
+                    ? 'bg-amber-500/10 border-amber-500/35 text-amber-300 hover:border-amber-400 hover:bg-amber-500/20 active:bg-amber-400 active:text-slate-950'
+                    : 'bg-amber-50 border-amber-200 text-amber-700 hover:border-amber-400 hover:bg-amber-100 active:bg-amber-500 active:text-white'
+                }`}
+              >
+                {danaAmt} دانہ
+              </button>
+            ))}
+          </div>
+        )}
       </div>
 
       {/* Comma-Separated Packs Input */}
@@ -200,8 +246,10 @@ const DemandCatalogCard = memo<DemandCatalogCardProps>(({
           onChange={(e) => onRawPacksChange(item.key, e.target.value)}
           placeholder={
             draft.unitType === 'kg'
-              ? 'Custom packs: e.g. 250g, 500g, 1, 5, 10'
-              : `Custom: e.g. ${quickButtons.slice(0, 3).join(', ')}`
+              ? 'Custom: e.g. 1g, 250g, 500g, 1, 50دانہ'
+              : draft.unitType === 'dana'
+                ? 'Custom: e.g. 50, 60, 80'
+                : `Custom: e.g. ${quickButtons.slice(0, 3).join(', ')}`
           }
           className="flex-1 min-w-0 px-3 py-1.5 text-base sm:text-xs font-mono font-bold bg-transparent focus:outline-none tabular-nums"
         />
@@ -215,29 +263,32 @@ const DemandCatalogCard = memo<DemandCatalogCardProps>(({
               : 'border-slate-200 text-slate-600 hover:text-emerald-700 bg-slate-50'
           }`}
         >
-          {draft.unitType}
+          {draft.unitType === 'dana' ? 'دانہ' : draft.unitType}
         </button>
       </div>
 
       {/* Active Individual Pack Chips (Click x to remove) */}
       {draft.packs.length > 0 && (
         <div className="flex flex-wrap items-center gap-1 pt-0.5">
-          {draft.packs.map((packVal, idx) => (
-            <button
-              key={`${item.key}-p-${idx}`}
-              type="button"
-              onClick={() => onRemovePackAt(item.key, idx)}
-              title="Click to remove this pack"
-              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[11px] font-bold tabular-nums cursor-pointer transition-colors ${
-                darkMode
-                  ? 'bg-[#0C1410] border-[#24392C] text-slate-200 hover:border-rose-500/50 hover:text-rose-400'
-                  : 'bg-slate-50 border-slate-200 text-slate-700 hover:border-rose-300 hover:text-rose-600'
-              }`}
-            >
-              <span>{formatDemandPackLabel(packVal, draft.unitType)}</span>
-              <X size={11} className="text-slate-400" />
-            </button>
-          ))}
+          {draft.packs.map((packVal, idx) => {
+            const pUnit = getPackUnitAt(draft.packs, draft.unitType, draft.packUnits, idx);
+            return (
+              <button
+                key={`${item.key}-p-${idx}`}
+                type="button"
+                onClick={() => onRemovePackAt(item.key, idx)}
+                title="Click to remove this pack"
+                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[11px] font-bold tabular-nums cursor-pointer transition-colors ${
+                  darkMode
+                    ? 'bg-[#0C1410] border-[#24392C] text-slate-200 hover:border-rose-500/50 hover:text-rose-400'
+                    : 'bg-slate-50 border-slate-200 text-slate-700 hover:border-rose-300 hover:text-rose-600'
+                }`}
+              >
+                <span>{formatDemandPackLabel(packVal, pUnit)}</span>
+                <X size={11} className="text-slate-400" />
+              </button>
+            );
+          })}
         </div>
       )}
 
@@ -307,10 +358,12 @@ export const DemandSelectorModal: React.FC<DemandSelectorModalProps> = ({
       );
       const packs = match?.packs ? [...match.packs] : [];
       const resolvedUnit = match?.unitType || entry.unitType;
+      const packUnits = match?.packUnits ? [...match.packUnits] : undefined;
       nextDrafts[entry.key] = {
         selected: Boolean(match && (packs.length > 0 || match.totalQty > 0)),
         packs,
-        rawText: packs.map((p) => formatDemandInputToken(p, resolvedUnit)).join(', '),
+        packUnits,
+        rawText: formatDemandItemPacksInput(packs, resolvedUnit, packUnits),
         note: match?.note || '',
         unitType: resolvedUnit
       };
@@ -343,15 +396,15 @@ export const DemandSelectorModal: React.FC<DemandSelectorModalProps> = ({
       if (!d || !d.selected) return;
       selectedCount += 1;
       totalPacks += d.packs.length;
-      const sum = d.packs.reduce((s, n) => s + n, 0);
-      if (d.unitType === 'kg') totalKg += sum;
-      else totalOther += sum;
+      const br = computeDemandItemBreakdown(d.packs, d.unitType, d.packUnits);
+      totalKg += br.totalKg;
+      totalOther += br.totalOther;
     });
 
     return {
       selectedCount,
       totalPacks,
-      totalKg: Number(totalKg.toFixed(2)),
+      totalKg: Number(totalKg.toFixed(3)),
       totalOther: Number(totalOther.toFixed(2))
     };
   }, [selectorCatalog, drafts]);
@@ -396,14 +449,15 @@ export const DemandSelectorModal: React.FC<DemandSelectorModalProps> = ({
 
   const handleCycleUnit = useCallback(
     (key: string) => {
-      const order: DemandUnitType[] = ['kg', 'pcs', 'bundle', 'dozen'];
+      const order: DemandUnitType[] = ['kg', 'pcs', 'dana', 'bundle', 'dozen'];
       updateDraft(key, (curr) => {
         const idx = order.indexOf(curr.unitType);
         const nextUnit = order[(idx + 1) % order.length];
         return {
           ...curr,
           unitType: nextUnit,
-          rawText: curr.packs.map((p) => formatDemandInputToken(p, nextUnit)).join(', ')
+          packUnits: undefined,
+          rawText: formatDemandItemPacksInput(curr.packs, nextUnit)
         };
       });
     },
@@ -413,12 +467,14 @@ export const DemandSelectorModal: React.FC<DemandSelectorModalProps> = ({
   const handleRawPacksChange = useCallback(
     (key: string, val: string) => {
       updateDraft(key, (curr) => {
-        const parsed = parseDemandPacksInput(val, curr.unitType);
+        const parsed = parseDemandPackEntriesInput(val, curr.unitType);
+        const nextUnits = resolveNormalizedPackUnits(curr.unitType, parsed.packUnits, parsed.packs.length);
         return {
           ...curr,
           rawText: val,
-          packs: parsed,
-          selected: parsed.length > 0 ? true : val.trim() === '' ? false : curr.selected
+          packs: parsed.packs,
+          packUnits: nextUnits,
+          selected: parsed.packs.length > 0 ? true : val.trim() === '' ? false : curr.selected
         };
       });
     },
@@ -426,14 +482,33 @@ export const DemandSelectorModal: React.FC<DemandSelectorModalProps> = ({
   );
 
   const handleAddQuickPack = useCallback(
-    (key: string, amount: number) => {
+    (key: string, amount: number, unitOverride?: DemandUnitType) => {
       updateDraft(key, (curr) => {
+        const targetUnit = unitOverride || curr.unitType;
+        // If adding dana to an empty item, cleanly switch base unit to dana
+        if (curr.packs.length === 0 && targetUnit !== curr.unitType) {
+          const nextPacks = [amount];
+          return {
+            ...curr,
+            unitType: targetUnit,
+            selected: true,
+            packs: nextPacks,
+            packUnits: undefined,
+            rawText: formatDemandItemPacksInput(nextPacks, targetUnit)
+          };
+        }
+        const existingUnits = curr.packs.map((_, idx) =>
+          getPackUnitAt(curr.packs, curr.unitType, curr.packUnits, idx)
+        );
         const nextPacks = [...curr.packs, amount];
+        const nextUnitsRaw = [...existingUnits, targetUnit];
+        const nextUnits = resolveNormalizedPackUnits(curr.unitType, nextUnitsRaw, nextPacks.length);
         return {
           ...curr,
           selected: true,
           packs: nextPacks,
-          rawText: nextPacks.map((p) => formatDemandInputToken(p, curr.unitType)).join(', ')
+          packUnits: nextUnits,
+          rawText: formatDemandItemPacksInput(nextPacks, curr.unitType, nextUnits)
         };
       });
     },
@@ -443,12 +518,18 @@ export const DemandSelectorModal: React.FC<DemandSelectorModalProps> = ({
   const handleRemovePackAt = useCallback(
     (key: string, idx: number) => {
       updateDraft(key, (curr) => {
+        const existingUnits = curr.packs.map((_, i) =>
+          getPackUnitAt(curr.packs, curr.unitType, curr.packUnits, i)
+        );
         const nextPacks = curr.packs.filter((_, i) => i !== idx);
+        const nextUnitsRaw = existingUnits.filter((_, i) => i !== idx);
+        const nextUnits = resolveNormalizedPackUnits(curr.unitType, nextUnitsRaw, nextPacks.length);
         return {
           ...curr,
           selected: nextPacks.length > 0,
           packs: nextPacks,
-          rawText: nextPacks.map((p) => formatDemandInputToken(p, curr.unitType)).join(', ')
+          packUnits: nextUnits,
+          rawText: formatDemandItemPacksInput(nextPacks, curr.unitType, nextUnits)
         };
       });
     },
@@ -479,11 +560,13 @@ export const DemandSelectorModal: React.FC<DemandSelectorModalProps> = ({
         };
         const defaultAmt = curr.unitType === 'pcs' ? 10 : curr.unitType === 'bundle' ? 2 : 5;
         const packs = curr.packs.length > 0 ? curr.packs : [defaultAmt];
+        const nextUnits = curr.packs.length > 0 ? curr.packUnits : undefined;
         next[item.key] = {
           ...curr,
           selected: true,
           packs,
-          rawText: packs.map((p) => formatDemandInputToken(p, curr.unitType)).join(', ')
+          packUnits: nextUnits,
+          rawText: formatDemandItemPacksInput(packs, curr.unitType, nextUnits)
         };
         addedCount += 1;
       });
@@ -500,6 +583,7 @@ export const DemandSelectorModal: React.FC<DemandSelectorModalProps> = ({
           ...prev[k],
           selected: false,
           packs: [],
+          packUnits: undefined,
           rawText: ''
         };
       });
@@ -513,8 +597,19 @@ export const DemandSelectorModal: React.FC<DemandSelectorModalProps> = ({
     selectorCatalog.forEach((item) => {
       const d = drafts[item.key];
       if (!d || !d.selected) return;
-      const cleanPacks = d.packs.filter((n) => Number.isFinite(n) && n > 0);
-      if (cleanPacks.length === 0) return;
+      const validEntries = d.packs
+        .map((val, idx) => ({
+          val,
+          unit: getPackUnitAt(d.packs, d.unitType, d.packUnits, idx)
+        }))
+        .filter((e) => Number.isFinite(e.val) && e.val > 0);
+      if (validEntries.length === 0) return;
+      const cleanPacks = validEntries.map((e) => e.val);
+      const cleanUnits = resolveNormalizedPackUnits(
+        d.unitType,
+        validEntries.map((e) => e.unit),
+        cleanPacks.length
+      );
       const totalQty = Number(cleanPacks.reduce((s, n) => s + n, 0).toFixed(3));
       selectedItems.push({
         id: item.key,
@@ -527,6 +622,7 @@ export const DemandSelectorModal: React.FC<DemandSelectorModalProps> = ({
         fallbackImage: item.fallbackImage,
         unitType: d.unitType,
         packs: cleanPacks,
+        ...(cleanUnits ? { packUnits: cleanUnits } : {}),
         totalQty,
         note: d.note.trim(),
         isCustom: item.isCustom,
@@ -570,7 +666,7 @@ export const DemandSelectorModal: React.FC<DemandSelectorModalProps> = ({
                 </span>
               </div>
               <p className="text-[11px] sm:text-xs text-emerald-50/90 mt-0.5 leading-snug">
-                250g سے 10kg تک پیکنگ وزن بٹن دبا کر منتخب کریں یا الگ الگ وزن درج کریں
+                1g، 250g سے 10kg یا 50/60/80 دانہ بٹن دبا کر منتخب کریں یا الگ الگ درج کریں
               </p>
             </div>
           </div>

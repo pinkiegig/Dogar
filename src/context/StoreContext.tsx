@@ -26,6 +26,8 @@ import {
   DemandListItem,
   SavedDemandList
 } from '../types';
+import { computeDemandItemBreakdown } from '../utils/demandFormat';
+import { computeWeightBilling, isWeightedKgItem } from '../utils/weightBilling';
 import { 
   INITIAL_PRODUCTS, 
   INITIAL_CUSTOMERS, 
@@ -2125,6 +2127,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const calculateUnitMultiplier = (unit: UnitType, customWeight?: number): number => {
     switch (unit) {
       case 'Gram':
+      case '1 Gram':
         return 0.001;
       case '250 Gram':
         return 0.25;
@@ -2152,6 +2155,12 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         return 10.0;
       case 'Piece':
         return 1.0;
+      case '50 Dana':
+        return 50.0;
+      case '60 Dana':
+        return 60.0;
+      case '80 Dana':
+        return 80.0;
       case 'Dozen':
         return 12.0;
       case 'Pack':
@@ -2171,27 +2180,38 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     unit: UnitType, 
     customWeight?: number
   ): number => {
+    if (unit === baseUnit) return Math.round(basePrice);
     if (baseUnit === 'KG') {
       const multiplier = calculateUnitMultiplier(unit, customWeight);
       return Math.round(basePrice * multiplier * 100) / 100;
     }
-    if (baseUnit === '250 Gram' || baseUnit === '500 Gram') {
-      if (unit === baseUnit) return Math.round(basePrice);
+    if (baseUnit === '1 Gram' || baseUnit === '250 Gram' || baseUnit === '500 Gram') {
       const isWeightUnit =
         unit === 'Gram' ||
+        unit === '1 Gram' ||
         unit === '250 Gram' ||
         unit === '500 Gram' ||
         unit.endsWith('KG') ||
         unit === 'Custom';
       if (isWeightUnit) {
-        const kgPerBase = baseUnit === '250 Gram' ? 0.25 : 0.5;
+        const kgPerBase = baseUnit === '1 Gram' ? 0.001 : baseUnit === '250 Gram' ? 0.25 : 0.5;
         const targetKg = calculateUnitMultiplier(unit, customWeight);
         return Math.round((basePrice / kgPerBase) * targetKg);
       }
       return Math.round(basePrice);
     }
-    if (unit === 'Dozen' && baseUnit === 'Piece') {
-      return Math.round(basePrice * 12);
+    const danaCount = (u: string): number | null => {
+      if (u === 'Piece') return 1;
+      if (u === 'Dozen') return 12;
+      if (u === '50 Dana') return 50;
+      if (u === '60 Dana') return 60;
+      if (u === '80 Dana') return 80;
+      return null;
+    };
+    const baseCount = danaCount(baseUnit);
+    const targetCount = danaCount(unit);
+    if (baseCount !== null && targetCount !== null) {
+      return Math.round((basePrice / baseCount) * targetCount);
     }
     return Math.round(basePrice);
   };
@@ -2201,10 +2221,49 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     const effectiveUnit: UnitType = unit 
       ? unit 
       : (product.baseUnit === 'KG' ? '1 KG' : (product.baseUnit as UnitType));
-    const unitPrice = calculateItemPrice(product.sellingPrice, product.baseUnit, effectiveUnit, customWeight);
+    const isCustomKg = effectiveUnit === 'Custom' && typeof customWeight === 'number' && customWeight > 0;
     const originalRate = (product.previousSellingPrice && product.previousSellingPrice > product.sellingPrice)
       ? product.previousSellingPrice
       : product.sellingPrice;
+
+    if (isCustomKg) {
+      const billing = computeWeightBilling(product.sellingPrice, product.purchasePrice, customWeight, 0);
+      const originalUnitPrice = Math.round(originalRate * billing.totalKg);
+      setCart(prev => {
+        const existingIndex = prev.findIndex(item => item.productId === product.id && item.selectedUnit === 'Custom');
+        const nextItem: CartItem = {
+          productId: product.id,
+          productName: product.name,
+          urduName: product.urduName,
+          category: product.category,
+          basePrice: product.sellingPrice,
+          originalBasePrice: originalRate,
+          selectedUnit: 'Custom',
+          quantity: 1,
+          customWeight: billing.totalKg,
+          ratePerKg: product.sellingPrice,
+          itemDiscount: existingIndex > -1 ? (prev[existingIndex].itemDiscount || 0) : 0,
+          unitPrice: billing.grossSelling,
+          originalUnitPrice,
+          subtotal: Math.max(0, billing.grossSelling - (existingIndex > -1 ? (prev[existingIndex].itemDiscount || 0) : 0)),
+          originalSubtotal: originalUnitPrice,
+          buyingCost: billing.buyingCost,
+          profit: Math.max(0, billing.grossSelling - (existingIndex > -1 ? (prev[existingIndex].itemDiscount || 0) : 0)) - billing.buyingCost,
+          image: resolveProductImage(product),
+          fallbackImage: resolveProductFallbackImage(product)
+        };
+        if (existingIndex > -1) {
+          const next = [...prev];
+          next[existingIndex] = nextItem;
+          return next;
+        }
+        return [...prev, nextItem];
+      });
+      showToast(`Added ${product.name} to cart`);
+      return;
+    }
+
+    const unitPrice = calculateItemPrice(product.sellingPrice, product.baseUnit, effectiveUnit, customWeight);
     const originalUnitPrice = calculateItemPrice(originalRate, product.baseUnit, effectiveUnit, customWeight);
 
     setCart(prev => {
@@ -2252,16 +2311,41 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       if (item.productId === productId) {
         const prod = products.find(p => p.id === productId);
         const baseUnit = prod?.baseUnit || 'KG';
-        const unitPrice = calculateItemPrice(item.basePrice, baseUnit, unit, customWeight);
         const originalRate = (prod?.previousSellingPrice && prod.previousSellingPrice > item.basePrice)
           ? prod.previousSellingPrice
           : item.basePrice;
-        const originalUnitPrice = calculateItemPrice(originalRate, baseUnit, unit, customWeight);
         const discount = item.itemDiscount || 0;
+
+        if (unit === 'Custom' && typeof customWeight === 'number' && customWeight > 0) {
+          const ratePerKg = item.customPricePerUnit && item.selectedUnit === 'Custom'
+            ? (item.ratePerKg || item.basePrice)
+            : (item.ratePerKg || item.basePrice);
+          const billing = computeWeightBilling(ratePerKg, prod?.purchasePrice || 0, customWeight, discount);
+          const originalUnitPrice = Math.round(originalRate * billing.totalKg);
+          return {
+            ...item,
+            selectedUnit: 'Custom',
+            quantity: 1,
+            customWeight: billing.totalKg,
+            ratePerKg,
+            unitPrice: billing.grossSelling,
+            originalUnitPrice,
+            subtotal: billing.lineSellingTotal,
+            originalSubtotal: originalUnitPrice,
+            buyingCost: billing.buyingCost,
+            profit: billing.profit
+          };
+        }
+
+        const unitPrice = calculateItemPrice(item.basePrice, baseUnit, unit, customWeight);
+        const originalUnitPrice = calculateItemPrice(originalRate, baseUnit, unit, customWeight);
         return {
           ...item,
           selectedUnit: unit,
           customWeight: unit === 'Custom' ? customWeight : undefined,
+          ratePerKg: undefined,
+          buyingCost: undefined,
+          profit: undefined,
           customPricePerUnit: undefined,
           unitPrice,
           originalUnitPrice,
@@ -2295,6 +2379,19 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setCart(prev => prev.map(item => {
       if (item.productId === productId) {
         const discount = item.itemDiscount || 0;
+        if (isWeightedKgItem(item) && item.customWeight) {
+          const prod = products.find(p => p.id === productId);
+          const billing = computeWeightBilling(customPrice, prod?.purchasePrice || 0, item.customWeight, discount);
+          return {
+            ...item,
+            customPricePerUnit: customPrice,
+            ratePerKg: customPrice,
+            unitPrice: billing.grossSelling,
+            subtotal: billing.lineSellingTotal,
+            buyingCost: billing.buyingCost,
+            profit: billing.profit
+          };
+        }
         return {
           ...item,
           customPricePerUnit: customPrice,
@@ -2310,11 +2407,15 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const setCartItemDiscount = (productId: string, discount: number) => {
     setCart(prev => prev.map(item => {
       if (item.productId === productId) {
-        const cleanDiscount = Math.max(0, discount);
+        const cleanDiscount = Math.max(0, Math.round(discount));
+        const nextSubtotal = Math.max(0, (item.unitPrice * item.quantity) - cleanDiscount);
         return {
           ...item,
           itemDiscount: cleanDiscount,
-          subtotal: Math.max(0, (item.unitPrice * item.quantity) - cleanDiscount)
+          subtotal: nextSubtotal,
+          ...(isWeightedKgItem(item) && item.buyingCost !== undefined
+            ? { profit: nextSubtotal - item.buyingCost }
+            : {})
         };
       }
       return item;
@@ -2440,6 +2541,29 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     const orderItems: OrderItem[] = cart.map(item => {
       const prod = products.find(p => p.id === item.productId);
       const mult = calculateUnitMultiplier(item.selectedUnit, item.customWeight);
+      if (isWeightedKgItem(item) && item.customWeight) {
+        const billing = computeWeightBilling(
+          item.ratePerKg || item.basePrice,
+          prod ? prod.purchasePrice : 0,
+          item.customWeight,
+          item.itemDiscount || 0
+        );
+        return {
+          productId: item.productId,
+          productName: item.productName,
+          urduName: item.urduName,
+          selectedUnit: item.selectedUnit,
+          quantity: 1,
+          customWeight: billing.totalKg,
+          ratePerKg: item.ratePerKg || item.basePrice,
+          unitPrice: billing.grossSelling,
+          purchasePrice: billing.buyingCost,
+          buyingCost: billing.buyingCost,
+          profit: billing.profit,
+          itemDiscount: item.itemDiscount || 0,
+          total: billing.lineSellingTotal
+        };
+      }
       return {
         productId: item.productId,
         productName: item.productName,
@@ -4794,18 +4918,17 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     const cleanTitle = title.trim() || defaultLabel;
     const nowIso = now.toISOString();
     const totalPacks = items.reduce((s, it) => s + (it.packs?.length || 0), 0);
-    const totalKg = Number(
-      items
-        .filter(it => it.unitType === 'kg')
-        .reduce((s, it) => s + (it.totalQty || 0), 0)
-        .toFixed(2)
+    const breakdown = items.reduce(
+      (acc, it) => {
+        const br = computeDemandItemBreakdown(it.packs, it.unitType || 'kg', it.packUnits, it.totalQty);
+        acc.kg += br.totalKg;
+        acc.other += br.totalOther;
+        return acc;
+      },
+      { kg: 0, other: 0 }
     );
-    const totalPcs = Number(
-      items
-        .filter(it => it.unitType !== 'kg')
-        .reduce((s, it) => s + (it.totalQty || 0), 0)
-        .toFixed(2)
-    );
+    const totalKg = Number(breakdown.kg.toFixed(3));
+    const totalPcs = Number(breakdown.other.toFixed(2));
 
     const record: SavedDemandList = {
       id: `dem-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,

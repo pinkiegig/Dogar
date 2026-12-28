@@ -1,5 +1,17 @@
 import { DemandListItem, Order, Product, SystemSettings } from '../types';
 import { DEFAULT_PRODUCT_IMAGE, resolveProductImage, resolveProductFallbackImage } from '../utils/imageUtils';
+import {
+  computeDemandItemBreakdown,
+  formatDemandItemTotalLabel,
+  formatDemandPackLabel,
+  getPackUnitAt
+} from '../utils/demandFormat';
+import {
+  formatWeightKgGram,
+  formatWeightedBillLine,
+  getItemRatePerKg,
+  isWeightedKgItem
+} from '../utils/weightBilling';
 
 /**
  * Clean phone number to Pakistani international standard (e.g., 923001234567)
@@ -153,9 +165,12 @@ export function drawReceiptToCanvas(
   const canvas = document.createElement('canvas');
   const width = 800; // Sharp high-res width
 
-  const itemCount = order.items.length;
+  const itemsBlockHeight = order.items.reduce(
+    (sum, item) => sum + (isWeightedKgItem(item) ? 48 : 32),
+    0
+  );
   const hasDiscount = Boolean(order.discount && order.discount > 0);
-  const lastBaselineY = 918 + (hasDiscount ? 26 : 0) + itemCount * 32;
+  const lastBaselineY = 918 + (hasDiscount ? 26 : 0) + itemsBlockHeight;
   const totalHeight = lastBaselineY + 38;
 
   canvas.width = width;
@@ -298,9 +313,12 @@ export function drawReceiptToCanvas(
 
   // 4. Item Rows
   order.items.forEach((item, index) => {
+    const weighted = isWeightedKgItem(item);
+    const rowHeight = weighted ? 48 : 32;
+
     if (index % 2 === 1) {
       ctx.fillStyle = '#fafbfc';
-      ctx.fillRect(35, y - 16, width - 70, 30);
+      ctx.fillRect(35, y - 16, width - 70, rowHeight - 2);
     }
 
     ctx.textAlign = 'left';
@@ -313,24 +331,55 @@ export function drawReceiptToCanvas(
     }
     ctx.fillText(displayName, 45, y + 2);
 
-    ctx.textAlign = 'center';
-    ctx.fillStyle = '#475569';
-    ctx.font = '13px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
-    ctx.fillText(item.selectedUnit, 450, y + 2);
+    if (weighted) {
+      const ratePerKg = getItemRatePerKg(item);
+      const roundedTotal = Math.round(item.total);
 
-    ctx.font = 'bold 14px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
-    ctx.fillText(String(item.quantity), 540, y + 2);
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#475569';
+      ctx.font = '13px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+      ctx.fillText('KG', 450, y + 2);
 
-    ctx.textAlign = 'right';
-    ctx.fillStyle = '#475569';
-    ctx.font = '14px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
-    ctx.fillText(`Rs. ${item.unitPrice}`, 670, y + 2);
+      ctx.font = 'bold 13px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+      ctx.fillText(formatWeightKgGram(item.customWeight!), 540, y + 2);
 
-    ctx.fillStyle = '#0f172a';
-    ctx.font = 'bold 14px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
-    ctx.fillText(`Rs. ${item.total}`, width - 45, y + 2);
+      ctx.textAlign = 'right';
+      ctx.fillStyle = '#475569';
+      ctx.font = '13px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+      ctx.fillText(`Rs. ${Math.round(ratePerKg).toLocaleString('en-PK')}/KG`, 670, y + 2);
 
-    y += 32;
+      ctx.fillStyle = '#0f172a';
+      ctx.font = 'bold 14px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+      ctx.fillText(`Rs. ${roundedTotal.toLocaleString('en-PK')}`, width - 45, y + 2);
+
+      ctx.textAlign = 'left';
+      ctx.fillStyle = '#64748b';
+      ctx.font = '11px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+      ctx.fillText(
+        formatWeightedBillLine(item.productName, item.customWeight!, ratePerKg, roundedTotal),
+        45,
+        y + 20
+      );
+    } else {
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#475569';
+      ctx.font = '13px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+      ctx.fillText(item.selectedUnit, 450, y + 2);
+
+      ctx.font = 'bold 14px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+      ctx.fillText(String(item.quantity), 540, y + 2);
+
+      ctx.textAlign = 'right';
+      ctx.fillStyle = '#475569';
+      ctx.font = '14px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+      ctx.fillText(`Rs. ${item.unitPrice}`, 670, y + 2);
+
+      ctx.fillStyle = '#0f172a';
+      ctx.font = 'bold 14px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+      ctx.fillText(`Rs. ${item.total}`, width - 45, y + 2);
+    }
+
+    y += rowHeight;
   });
 
   y += 6;
@@ -1067,13 +1116,12 @@ export async function generateDemandSheetImage(
     rowHeight: number;
   }
 
-  const formatPackNum = (n: number) => (Number.isInteger(n) ? String(n) : String(Number(n.toFixed(3))));
-  const formatDemandChip = (n: number, unit: string) =>
-    unit === 'kg' && n > 0 && n < 1 ? `${Math.round(n * 1000)} g` : `${formatPackNum(n)} ${unit}`;
-
   const computedRows: ComputedRow[] = items.map((item) => {
     const unitLabel = item.unitType || 'kg';
-    const labels = (item.packs || []).map((p) => formatDemandChip(p, unitLabel));
+    const packs = item.packs || [];
+    const labels = packs.map((p, idx) =>
+      formatDemandPackLabel(p, getPackUnitAt(packs, unitLabel, item.packUnits, idx))
+    );
     const rows: string[][] = [];
     let currentLine: string[] = [];
     let lineW = 0;
@@ -1104,18 +1152,17 @@ export async function generateDemandSheetImage(
   });
 
   const totalPacks = items.reduce((sum, it) => sum + (it.packs?.length || 0), 0);
-  const totalKg = Number(
-    items
-      .filter((it) => it.unitType === 'kg')
-      .reduce((sum, it) => sum + (it.totalQty || 0), 0)
-      .toFixed(2)
+  const aggregated = items.reduce(
+    (acc, it) => {
+      const br = computeDemandItemBreakdown(it.packs, it.unitType || 'kg', it.packUnits, it.totalQty);
+      acc.kg += br.totalKg;
+      acc.other += br.totalOther;
+      return acc;
+    },
+    { kg: 0, other: 0 }
   );
-  const totalPcs = Number(
-    items
-      .filter((it) => it.unitType !== 'kg')
-      .reduce((sum, it) => sum + (it.totalQty || 0), 0)
-      .toFixed(2)
-  );
+  const totalKg = Number(aggregated.kg.toFixed(3));
+  const totalPcs = Number(aggregated.other.toFixed(2));
 
   const headerH = 210;
   const tableHeaderH = 42;
@@ -1333,7 +1380,7 @@ export async function generateDemandSheetImage(
       ctx.textAlign = 'right';
       ctx.fillStyle = '#0f172a';
       ctx.font = `bold 18px ${fontStack}`;
-      ctx.fillText(formatDemandChip(item.totalQty, item.unitType || 'kg'), width - 48, midY + 6);
+      ctx.fillText(formatDemandItemTotalLabel(item), width - 48, midY + 6);
 
       // Row divider
       ctx.strokeStyle = '#e2e8f0';

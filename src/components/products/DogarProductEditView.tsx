@@ -1323,9 +1323,13 @@ export const DogarProductEditView: React.FC = () => {
                       `}
                     >
                       <option value="KG">KG</option>
+                      <option value="1 Gram">1 Gram</option>
                       <option value="250 Gram">250 Gram</option>
                       <option value="500 Gram">500 Gram</option>
                       <option value="Piece">Piece</option>
+                      <option value="50 Dana">50 Dana (50 دانہ)</option>
+                      <option value="60 Dana">60 Dana (60 دانہ)</option>
+                      <option value="80 Dana">80 Dana (80 دانہ)</option>
                       <option value="Dozen">Dozen</option>
                       <option value="Pack">Pack</option>
                       <option value="Bundle">Bundle</option>
@@ -1460,9 +1464,13 @@ export const DogarProductEditView: React.FC = () => {
                     }`}
                   >
                     <option value="KG">KG</option>
+                    <option value="1 Gram">1 Gram</option>
                     <option value="250 Gram">250 Gram</option>
                     <option value="500 Gram">500 Gram</option>
                     <option value="Piece">Piece</option>
+                    <option value="50 Dana">50 Dana (50 دانہ)</option>
+                    <option value="60 Dana">60 Dana (60 دانہ)</option>
+                    <option value="80 Dana">80 Dana (80 دانہ)</option>
                     <option value="Dozen">Dozen</option>
                     <option value="Pack">Pack</option>
                     <option value="Bundle">Bundle</option>
